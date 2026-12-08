@@ -1,0 +1,99 @@
+import { useEffect, useRef, useState } from "react";
+import { citationStyleSchema } from "../../shared/manuscript.ts";
+import type { ProfileSet } from "../../server/workspace-files.ts";
+
+type FileField = "wordReference" | "latexTemplate" | "cslFile";
+const files: { field: FileField; label: string; accept: string }[] = [
+  { field: "wordReference", label: "Word reference", accept: ".docx" },
+  { field: "latexTemplate", label: "LaTeX template", accept: ".tex,.latex" },
+  { field: "cslFile", label: "CSL style", accept: ".csl" },
+];
+
+export function Profiles({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [set, setSet] = useState<ProfileSet>();
+  const [etag, setEtag] = useState("");
+  const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const selected = set?.profiles.find((profile) => profile.id === set.selected);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    fetch("/api/profiles").then(async (response) => {
+      if (!response.ok) throw new Error("Could not load journal profiles.");
+      setEtag(response.headers.get("ETag") ?? "");
+      setSet(await response.json());
+    }).catch((reason) => setError(reason.message));
+  }, []);
+
+  function create() {
+    if (!set || !newName.trim()) return;
+    const id = crypto.randomUUID();
+    setSet({ selected: id, profiles: [...set.profiles, { id, name: newName.trim(), settings: {} }] });
+    setNewName("");
+  }
+
+  async function upload(field: FileField, file?: File) {
+    if (!file || !selected || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const query = new URLSearchParams({ field, name: file.name });
+      const response = await fetch(`/api/profiles/file?${query}`, { method: "POST", body: file });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not upload the profile file.");
+      const id = selected.id;
+      setSet((current) => current && ({ ...current, profiles: current.profiles.map((profile) => profile.id === id
+        ? { ...profile, settings: { ...profile.settings, [field]: result.path } } : profile) }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not upload the profile file.");
+    } finally { setBusy(false); }
+  }
+
+  async function save() {
+    if (!set || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/profiles", { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": etag }, body: JSON.stringify(set) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not save journal profiles.");
+      setSet(result);
+      setEtag(response.headers.get("ETag") ?? "");
+      dialog.current?.close();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save journal profiles.");
+    } finally { setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="figure-dialog" aria-labelledby="profiles-title" onClose={onClose}>
+    <h2 id="profiles-title">Journal profiles</h2>
+    {set && selected && <>
+      <label>Export profile<select value={set.selected} onChange={(event) => setSet({ ...set, selected: event.target.value })}>
+        {set.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+      </select></label>
+      <label>Profile name<input value={selected.name} onChange={(event) => setSet({ ...set, profiles: set.profiles.map((profile) =>
+        profile.id === selected.id ? { ...profile, name: event.target.value } : profile) })} /></label>
+      <label>Export citation style<select value={selected.settings.citationStyle ?? ""} onChange={(event) => setSet({ ...set, profiles: set.profiles.map((profile) =>
+        profile.id === selected.id ? { ...profile, settings: { ...profile.settings,
+          citationStyle: event.target.value ? citationStyleSchema.parse(event.target.value) : undefined } } : profile) })}>
+        <option value="">Use manuscript style</option>
+        {citationStyleSchema.options.map((style) => <option key={style} value={style}>{style}</option>)}
+      </select></label>
+      {files.map(({ field, label, accept }) => <label key={field}>{label}
+        <input type="file" accept={accept} disabled={busy} onChange={(event) => void upload(field, event.target.files?.[0])} />
+        {selected.settings[field] && <small>Selected: {selected.settings[field]} <button type="button" onClick={() => setSet({ ...set,
+          profiles: set.profiles.map((profile) => profile.id === selected.id ? { ...profile,
+            settings: { ...profile.settings, [field]: undefined } } : profile) })}>Clear {label}</button></small>}
+      </label>)}
+      <label>New profile name<input value={newName} onChange={(event) => setNewName(event.target.value)} /></label>
+      <button type="button" onClick={create} disabled={!newName.trim() || set.profiles.length >= 20}>Create profile</button>
+    </>}
+    {error && <p role="alert" className="workspace-error">{error}</p>}
+    <div className="dialog-actions">
+      <button type="button" onClick={() => dialog.current?.close()} disabled={busy}>Cancel</button>
+      <button type="button" onClick={() => void save()} disabled={!set || busy}>{busy ? "Saving…" : "Save profiles"}</button>
+    </div>
+  </dialog>;
+}

@@ -16,6 +16,7 @@ import { getTargets, ManuscriptStructure } from "./structure.ts";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
 import { Versions } from "./Versions.tsx";
 import { FigureDialog } from "./FigureDialog.tsx";
+import { Profiles } from "./Profiles.tsx";
 
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation),
@@ -165,6 +166,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   const [exportError, setExportError] = useState("");
   const [showVersions, setShowVersions] = useState(false);
   const [showFigure, setShowFigure] = useState(false);
+  const [showProfiles, setShowProfiles] = useState(false);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
 
@@ -333,6 +335,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
           </button>
           {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
           <button type="button" onClick={() => setShowVersions(true)}>Version history</button>
+          <button type="button" onClick={() => setShowProfiles(true)}>Journal profiles</button>
           <select aria-label="Export format" value={exportFormat} disabled={exporting}
             onChange={(event) => setExportFormat(event.target.value)}>
             <option value="docx">Word (DOCX)</option>
@@ -372,6 +375,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {showVersions && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => setShowVersions(false)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
+      {showProfiles && <Profiles onClose={() => setShowProfiles(false)} />}
     </main>
   );
 }

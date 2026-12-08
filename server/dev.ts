@@ -11,6 +11,7 @@ import { exportRoute } from "./export.ts";
 import { attachCollaboration } from "./collaboration.ts";
 import { versionsRoute } from "./versions.ts";
 import { figuresRoute } from "./figures.ts";
+import { profileFileRoute, profilesRoute } from "./profiles.ts";
 import { createWriteQueue } from "./write-queue.ts";
 
 const host = "127.0.0.1";
@@ -32,6 +33,7 @@ const server = createServer();
 const collaboration = attachCollaboration(server, workspacePath, `http://${address}`);
 const handleManuscript = manuscriptRoute(workspacePath, enqueue, collaboration.generation);
 const handleVersions = versionsRoute(workspacePath, `http://${address}`, enqueue, collaboration.rotate);
+const handleProfiles = profilesRoute(workspacePath, `http://${address}`, enqueue);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });
@@ -59,6 +61,14 @@ server.on("request", (request, response) => {
   }
   if (url && url.pathname === "/api/figures") {
     void figuresRoute(request, response, workspacePath, `http://${address}`, url);
+    return;
+  }
+  if (url && url.pathname === "/api/profiles") {
+    void handleProfiles(request, response);
+    return;
+  }
+  if (url && url.pathname === "/api/profiles/file") {
+    void profileFileRoute(request, response, workspacePath, `http://${address}`, url);
     return;
   }
   if (url && url.pathname === "/api/export") {

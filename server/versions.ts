@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { manuscriptDocument, type ManuscriptSnapshot, readManuscript } from "../shared/manuscript.ts";
 import { compareManuscripts } from "./compare.ts";
 import { loadManuscript, serialize } from "./manuscript.ts";
-import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
+import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
 const branch = "refs/heads/versions";
@@ -47,17 +47,32 @@ async function snapshotFiles(workspace: string, snapshot: ManuscriptSnapshot) {
     await add(`assets/${logical}`, local, size);
   }
 
-  const profile = await loadExportProfile(workspace);
   const types = { wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] };
-  for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
-    const original = profile[field];
-    if (!original) continue;
-    const local = await profileFile(workspace, original, types[field]);
-    const path = `profile/${field}${extname(local).toLowerCase()}`;
-    await add(path, local, (await stat(local)).size);
-    profile[field] = path;
+  if (await stat(join(workspace, "profiles.json")).catch(() => null)) {
+    const set = await loadProfiles(workspace);
+    for (const profile of set.profiles) {
+      for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+        const original = profile.settings[field];
+        if (!original) continue;
+        const local = await profileFile(workspace, original, types[field]);
+        const path = `profile/${profile.id}/${field}${extname(local).toLowerCase()}`;
+        await add(path, local, (await stat(local)).size);
+        profile.settings[field] = path;
+      }
+    }
+    files.set("profiles.json", jsonFile(set));
+  } else {
+    const profile = await loadExportProfile(workspace);
+    for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+      const original = profile[field];
+      if (!original) continue;
+      const local = await profileFile(workspace, original, types[field]);
+      const path = `profile/${field}${extname(local).toLowerCase()}`;
+      await add(path, local, (await stat(local)).size);
+      profile[field] = path;
+    }
+    files.set("export-profile.json", jsonFile(profile));
   }
-  files.set("export-profile.json", jsonFile(profile));
   return files;
 }
 
@@ -183,12 +198,16 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
           try {
             for (const [name, data] of files) {
               if (name === versionFile) continue;
+              if (name.split("/").some((part) => !part || part === "." || part === ".." || part.includes("\\") || part.includes(":"))) {
+                throw new Error("This version contains an invalid file path.");
+              }
               const destination = join(staging, name);
               await mkdir(join(destination, ".."), { recursive: true });
               await writeFile(destination, data);
             }
             const profile = JSON.parse(files.get("export-profile.json")?.toString("utf8") ?? "{}");
-            const targets = new Set<string>([join(workspace, versionFile), join(workspace, "export-profile.json")]);
+            const set = files.has("profiles.json") ? await loadProfiles(staging) : null;
+            const targets = new Set<string>([join(workspace, versionFile), join(workspace, "export-profile.json"), join(workspace, "profiles.json")]);
             for (const field of ["wordReference", "latexTemplate", "cslFile"]) {
               if (!profile[field]) continue;
               const path = profile[field];
@@ -196,6 +215,16 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
                 throw new Error("This version has an invalid export profile.");
               }
               targets.add(join(workspace, path));
+            }
+            for (const entry of set?.profiles ?? []) {
+              for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+                const path = entry.settings[field];
+                if (!path) continue;
+                if (!new RegExp(`^profile/${entry.id}/${field}\\.(?:docx|tex|latex|csl)$`, "u").test(path) || !files.has(path)) {
+                  throw new Error("This version has an invalid journal profile.");
+                }
+                targets.add(join(workspace, path));
+              }
             }
             for (const [name] of files) {
               if (!name.startsWith("assets/")) continue;
@@ -219,15 +248,26 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
               await rename(join(staging, path), target);
               profile[field] = path;
             }
-            await writeFile(join(staging, "export-profile.json"), JSON.stringify(profile));
+            for (const entry of set?.profiles ?? []) {
+              for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+                const path = entry.settings[field];
+                if (!path) continue;
+                const target = join(workspace, path);
+                await mkdir(join(target, ".."), { recursive: true });
+                await rename(join(staging, path), target);
+              }
+            }
             for (const [name] of files) {
               if (!name.startsWith("assets/")) continue;
               const target = join(workspace, name.slice("assets/".length));
               await mkdir(join(target, ".."), { recursive: true });
               await rename(join(staging, name), target);
             }
-            const nextProfile = join(workspace, "export-profile.json");
-            await rename(join(staging, "export-profile.json"), nextProfile);
+            for (const name of ["export-profile.json", "profiles.json"]) {
+              const target = join(workspace, name);
+              if (files.has(name)) await rename(join(staging, name), target);
+              else await rm(target, { force: true });
+            }
             const path = join(workspace, versionFile);
             await writeFile(join(staging, versionFile), restored.body);
             await rename(join(staging, versionFile), path);

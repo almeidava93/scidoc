@@ -44,6 +44,8 @@ Save the manuscript, pick **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF**, and clic
 
 The generic profile uses the manuscript's citation style and Pandoc's default templates. Optionally create `export-profile.json` in the workspace to configure a journal. Each field is optional. File paths are absolute or relative to the workspace. An explicit CSL file takes precedence over the profile style.
 
+Use **Journal profiles** in the editor to create named export profiles, select one, and set its citation style without editing JSON. SciDoc stores these choices in `profiles.json` and includes them in named Git versions. An existing `export-profile.json` loads as the default profile until named profiles are saved.
+
 ```json
 {
   "wordReference": "journal/reference.docx",
