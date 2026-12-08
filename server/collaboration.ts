@@ -10,15 +10,23 @@ import { manuscriptSchema } from "../shared/manuscript.ts";
 import { loadManuscript } from "./manuscript.ts";
 
 export function attachCollaboration(server: Server, workspace: string, origin: string) {
-  const database = new DatabaseSync(join(workspace, "live-draft.sqlite"));
-  server.once("close", () => database.close());
-  database.exec(`PRAGMA synchronous = FULL;
+  let activeWorkspace = workspace;
+  let database: DatabaseSync;
+  let select: ReturnType<DatabaseSync["prepare"]>;
+  let store: ReturnType<DatabaseSync["prepare"]>;
+  let generation: ReturnType<DatabaseSync["prepare"]>;
+  function openDatabase(path: string) {
+    database = new DatabaseSync(join(path, "live-draft.sqlite"));
+    database.exec(`PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS live_drafts (name TEXT PRIMARY KEY, state BLOB NOT NULL) STRICT;`);
-  const select = database.prepare("SELECT state FROM live_drafts WHERE name = ?");
-  const store = database.prepare(`INSERT INTO live_drafts (name, state) VALUES (?, ?)
+    select = database.prepare("SELECT state FROM live_drafts WHERE name = ?");
+    store = database.prepare(`INSERT INTO live_drafts (name, state) VALUES (?, ?)
     ON CONFLICT (name) DO UPDATE SET state = excluded.state`);
-  database.exec("CREATE TABLE IF NOT EXISTS draft_control (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT");
-  const generation = database.prepare("SELECT value FROM draft_control WHERE key = 'generation'");
+    database.exec("CREATE TABLE IF NOT EXISTS draft_control (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT");
+    generation = database.prepare("SELECT value FROM draft_control WHERE key = 'generation'");
+  }
+  openDatabase(workspace);
+  server.once("close", () => database.close());
   const currentGeneration = () => Number(generation.get()?.value ?? 0);
   const room = (value = currentGeneration()) => value === 0 ? liveRoom : `${liveRoom}-${value}`;
   const hocuspocus = new Hocuspocus({
@@ -29,7 +37,7 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
       const existing = select.get(documentName);
       if (existing?.state instanceof Uint8Array) return existing.state;
 
-      const { snapshot, etag } = await loadManuscript(workspace);
+      const { snapshot, etag } = await loadManuscript(activeWorkspace);
       const document = prosemirrorJSONToYDoc(manuscriptSchema, snapshot.document, liveBody);
       try {
         const { settings, references } = liveDraft(document);
@@ -82,6 +90,15 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
         throw error;
       }
       hocuspocus.closeConnections(previous);
+    },
+    switchWorkspace(path: string) {
+      const previous = room();
+      const nextGeneration = currentGeneration() + 1;
+      hocuspocus.closeConnections(previous);
+      database.close();
+      activeWorkspace = path;
+      openDatabase(path);
+      database.prepare("INSERT INTO draft_control (key, value) VALUES ('generation', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(nextGeneration);
     },
   };
 }
