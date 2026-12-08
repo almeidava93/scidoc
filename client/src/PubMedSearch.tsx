@@ -28,6 +28,12 @@ export function PubMedSearch({ references, onAdd }: {
     try {
       const params = new URLSearchParams({ q: query.trim() });
       const response = await fetch(`/api/references/pubmed?${params}`, { signal: controller.signal });
+      if (response.status === 404) {
+        throw new Error("This preview is running an older SciDoc server. Open the latest preview or restart SciDoc to search PubMed.");
+      }
+      if (!response.headers.get("content-type")?.includes("application/json")) {
+        throw new Error("PubMed search could not be completed. Try again in a moment.");
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "PubMed search failed.");
       const found: Reference[] = data.references;

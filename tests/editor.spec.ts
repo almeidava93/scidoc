@@ -328,3 +328,14 @@ test("searches PubMed and adds a result that can be cited", async ({ page }) => 
   await page.reload();
   await expect(page.locator("[data-citation]")).toHaveAttribute("title", "Growth of copper oxide nanowires");
 });
+
+test("explains when an older local server has no PubMed endpoint", async ({ page }) => {
+  await page.route("**/api/references/pubmed?*", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  const search = library.getByLabel("Search PubMed");
+  await search.fill("https://pubmed.ncbi.nlm.nih.gov/43064704/");
+  await search.press("Enter");
+  await expect(library.getByRole("alert")).toContainText("Open the latest preview or restart SciDoc to search PubMed.");
+});
