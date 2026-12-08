@@ -22,13 +22,13 @@ export const profileSetSchema = z.strictObject({
 
 export type ProfileSet = z.infer<typeof profileSetSchema>;
 
-export async function profileFile(workspace: string, path: string, extensions: string[]) {
+export async function profileFile(workspace: string, path: string, extensions: string[], insideWorkspace = false) {
   const absolute = resolve(workspace, path);
   const logical = relative(workspace, absolute);
   const local = await realpath(absolute).catch(() => null);
   const physical = local && relative(workspace, local);
   const outside = (value: string | null) => !value || isAbsolute(value) || value === ".." || value.startsWith(`..${sep}`);
-  if (outside(logical) || outside(physical) || !extensions.some((extension) => absolute.toLowerCase().endsWith(extension))
+  if ((insideWorkspace && (outside(logical) || outside(physical))) || !extensions.some((extension) => absolute.toLowerCase().endsWith(extension))
       || !(await stat(absolute).catch(() => null))?.isFile()) {
     throw new Error(`"${path}" must be an existing workspace ${extensions.join(" or ")} file.`);
   }

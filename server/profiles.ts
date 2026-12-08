@@ -36,7 +36,7 @@ export function profilesRoute(workspace: string, origin: string, enqueue: Return
       for (const profile of set.profiles) {
         for (const [field, types] of Object.entries(fileTypes)) {
           const path = profile.settings[field as keyof typeof fileTypes];
-          if (path) await profileFile(workspace, path, [...types]);
+          if (path) await profileFile(workspace, path, [...types], true);
         }
       }
       await enqueue(async () => {
