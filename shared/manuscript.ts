@@ -18,6 +18,9 @@ const figureData = z.strictObject({
 });
 const reference = z.looseObject({ id, type: z.string().min(1) });
 
+export type Reference = z.infer<typeof reference>;
+export type CitationItem = z.infer<typeof citeItems>[number];
+
 function validateWith(schema: z.ZodType) {
   return (value: unknown) => { schema.parse(value); };
 }
@@ -31,7 +34,7 @@ function readNodeData(element: HTMLElement, attribute: string, schema: z.ZodType
   }
 }
 
-const Citation = Node.create({
+export const Citation = Node.create({
   name: "citation",
   group: "inline",
   inline: true,

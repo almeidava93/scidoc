@@ -177,3 +177,214 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await page.getByLabel("Text style").selectOption("paragraph");
   await expect(editor.getByText("Missing reference (sec-calibration)")).toBeVisible();
 });
+
+test("imports a BibTeX library and saves a citation group with locators", async ({ page, request }) => {
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.fill("Calibration followed earlier work ");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  await library.getByLabel("Import bibliography").setInputFiles("fixtures/export/references.bib");
+  await expect(library.getByText("Imported 2 references.")).toBeVisible();
+
+  const search = library.getByLabel("Filter library");
+  await search.fill("Chen 2021");
+  await expect(library.getByRole("checkbox")).toHaveCount(1);
+  await library.getByRole("checkbox", { name: /Sampling Strategies/ }).check();
+  await library.getByLabel("Locator for chen2021").fill("21–23");
+  await search.fill("silva2023");
+  await library.getByRole("checkbox", { name: /Comparing Repeated Measurements/ }).check();
+  await library.getByLabel("Locator type for silva2023").selectOption("section");
+  await library.getByLabel("Locator for silva2023").fill("2");
+  await library.getByRole("button", { name: "Insert citation" }).click();
+  await expect(library).not.toBeVisible();
+  const citation = editor.locator("[data-citation]");
+  await expect(citation).toHaveText("[chen2021, 21–23; silva2023, 2]");
+  await expect(editor).toHaveText("Calibration followed earlier work [chen2021, 21–23; silva2023, 2]");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await page.reload();
+  await citation.getByRole("button").hover();
+  const details = page.getByRole("dialog", { name: "Citation details" });
+  await expect(details).toContainText("Sampling Strategies for Bench Calibration");
+  await expect(details).toContainText("Comparing Repeated Measurements Across Protocols");
+  await expect(citation).not.toHaveAttribute("data-missing-citation");
+  const saved = await (await request.get("/api/manuscript")).json();
+  expect(saved.references).toMatchObject([
+    { id: "chen2021", type: "article-journal", author: [{ family: "Chen" }], issued: { "date-parts": [[2021]] } },
+    { id: "silva2023", type: "article-journal", author: [{ family: "Silva" }] },
+  ]);
+  expect(saved.document.content[0].content[1].attrs.items).toEqual([
+    { referenceId: "chen2021", label: "page", locator: "21–23" },
+    { referenceId: "silva2023", label: "section", locator: "2" },
+  ]);
+
+  await details.getByRole("button", { name: "Edit citation" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit citation" });
+  await expect(edit.getByLabel("Locator for chen2021")).toHaveValue("21–23");
+  await edit.getByRole("button", { name: "Remove silva2023 from citation group" }).click();
+  await edit.getByLabel("Locator for chen2021").fill("24");
+  await edit.getByRole("button", { name: "Update citation" }).click();
+  await expect(citation).toHaveText("[chen2021, 24]");
+  await citation.getByRole("button").hover();
+  await details.getByRole("button", { name: "Edit citation" }).click();
+  await edit.getByRole("checkbox", { name: /Comparing Repeated Measurements/ }).check();
+  await edit.getByRole("button", { name: "Update citation" }).click();
+  await expect(citation).toHaveCount(1);
+  await expect(citation).toHaveText("[chen2021, 24; silva2023]");
+  await citation.getByRole("button").hover();
+  await details.getByRole("button", { name: "Remove citation", exact: true }).click();
+  await expect(citation).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  const afterRemoval = await (await request.get("/api/manuscript")).json();
+  expect(afterRemoval.references).toHaveLength(2);
+});
+
+test("reports malformed and duplicate entries while keeping the original references", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  const file = library.getByLabel("Import bibliography");
+  await file.setInputFiles("fixtures/export/references.bib");
+  await expect(library.getByText("Imported 2 references.")).toBeVisible();
+
+  await file.setInputFiles({
+    name: "broken.bib",
+    mimeType: "application/x-bibtex",
+    buffer: Buffer.from("@article{broken,title={unclosed}"),
+  });
+  await expect(library.getByRole("alert")).toContainText("Could not import broken.bib");
+  await expect(library.getByRole("alert")).toContainText(/line 1/);
+  await expect(library.getByRole("checkbox")).toHaveCount(2);
+
+  await file.setInputFiles({
+    name: "mixed.bib",
+    mimeType: "application/x-bibtex",
+    buffer: Buffer.from([
+      "@misc{chen2021,title={Do not replace the original}}",
+      "@misc{empty,}",
+      "@unsupported{unknown,title={Unsupported type}}",
+      "@misc{new-entry,title={A valid reference}}",
+    ].join("\n")),
+  });
+  const warnings = library.getByRole("list", { name: "Import warnings" });
+  await expect(library.getByText("Imported 1 reference.")).toBeVisible();
+  await expect(warnings).toContainText("chen2021: duplicate key");
+  await expect(warnings).toContainText("empty: missing bibliographic information");
+  await expect(warnings).toContainText("unknown: unsupported entry type");
+  await expect(library.getByRole("checkbox", { name: /Sampling Strategies/ })).toBeVisible();
+  await expect(library.getByRole("checkbox", { name: /A valid reference/ })).toBeVisible();
+  await expect(library.getByText("Do not replace the original")).toHaveCount(0);
+});
+
+test("imports RIS, CSL JSON, and PubMed files into one library", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  const file = library.getByLabel("Import bibliography");
+  await file.setInputFiles({
+    name: "zotero.ris", mimeType: "application/x-research-info-systems",
+    buffer: Buffer.from("TY  - JOUR\nTI  - Calibration from RIS\nAU  - Adams, Ava\nPY  - 2022\nER  - \n"),
+  });
+  await expect(library.getByRole("checkbox", { name: /Calibration from RIS/ })).toBeVisible();
+  await file.setInputFiles({
+    name: "library.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify([{ id: 37, type: "book", title: "Calibration from CSL JSON" }])),
+  });
+  await expect(library.getByRole("checkbox", { name: /Calibration from CSL JSON/ })).toBeVisible();
+  await file.setInputFiles({
+    name: "pubmed.nbib", mimeType: "text/plain",
+    buffer: Buffer.from([
+      "PMID- 30692601", "DP  - 2019 Jan 28", "TI  - Calibration",
+      "      from a PubMed export.", "FAU - Chen, Mira", "JT  - Example journal", "LID - 10.1000/example [doi]",
+    ].join("\n")),
+  });
+  await expect(library.getByRole("checkbox", { name: /Calibration from a PubMed export/ })).toBeVisible();
+  await library.getByLabel("Filter library").fill("2022");
+  await expect(library.getByRole("checkbox")).toHaveCount(1);
+  await library.getByLabel("Filter library").fill("https://pubmed.ncbi.nlm.nih.gov/30692601/");
+  await expect(library.getByRole("checkbox")).toHaveCount(1);
+  await expect(library.getByRole("checkbox", { name: /Calibration from a PubMed export/ })).toBeVisible();
+
+  await library.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  const saved = await (await request.get("/api/manuscript")).json();
+  expect(saved.references).toMatchObject([
+    { id: expect.stringMatching(/^ref:/), type: "article-journal", title: "Calibration from RIS" },
+    { id: "37", type: "book", title: "Calibration from CSL JSON" },
+    { id: "pmid:30692601", PMID: "30692601", title: "Calibration from a PubMed export.", DOI: "10.1000/example", issued: { "date-parts": [[2019, 1, 28]] } },
+  ]);
+});
+
+test("searches PubMed and adds a result that can be cited", async ({ page }) => {
+  const queries: string[] = [];
+  await page.route("**/api/references/pubmed?*", async (route) => {
+    queries.push(new URL(route.request().url()).searchParams.get("q") ?? "");
+    await route.fulfill({ json: { references: [{
+      id: "pmid:30692601", PMID: "30692601", type: "article-journal", title: "Growth of copper oxide nanowires",
+      URL: "https://pubmed.ncbi.nlm.nih.gov/30692601/", issued: { "date-parts": [[2019]] },
+    }] } });
+  });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Manuscript" }).fill("A published result ");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  const query = library.getByLabel("Search PubMed");
+  await query.fill("copper oxide nanowires");
+  await query.press("Enter");
+  await expect(library.getByText("1 PubMed result.")).toBeVisible();
+  await library.getByRole("button", { name: "Add to library" }).click();
+  await expect(library.getByRole("button", { name: "In library" })).toBeDisabled();
+  await query.fill("30692601");
+  await library.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(library.getByRole("button", { name: "In library" })).toBeVisible();
+  expect(queries).toEqual(["copper oxide nanowires", "30692601"]);
+
+  await library.getByLabel("Filter library").fill("PMID: 30692601");
+  await library.getByRole("checkbox", { name: /Growth of copper oxide/ }).check();
+  await library.getByRole("button", { name: "Insert citation" }).click();
+  await expect(page.locator("[data-citation]")).toHaveText("[pmid:30692601]");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await page.reload();
+  await page.locator("[data-citation]").getByRole("button").hover();
+  await expect(page.getByRole("dialog", { name: "Citation details" })).toContainText("Growth of copper oxide nanowires");
+});
+
+test("explains when an older local server has no PubMed endpoint", async ({ page }) => {
+  await page.route("**/api/references/pubmed?*", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  const search = library.getByLabel("Search PubMed");
+  await search.fill("https://pubmed.ncbi.nlm.nih.gov/43064704/");
+  await search.press("Enter");
+  await expect(library.getByRole("alert")).toContainText("Open the latest preview or restart SciDoc to search PubMed.");
+});
+
+test("explains citation locators on hover and keyboard focus", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  await library.getByLabel("Import bibliography").setInputFiles("fixtures/export/references.bib");
+  await library.getByRole("checkbox", { name: /Sampling Strategies/ }).check();
+
+  const info = library.getByRole("button", { name: "About locator type and locator" });
+  const tip = library.getByRole("tooltip");
+  await expect(tip).toBeHidden();
+  await info.hover();
+  await expect(tip).toContainText("pages 12–14, chapter 3, or section 2.1");
+  await tip.hover();
+  await expect(tip).toBeVisible();
+  await library.getByRole("heading", { name: "Reference library" }).hover();
+  await expect(tip).toBeHidden();
+
+  await info.focus();
+  await expect(tip).toContainText("Leave Locator blank to cite the whole work.");
+  await info.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(library).toBeVisible();
+});

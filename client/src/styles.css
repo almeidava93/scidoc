@@ -231,4 +231,128 @@ button[aria-pressed="true"] {
 .paper .target-number + :is(pre, figure) { margin-top: 0; }
 .paper [data-cross-reference] a { color: inherit; }
 .paper .missing-reference { color: #963718; text-decoration: underline dotted; }
+.citation-trigger {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+[data-missing-citation] .citation-trigger { color: #963718; text-decoration: underline dotted; }
+.citation-card {
+  z-index: 10;
+  width: min(25rem, calc(100vw - 1rem));
+  max-height: min(25rem, 70dvh);
+  overflow: auto;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: #fbfcfa;
+  box-shadow: 0 6px 18px #182b2228;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.citation-card ol { display: grid; gap: 0.6rem; margin: 0 0 0.65rem; padding-inline-start: 1.25rem; }
+.citation-card-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; border-top: 1px solid var(--border); padding-top: 0.35rem; }
 .paper [data-target-id] { scroll-margin-block-start: 1rem; }
+
+.reference-library {
+  width: min(42rem, calc(100% - 2rem));
+  max-height: 90dvh;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: #fbfcfa;
+  color: inherit;
+}
+
+.reference-library::backdrop { background: #1d2b2766; }
+
+.reference-header,
+.reference-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.reference-header h2 { margin: 0; font: 400 1.65rem Georgia, serif; }
+.reference-footer { justify-content: flex-end; margin-top: 1rem; }
+.reference-error { color: #963718; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.reference-fields,
+.citation-selection {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.reference-fields label,
+.pubmed-form label,
+.citation-locator label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.reference-fields input,
+.pubmed-form input,
+.citation-locator :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  font: inherit;
+}
+
+.reference-results {
+  max-height: min(16rem, 32dvh);
+  overflow: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.reference-results li { border-bottom: 1px solid var(--border); }
+.reference-results label { display: flex; gap: 0.6rem; padding-block: 0.55rem; cursor: pointer; }
+.reference-results small { display: block; margin-top: 0.15rem; color: var(--muted); }
+.pubmed-search { margin-top: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
+.pubmed-form { display: flex; align-items: end; gap: 0.5rem; }
+.pubmed-form label { flex: 1; min-width: 0; }
+.pubmed-results li { display: flex; align-items: center; justify-content: space-between; padding-block: 0.45rem; gap: 0.5rem; }
+.pubmed-add { flex: none; }
+.citation-selection { min-inline-size: 0; border: 1px solid var(--border); border-radius: 0.4rem; }
+
+.locator-help { position: relative; display: inline-flex; align-items: center; gap: 0.3rem; }
+.locator-help-button { display: grid; place-items: center; min-height: 1.75rem; min-width: 1.75rem; padding: 0; color: var(--accent); font-size: 1.05rem; }
+.locator-tip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  width: min(19rem, calc(100vw - 5.5rem));
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: #fbfcfa;
+  box-shadow: 0 6px 18px #182b2228;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.citation-locator {
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) minmax(5rem, 1fr) minmax(4rem, 1fr) auto;
+  align-items: end;
+  gap: 0.4rem;
+}
+
+.citation-locator > span { padding-block: 0.4rem; overflow-wrap: anywhere; }
+
+@media (max-width: 465px) {
+  .citation-locator { grid-template-columns: 1fr 1fr; }
+  .citation-locator button { justify-self: start; }
+}
