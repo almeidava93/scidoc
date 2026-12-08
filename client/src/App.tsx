@@ -35,6 +35,20 @@ const extensions = [
   CitationPreview,
 ];
 
+function ToolIcon({ name }: { name: "bold" | "italic" | "bullets" | "numbered" | "equation" | "table" | "figure" }) {
+  const common = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8,
+    strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  switch (name) {
+    case "bold": return <svg {...common} role="img" aria-label={name}><path d="M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z" /></svg>;
+    case "italic": return <svg {...common} role="img" aria-label={name}><path d="M10 4h9M5 20h9M14 4 10 20" /></svg>;
+    case "bullets": return <svg {...common} role="img" aria-label={name}><path d="M9 6h12M9 12h12M9 18h12" /><path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" /></svg>;
+    case "numbered": return <svg {...common} role="img" aria-label={name}><path d="M10 6h11M10 12h11M10 18h11M3 5l2-1v5M3 14c0-2 4-2 4 0 0 1-4 3-4 4h4" /></svg>;
+    case "equation": return <svg {...common} role="img" aria-label={name}><path d="M5 5h9M9 3 5 21M3 17h10M16 10h6M19 7v6M16 18h6" /></svg>;
+    case "table": return <svg {...common} role="img" aria-label={name}><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 10h18M9 4v16M15 10v10" /></svg>;
+    case "figure": return <svg {...common} role="img" aria-label={name}><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 18 5-5 3 3 3-4 5 6" /></svg>;
+  }
+}
+
 function Toolbar({ editor, disabled, openReferences, openFigure }: {
   editor: Editor; disabled: boolean; openReferences: () => void; openFigure: () => void;
 }) {
@@ -77,29 +91,29 @@ function Toolbar({ editor, disabled, openReferences, openFigure }: {
         <option value="heading3">Heading 3</option>
       </select>
       <div className="control-group">
-        <button type="button" aria-pressed={format.bold} onClick={() => editor.chain().focus().toggleBold().run()}>
-          Bold
+        <button type="button" className="icon-button" aria-label="Bold" title="Bold" aria-pressed={format.bold} onClick={() => editor.chain().focus().toggleBold().run()}>
+          <ToolIcon name="bold" />
         </button>
-        <button type="button" aria-pressed={format.italic} onClick={() => editor.chain().focus().toggleItalic().run()}>
-          Italic
-        </button>
-      </div>
-      <div className="control-group">
-        <button type="button" aria-pressed={format.bulletList} onClick={() => editor.chain().focus().toggleBulletList().run()}>
-          Bullets
-        </button>
-        <button type="button" aria-pressed={format.orderedList} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
-          Numbered list
+        <button type="button" className="icon-button" aria-label="Italic" title="Italic" aria-pressed={format.italic} onClick={() => editor.chain().focus().toggleItalic().run()}>
+          <ToolIcon name="italic" />
         </button>
       </div>
       <div className="control-group">
-        <button type="button" onClick={() => editor.chain().focus().insertContent({ type: "equation" }).run()}>
-          Equation
+        <button type="button" className="icon-button" aria-label="Bullets" title="Bullets" aria-pressed={format.bulletList} onClick={() => editor.chain().focus().toggleBulletList().run()}>
+          <ToolIcon name="bullets" />
         </button>
-        <button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 2, cols: 2 }).run()}>
-          Table
+        <button type="button" className="icon-button" aria-label="Numbered list" title="Numbered list" aria-pressed={format.orderedList} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
+          <ToolIcon name="numbered" />
         </button>
-        <button type="button" onClick={openFigure}>{format.figureSelected ? "Edit figure" : "Figure"}</button>
+      </div>
+      <div className="control-group">
+        <button type="button" className="icon-button" aria-label="Equation" title="Equation" onClick={() => editor.chain().focus().insertContent({ type: "equation" }).run()}>
+          <ToolIcon name="equation" />
+        </button>
+        <button type="button" className="icon-button" aria-label="Table" title="Table" onClick={() => editor.chain().focus().insertTable({ rows: 2, cols: 2 }).run()}>
+          <ToolIcon name="table" />
+        </button>
+        <button type="button" className="icon-button" aria-label={format.figureSelected ? "Edit figure" : "Figure"} title={format.figureSelected ? "Edit figure" : "Figure"} onClick={openFigure}><ToolIcon name="figure" /></button>
       </div>
       <select
         aria-label="Insert cross-reference"
@@ -121,6 +135,7 @@ function Toolbar({ editor, disabled, openReferences, openFigure }: {
 }
 
 type LoadedManuscript = { snapshot: ManuscriptSnapshot; etag: string };
+type RecoveryCopy = { baseEtag: string; savedAt: string; snapshot: ManuscriptSnapshot };
 
 const citationStyleLabels: Record<CitationStyle, string> = {
   apa: "APA (author–date)",
@@ -159,6 +174,9 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | null>(null);
   const [dirty, setDirty] = useState(Boolean(live));
   const revision = useRef(0);
+  const [draftRevision, setDraftRevision] = useState(0);
+  const [recovery, setRecovery] = useState<RecoveryCopy | null>(null);
+  const [recoveryStatus, setRecoveryStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [exportFormat, setExportFormat] = useState("docx");
@@ -171,12 +189,14 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   const [projectError, setProjectError] = useState("");
   const [projectStatus, setProjectStatus] = useState("");
   const projectPicker = useRef<HTMLInputElement>(null);
+  const fileMenu = useRef<HTMLDetailsElement>(null);
   const projectHandle = useRef<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> } | null>(null);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
 
   const markDirty = useCallback(() => {
     revision.current += 1;
+    setDraftRevision(revision.current);
     setDirty(true);
     setProjectStatus("");
   }, []);
@@ -204,6 +224,34 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   useEffect(() => {
     if (editor) updateCitationPreview(editor, { references, style: citationStyle });
   }, [editor, references, citationStyle]);
+
+  useEffect(() => {
+    if (live) return;
+    let active = true;
+    void fetch("/api/recovery").then((response) => response.ok ? response.json() : null).then((copy: RecoveryCopy | null) => {
+      if (active && revision.current === 0 && copy?.baseEtag === initial.etag) setRecovery(copy);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [initial.etag, live]);
+
+  useEffect(() => {
+    if (live || !dirty || !editor || saving) return;
+    const snapshot: ManuscriptSnapshot = {
+      schemaVersion: initial.snapshot.schemaVersion,
+      citationStyle,
+      metadata: { title, authors: authors.split("\n").map((author) => author.trim()).filter(Boolean), abstract },
+      document: editor.getJSON(), references,
+    };
+    const body = JSON.stringify({ baseEtag: etag, savedAt: new Date().toISOString(), snapshot });
+    const timeout = window.setTimeout(() => {
+      void fetch("/api/recovery", { method: "POST", headers: { "Content-Type": "application/json" }, body })
+        .then((response) => { if (!response.ok) throw new Error("Recovery copy could not be saved."); if (draftRevision === revision.current) setRecoveryStatus("Recovery copy saved"); })
+        .catch(() => setRecoveryStatus("Recovery copy could not be saved"));
+    }, 750);
+    const flush = () => { window.clearTimeout(timeout); navigator.sendBeacon("/api/recovery", new Blob([body], { type: "application/json" })); };
+    window.addEventListener("pagehide", flush);
+    return () => { window.clearTimeout(timeout); window.removeEventListener("pagehide", flush); };
+  }, [live, dirty, editor, saving, draftRevision, initial.snapshot.schemaVersion, citationStyle, title, authors, abstract, references, etag]);
 
   useEffect(() => {
     if (!document) return;
@@ -372,9 +420,46 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
     }
   }
 
+  function restoreRecovery() {
+    if (!recovery || !editor) return;
+    setTitle(recovery.snapshot.metadata.title);
+    setAuthors(recovery.snapshot.metadata.authors.join("\n"));
+    setAbstract(recovery.snapshot.metadata.abstract);
+    setCitationStyle(recovery.snapshot.citationStyle ?? "apa");
+    setReferences(recovery.snapshot.references);
+    editor.commands.setContent(recovery.snapshot.document);
+    markDirty();
+    setRecovery(null);
+    setRecoveryStatus("Recovery copy restored. Save the manuscript to keep it.");
+  }
+
+  function discardRecovery() {
+    setRecovery(null);
+    void fetch("/api/recovery", { method: "DELETE" });
+  }
+
   return (
     <main className="workspace-main">
       <div className="manuscript-bar">
+        <details className="file-menu" ref={fileMenu} onKeyDown={(event) => { if (event.key === "Escape") fileMenu.current?.removeAttribute("open"); }}>
+          <summary>File</summary>
+          <div className="file-menu-content">
+            <button type="button" disabled={!editor || !dirty || saving || !liveReady} onClick={() => { fileMenu.current?.removeAttribute("open"); void save(); }}>Save manuscript</button>
+            <button type="button" disabled={dirty || saving || projectBusy} onClick={() => { fileMenu.current?.removeAttribute("open"); void saveProject(); }}>Save project</button>
+            <button type="button" disabled={dirty || saving || projectBusy} onClick={() => { fileMenu.current?.removeAttribute("open"); projectPicker.current?.click(); }}>Open project</button>
+            <div className="file-menu-divider" />
+            <label htmlFor="export-format">Export format</label>
+            <select id="export-format" aria-label="Export format" value={exportFormat} disabled={exporting}
+              onChange={(event) => setExportFormat(event.target.value)}>
+              <option value="docx">Word (DOCX)</option>
+              <option value="latex">LaTeX (ZIP)</option>
+              <option value="pdf">PDF</option>
+            </select>
+            <button type="button" disabled={!editor || dirty || saving || exporting} onClick={() => { fileMenu.current?.removeAttribute("open"); void downloadExport(); }}>
+              {exporting ? "Exporting…" : "Export"}
+            </button>
+          </div>
+        </details>
         <div className="document-identity">
           <span className="document-kicker">Manuscript</span>
           <h1>{title || "Untitled manuscript"}</h1>
@@ -383,6 +468,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
           <span className="draft-status" aria-live="polite">
             {saving ? "Saving…" : dirty ? live ? "Save manuscript to export" : "Unsaved changes" : "No unsaved changes"}
           </span>
+          {recoveryStatus && <span className="recovery-indicator" role="status">{recoveryStatus}</span>}
           <button type="button" className="save-button" disabled={!editor || !dirty || saving || !liveReady} onClick={save}>
             {live ? "Save manuscript" : "Save"}
           </button>
@@ -392,20 +478,22 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       {exportError && <p role="alert" className="workspace-error">{exportError}</p>}
       {projectError && <p role="alert" className="workspace-error">{projectError}</p>}
       {projectStatus && <p role="status">{projectStatus}</p>}
+      {recovery && <div className="recovery-banner" role="status">
+        <span>A recovery copy from {new Date(recovery.savedAt).toLocaleString()} is available.</span>
+        <button type="button" onClick={restoreRecovery}>Restore draft</button>
+        <button type="button" onClick={discardRecovery}>Discard draft</button>
+      </div>}
       <div className="editor-layout">
         <aside className="workspace-sidebar" aria-label="Workspace navigation">
-          <div className="sidebar-section-label">Document</div>
-          {editor && <Outline editor={editor} disabled={saving} />}
+          <details className="outline-disclosure" open>
+            <summary>Outline</summary>
+            {editor && <Outline editor={editor} disabled={saving} />}
+          </details>
           <div className="sidebar-section-label">Workspace</div>
           <div className="sidebar-actions">
             <button type="button" onClick={() => setShowVersions(true)}>Version history</button>
             <button type="button" onClick={() => setShowProfiles(true)}>Journal profiles</button>
             {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
-          </div>
-          <div className="sidebar-section-label">Files</div>
-          <div className="sidebar-actions">
-            <button type="button" disabled={dirty || saving || projectBusy} onClick={() => void saveProject()}>Save project</button>
-            <button type="button" disabled={dirty || saving || projectBusy} onClick={() => projectPicker.current?.click()}>Open project</button>
           </div>
           <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
             void openProject(event.target.files?.[0]);
@@ -433,19 +521,6 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
           {editor && <Bibliography editor={editor} />}
           </div>
         </section>
-        <aside className="export-panel" aria-label="Export manuscript">
-          <h2>Export</h2>
-          <p>Prepare a copy for your journal.</p>
-          <select aria-label="Export format" value={exportFormat} disabled={exporting}
-            onChange={(event) => setExportFormat(event.target.value)}>
-            <option value="docx">Word (DOCX)</option>
-            <option value="latex">LaTeX (ZIP)</option>
-            <option value="pdf">PDF</option>
-          </select>
-          <button type="button" disabled={!editor || dirty || saving || exporting} onClick={downloadExport}>
-            {exporting ? "Exporting…" : "Export"}
-          </button>
-        </aside>
       </div>
       {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}

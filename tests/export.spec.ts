@@ -212,6 +212,7 @@ test("offers the download after saving", async ({ request, page }) => {
   }));
   await page.goto("/");
   await page.getByRole("textbox", { name: "Title", exact: true }).fill("Submission");
+  await page.getByText("File", { exact: true }).click();
   const button = page.getByRole("button", { name: "Export", exact: true });
   await expect(button).toBeDisabled();
   await page.getByRole("button", { name: "Save", exact: true }).click();

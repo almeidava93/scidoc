@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 import { manuscriptRoute } from "./manuscript.ts";
@@ -14,6 +14,7 @@ import { versionsRoute } from "./versions.ts";
 import { figuresRoute } from "./figures.ts";
 import { profileFileRoute, profilesRoute } from "./profiles.ts";
 import { projectRoute } from "./project.ts";
+import { recoveryRoute } from "./recovery.ts";
 import { createWriteQueue } from "./write-queue.ts";
 
 const host = "127.0.0.1";
@@ -26,7 +27,7 @@ const address = `${host}:${port}`;
 const defaultWorkspace = process.env.SCIDOC_WORKSPACE
   ? resolve(process.env.SCIDOC_WORKSPACE)
   : fileURLToPath(new URL("../.scidoc/workspace/", import.meta.url));
-const activePointer = join(dirname(defaultWorkspace), "active-project");
+const activePointer = join(dirname(defaultWorkspace), process.env.SCIDOC_WORKSPACE ? `${basename(defaultWorkspace)}.active-project` : "active-project");
 const activeName = await readFile(activePointer, "utf8").catch(() => "");
 let workspacePath = /^[a-f0-9-]{36}$/u.test(activeName.trim())
   ? join(dirname(defaultWorkspace), "projects", activeName.trim()) : defaultWorkspace;
@@ -49,6 +50,7 @@ const handleProject = projectRoute(() => workspacePath, dirname(defaultWorkspace
   handleProfiles = profilesRoute(path, `http://${address}`, enqueue);
   handleExport = exportRoute(path, `http://${address}`);
 });
+const handleRecovery = recoveryRoute(() => workspacePath, `http://${address}`, enqueue);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });
@@ -88,6 +90,10 @@ server.on("request", (request, response) => {
   }
   if (url && url.pathname === "/api/project") {
     void handleProject(request, response, url);
+    return;
+  }
+  if (url && url.pathname === "/api/recovery") {
+    void handleRecovery(request, response);
     return;
   }
   if (url && url.pathname === "/api/export") {
