@@ -1,5 +1,6 @@
 import { type Editor, useEditorState } from "@tiptap/react";
-import { getTargets, moveSection, sectionMoves, targetHref } from "./structure.ts";
+import { targetHref } from "../../shared/structure.ts";
+import { getTargets, moveSection, sectionMoves } from "./structure.ts";
 
 export function Outline({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   const targets = useEditorState({ editor, selector: ({ editor }) => getTargets(editor) });

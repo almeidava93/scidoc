@@ -25,7 +25,28 @@ For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier 
 
 Choose **Webpage** from the **Source** menu in **References** and enter a public page URL. When you leave the URL field, SciDoc fills in the details the page publishes. **Retrieve details** retries the lookup. Review the title, website name, author, publication date, and access date before adding the webpage. You can fill in missing details manually.
 
-Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. Click **Save** to keep the library and citation group with the manuscript. Citations display their keys until CSL styling is implemented.
+Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
+
+## Export a manuscript
+
+Install [Pandoc 3](https://pandoc.org/installing.html) for all exports and [Tectonic](https://tectonic-typesetting.github.io/) for PDF, then start SciDoc with these programs on PATH. Tectonic may download TeX packages on its first PDF export.
+
+Save the manuscript, pick **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF**, and click **Export**. Figure paths must point to PNG or JPEG files inside the workspace. The LaTeX archive contains `main.tex`, its figures, and the CSL JSON references. Compile `main.tex` from the extracted directory. Exports include rendered citations and bibliography entries. Word heading numbers and citation text are fixed at export time.
+
+The generic profile uses the manuscript's citation style and Pandoc's default templates. Optionally create `export-profile.json` in the workspace to configure a journal. Each field is optional. File paths are absolute or relative to the workspace. An explicit CSL file takes precedence over the profile style.
+
+```json
+{
+  "wordReference": "journal/reference.docx",
+  "latexTemplate": "journal/submission.latex",
+  "citationStyle": "ieee",
+  "cslFile": "journal/submission.csl"
+}
+```
+
+Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `apa`, `vancouver`, `american-medical-association`, `ieee`, `nature`, `american-chemical-society`, `elsevier-harvard`, `chicago-author-date`, and `modern-language-association`.
+
+## Automated checks
 
 Run the automated checks from the checkout root. Install Playwright's Chromium once before running the browser tests.
 
@@ -37,7 +58,7 @@ npm test
 python -B -m unittest discover -s fixtures/export
 ```
 
-The browser tests launch an isolated local server on port 4318. The Python checks require Pandoc on PATH and verify both LaTeX bundles. The [export fixture notes](fixtures/export/README.md) cover the Word and Tectonic checks.
+The browser tests launch an isolated local server on port 4318. With Pandoc and Tectonic on PATH, they also generate DOCX, LaTeX, and PDF from the saved calibration manuscript before and after reordering. The Python checks verify the separate LaTeX feasibility fixture. See the [export fixture notes](fixtures/export/README.md) for its Word and Tectonic checks.
 
 ## Contribute
 

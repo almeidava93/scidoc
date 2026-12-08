@@ -1,0 +1,156 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { plugins } from "@citation-js/core";
+import "@citation-js/plugin-csl";
+import { zipSync } from "fflate";
+import { z } from "zod";
+import { citationStyleSchema } from "../shared/manuscript.ts";
+import { loadManuscript } from "./manuscript.ts";
+import { toPandoc } from "./pandoc.ts";
+
+const profileSchema = z.strictObject({
+  wordReference: z.string().min(1).optional(),
+  latexTemplate: z.string().min(1).optional(),
+  citationStyle: citationStyleSchema.optional(),
+  cslFile: z.string().min(1).optional(),
+});
+
+const formats = {
+  docx: { name: "manuscript.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+  latex: { name: "manuscript-latex.zip", type: "application/zip" },
+  pdf: { name: "manuscript.pdf", type: "application/pdf" },
+};
+type Format = keyof typeof formats;
+const exec = promisify(execFile);
+
+async function run(executable: "pandoc" | "tectonic", args: string[], cwd: string, input?: string) {
+  const command = exec(executable, args, { cwd, timeout: 120_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true });
+  command.child.stdin?.on("error", () => {});
+  command.child.stdin?.end(input);
+  try {
+    return await command;
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException & { stderr?: string; killed?: boolean };
+    if (failure.code === "ENOENT") throw new Error(`Install ${executable === "pandoc" ? "Pandoc 3" : "Tectonic"} and restart SciDoc with it on PATH.`);
+    if (failure.killed) throw new Error(`${executable} timed out. Check your figure sizes and confirm the TeX packages are available.`);
+    throw new Error(`${executable} could not export this manuscript. ${failure.stderr?.trim().slice(-1600) || failure.message}`);
+  }
+}
+
+async function profileFile(workspace: string, path: string, extensions: string[]) {
+  const absolute = resolve(workspace, path);
+  if (!extensions.some((extension) => absolute.toLowerCase().endsWith(extension))
+      || !(await stat(absolute).catch(() => null))?.isFile()) {
+    throw new Error(`Check export-profile.json. "${path}" must be an existing ${extensions.join(" or ")} file.`);
+  }
+  return absolute;
+}
+
+async function stageFigures(workspace: string, staging: string, assets: Map<string, string>) {
+  const root = await realpath(workspace);
+  let totalBytes = 0;
+  for (const [source, destination] of assets) {
+    const local = isAbsolute(source) ? null : await realpath(resolve(root, source)).catch(() => null);
+    const path = local && relative(root, local);
+    const info = local && await stat(local).catch(() => null);
+    if (!local || !path || isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`) || !info || !info.isFile()) {
+      throw new Error(`Put figure "${source}" inside the workspace and use its workspace-relative path.`);
+    }
+    totalBytes += info.size;
+    if (totalBytes > 50 * 1024 * 1024) throw new Error("Reduce the combined figure size below 50 MiB before exporting.");
+    const target = join(staging, destination);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, await readFile(local));
+  }
+}
+
+async function exportManuscript(workspace: string, directory: string, format: Format) {
+  const { snapshot } = await loadManuscript(workspace);
+  const configuration = await readFile(join(workspace, "export-profile.json"), "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "{}";
+    throw error;
+  });
+  let profile: z.infer<typeof profileSchema>;
+  try {
+    profile = profileSchema.parse(JSON.parse(configuration));
+  } catch {
+    throw new Error("Fix export-profile.json. Check its JSON syntax and the supported profile settings in the README.");
+  }
+  const { stdout } = await run("pandoc", ["--from=markdown", "--to=json"], directory, "");
+  const version: number[] = JSON.parse(stdout)["pandoc-api-version"];
+  if (version[0] !== 1 || version[1] < 23) throw new Error("Install Pandoc 3 or newer to export this manuscript.");
+
+  const { document, assets } = toPandoc(snapshot, version, format === "docx");
+  await stageFigures(workspace, directory, assets);
+
+  const bibliography = JSON.stringify(snapshot.references, null, 2);
+  await writeFile(join(directory, "references.json"), bibliography);
+  const style = profile.citationStyle ?? snapshot.citationStyle ?? "apa";
+  let csl = profile.cslFile && await profileFile(workspace, profile.cslFile, [".csl"]);
+  if (!csl) {
+    const styles = plugins.config.get("@csl").styles;
+    const definition = styles.has(style)
+      ? styles.get(style)
+      : await readFile(new URL(`../client/src/csl/${style}.csl`, import.meta.url), "utf8");
+    csl = join(directory, "style.csl");
+    await writeFile(csl, definition);
+  }
+
+  const input = JSON.stringify(document);
+  const flags = ["--from=json", "--standalone", "--citeproc", "--bibliography=references.json", `--csl=${csl}`];
+  if (format === "docx") {
+    const reference = profile.wordReference && await profileFile(workspace, profile.wordReference, [".docx"]);
+    await run("pandoc", [...flags, "--to=docx", "--output=manuscript.docx", ...(reference ? [`--reference-doc=${reference}`] : [])], directory, input);
+    return readFile(join(directory, "manuscript.docx"));
+  }
+
+  const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
+  await run("pandoc", [...flags, "--to=latex", "--output=main.tex", ...(template ? [`--template=${template}`] : [])], directory, input);
+  if (format === "pdf") {
+    await run("tectonic", ["--untrusted", "main.tex"], directory);
+    return readFile(join(directory, "main.pdf"));
+  }
+
+  const members = ["main.tex", "references.json", ...assets.values()];
+  const files = await Promise.all(members.map(async (name) => [name, await readFile(join(directory, name))] as const));
+  return zipSync(Object.fromEntries(files), { level: 0 });
+}
+
+export function exportRoute(workspace: string, origin: string) {
+  let running = false;
+  return async (request: IncomingMessage, response: ServerResponse, formatName: string) => {
+    function error(status: number, message: string) {
+      response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
+        .end(JSON.stringify({ error: message }));
+    }
+
+    if (request.method !== "POST") {
+      response.setHeader("Allow", "POST");
+      return error(405, "Use POST to export the saved manuscript.");
+    }
+    if (request.headers.origin && request.headers.origin !== origin) return error(403, "Open SciDoc locally to export.");
+    if (!Object.hasOwn(formats, formatName)) return error(400, "Choose DOCX, LaTeX, or PDF.");
+    if (running) return error(409, "An export is already running. Try again when it finishes.");
+    const format = formatName as Format;
+    running = true;
+    let staging: string | undefined;
+    try {
+      staging = await mkdtemp(join(tmpdir(), "scidoc-export-"));
+      const result = await exportManuscript(workspace, staging, format);
+      response.writeHead(200, {
+        "Content-Type": formats[format].type,
+        "Content-Disposition": `attachment; filename="${formats[format].name}"`,
+        "Cache-Control": "no-store",
+      }).end(result);
+    } catch (failure) {
+      error(422, failure instanceof Error ? failure.message : "The export failed.");
+    } finally {
+      running = false;
+      if (staging) await rm(staging, { recursive: true, force: true }).catch(console.error);
+    }
+  };
+}
