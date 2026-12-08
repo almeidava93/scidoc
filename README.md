@@ -19,7 +19,9 @@ With the dev server running, type `Methods` in the editor and select **Heading 1
 
 Click a heading in **Outline** to jump to it. Use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
 
-Open **References** and use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result. You can also use **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), and PubMed/MEDLINE (`.nbib`) exports. Only PubMed search uses the network. Existing entries keep their citation keys when a duplicate is found.
+Open **References** and use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result. You can also use **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), and PubMed/MEDLINE (`.nbib`) exports. Existing entries keep their citation keys when a duplicate is found.
+
+For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier or its `doi.org` link, and add the result to your library. Both PubMed and DOI lookups use the network.
 
 Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. Click **Save** to keep the library and citation group with the manuscript. Citations display their keys until CSL styling is implemented.
 
