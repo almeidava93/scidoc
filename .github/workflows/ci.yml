@@ -62,7 +62,7 @@ jobs:
           archive=tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
           curl --fail --silent --show-error --location --output "$archive" \
             "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/$archive"
-          printf '%s  %s\n' 8533d07f9ccbd7a65824b9e0459041eb33daba48f59215593753a3b7 "$archive" | sha256sum --check
+          printf '%s  %s\n' 8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7 "$archive" | sha256sum --check
           mkdir tectonic-bin
           tar --extract --gzip --file "$archive" --directory tectonic-bin
           echo "$RUNNER_TEMP/tectonic-bin" >> "$GITHUB_PATH"
