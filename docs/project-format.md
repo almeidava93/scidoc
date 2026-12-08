@@ -1,0 +1,53 @@
+# SciDoc project file format (v0.2)
+
+The user-facing project file has the `.scidoc` extension. It is a ZIP archive with a versioned manifest. SciDoc edits an unpacked local workspace; the project file is a portable saved copy, not a live database. This choice keeps the existing `manuscript.json` workflow compatible while allowing a project to move between computers.
+
+## Version 1 archive
+
+```text
+paper.scidoc
+├── manifest.json
+├── workspace/
+│   ├── manuscript.json
+│   ├── figures/...
+│   ├── export-profile.json             (when present)
+│   └── profiles/...                    (when present)
+└── history/
+    └── versions.bundle                (when named versions exist)
+```
+
+`manifest.json` has `format: "scidoc-project"`, `version: 1`, and an entry for every other member with its relative path, uncompressed byte size, and SHA-256 digest. Entries are sorted by path so exports are reproducible apart from ZIP metadata. `manuscript.json` remains the versioned SciDoc snapshot. Figure paths inside it stay relative to `workspace/`. Bibliographic records and citation groups are already part of that snapshot. The Git bundle contains the `refs/heads/versions` history and is checked with `git bundle verify` before import. It is not the source of the current saved manuscript; the snapshot is.
+
+The archive contains only files referenced by the saved manuscript or selected profile, plus the profile index and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
+
+## Save to disk
+
+1. The editor checks for unsaved local or live edits. The user saves them to `manuscript.json` first or explicitly chooses to package the last saved state.
+2. The local server serializes the saved snapshot with other writes, validates referenced assets and profiles, creates a Git bundle, and stages a complete archive in a temporary location. It verifies member hashes before returning it.
+3. **Save project** offers `paper.scidoc` through the browser's file picker where a durable file handle is available. A later save may reuse that handle after permission is granted. Other browsers download a new `.scidoc` file; the UI says where to find it and does not claim to have overwritten an earlier file.
+4. A failed package or write leaves the working workspace intact. The app reports whether the disk copy was updated.
+
+The manuscript's **Save** control continues to update the local working workspace. **Save project** produces or updates the portable file. The UI must show which state is saved locally and whether the `.scidoc` copy is current.
+
+```mermaid
+stateDiagram-v2
+    [*] --> SavedWorkspace: Open or create workspace
+    SavedWorkspace --> UnsavedEdits: Edit
+    UnsavedEdits --> SavedWorkspace: Save manuscript
+    SavedWorkspace --> ProjectFileCurrent: Save project
+    ProjectFileCurrent --> UnsavedEdits: Edit
+    ProjectFileCurrent --> SavedWorkspace: Create named version or change profile
+    ProjectFileCurrent --> SavedWorkspace: Open another project
+```
+
+## Open from disk
+
+1. **Open project** selects a `.scidoc` file. The server stages it outside the active workspace and checks the manifest, all hashes, schema version, member sizes, and Git bundle. It rejects absolute paths, `..` segments, duplicate names, symbolic links, unexpected members, and excessive decompressed size before writing project files.
+2. After validation, SciDoc creates a fresh workspace and installs the staged files atomically. It never overwrites the current workspace as part of opening. A current workspace with unsaved edits stays available.
+3. The app switches to the new workspace and loads its saved manuscript, figures, profiles, and named versions. A new live draft is seeded from the imported snapshot; an old collaboration room cannot write to it.
+
+For version 1, an unknown future archive version is refused with a clear message. Future schema changes add explicit migrations rather than guessing. A corrupt archive, missing asset, mismatched digest, or invalid Git bundle must leave the active project unchanged.
+
+## Scope and limits
+
+This format is a local interchange and backup format. It does not merge two projects or synchronize collaborators across computers. The `.scidoc` file is not meant to be edited by hand; advanced users can still inspect its ZIP contents and the underlying workspace files. A single file can be attached to an email or stored in a user's chosen folder, subject to the publication and asset licenses that apply to its contents.
