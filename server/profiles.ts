@@ -87,7 +87,16 @@ export async function profileFileRoute(request: IncomingMessage, response: Serve
     if (!contents.length) return error(422, "The profile file is empty.");
     if (field === "wordReference") {
       let entries: Record<string, Uint8Array>;
-      try { entries = unzipSync(contents); } catch { return error(422, "The Word reference is not a valid DOCX file."); }
+      try {
+        let expanded = 0;
+        let count = 0;
+        entries = unzipSync(contents, { filter: (file) => {
+          expanded += file.originalSize;
+          count++;
+          if (expanded > 50 * 1024 * 1024 || count > 1000) throw new Error("The Word reference is too large.");
+          return file.name === "[Content_Types].xml" || file.name === "word/document.xml";
+        } });
+      } catch { return error(422, "The Word reference is not a valid DOCX file or exceeds 50 MiB when expanded."); }
       if (!entries["[Content_Types].xml"] || !entries["word/document.xml"]) return error(422, "The Word reference is missing DOCX document files.");
     } else {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(contents);
