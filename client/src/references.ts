@@ -1,4 +1,5 @@
 import type { Reference } from "../../shared/manuscript.ts";
+import { pubmedId } from "../../shared/pubmed.ts";
 
 function readString(value: unknown) {
   return typeof value === "string" ? value : "";
@@ -28,12 +29,31 @@ function searchable(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
+function storedPmid(reference: Reference) {
+  return pubmedId(String(reference.PMID ?? "")) || pubmedId(readString(reference.URL))
+    || (reference.id.startsWith("pmid:") ? pubmedId(reference.id) : undefined);
+}
+
+function storedDoi(reference: Reference) {
+  return readString(reference.DOI).trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, "");
+}
+
+export function duplicateReference(references: Reference[], candidate: Reference) {
+  const pmid = storedPmid(candidate);
+  const doi = storedDoi(candidate);
+  return references.find((reference) => reference.id === candidate.id
+    || (pmid && storedPmid(reference) === pmid)
+    || (doi && storedDoi(reference) === doi));
+}
+
 export function searchReferences(references: Reference[], query: string) {
+  const pmid = pubmedId(query);
+  if (pmid && !/^\d+$/.test(query.trim())) return references.filter((reference) => storedPmid(reference) === pmid);
   const terms = searchable(query.trim()).split(/\s+/).filter(Boolean);
   if (!terms.length) return references;
   return references.filter((reference) => {
     const { title, authors, year } = referenceInfo(reference);
-    const text = searchable([reference.id, title, authors, year, readString(reference.DOI)].join(" "));
+    const text = searchable([reference.id, title, authors, year, readString(reference.DOI), readString(reference.URL), storedPmid(reference)].join(" "));
     return terms.every((term) => text.includes(term));
   });
 }

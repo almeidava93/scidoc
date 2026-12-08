@@ -5,6 +5,7 @@ import { manuscriptExtensions, type ManuscriptSnapshot, type Reference } from ".
 import { CitationPreview, updateCitationReferences } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
+import { duplicateReference } from "./references.ts";
 import { getTargets, ManuscriptStructure } from "./structure.ts";
 
 const extensions = [
@@ -126,7 +127,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   }, [editor, references]);
 
   function addReferences(added: Reference[]) {
-    setReferences((current) => [...current, ...added]);
+    setReferences((current) => [...current, ...added.filter((reference) => !duplicateReference(current, reference))]);
     setDirty(true);
   }
 

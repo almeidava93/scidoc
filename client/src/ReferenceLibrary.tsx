@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
+import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
 
 export function ReferenceLibrary({ editor, references, onImport, onClose }: {
@@ -34,14 +35,15 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
     setWarnings([]);
     setMessage("");
     try {
-      const [source, { importBibTeX }] = await Promise.all([file.text(), import("./bibtex.ts")]);
+      const [source, { importBibliography }] = await Promise.all([file.text(), import("./bibliography.ts")]);
       if (!dialog.current?.open) return;
-      const { added, warnings } = importBibTeX(source, references);
+      const { added, warnings } = await importBibliography(source, file.name, references);
+      if (!dialog.current?.open) return;
       if (added.length) onImport(added);
       setMessage(`Imported ${added.length} ${added.length === 1 ? "reference" : "references"}.`);
       setWarnings(warnings);
     } catch (reason) {
-      setError(`Could not import ${file.name}: ${reason instanceof Error ? reason.message : "Invalid BibTeX."}`);
+      setError(`Could not import ${file.name}: ${reason instanceof Error ? reason.message : "Invalid bibliography file."}`);
     } finally {
       setImporting(false);
     }
@@ -63,9 +65,10 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
         <h2 id="reference-library-title">Reference library</h2>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
+      <PubMedSearch references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />
       <div className="reference-fields">
-        <label>Import BibTeX<input type="file" accept=".bib" onChange={readFile} disabled={importing} /></label>
-        <label>Search references<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, or key" /></label>
+        <label>Import bibliography<input type="file" accept=".bib,.bibtex,.ris,.json,.nbib" onChange={readFile} disabled={importing} /></label>
+        <label>Filter library<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, PMID, or key" /></label>
       </div>
       {importing && <p role="status">Importing…</p>}
       {message && <p role="status">{message}</p>}
@@ -90,7 +93,7 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
           );
         })}
       </ul>
-      {!results.length && <p>{references.length ? "No matching references." : "Import a .bib file to start your library."}</p>}
+      {!results.length && <p>{references.length ? "No matching references in the library." : "Add a PubMed result or import a bibliography file."}</p>}
       {selection.length > 0 && (
         <fieldset className="citation-selection">
           <legend>Citation group</legend>

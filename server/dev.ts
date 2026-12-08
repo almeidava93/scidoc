@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 import { manuscriptRoute } from "./manuscript.ts";
+import { pubmedRoute } from "./pubmed.ts";
 
 const host = "127.0.0.1";
 const port = Number(process.env.SCIDOC_PORT ?? 4317);
@@ -32,6 +33,12 @@ server.on("request", (request, response) => {
 
   if (request.url === "/api/manuscript" || (request.url === "/api/workspace" && request.method === "GET")) {
     void handleManuscript(request, response);
+    return;
+  }
+
+  const url = request.url && URL.parse(request.url, `http://${address}`);
+  if (url && url.pathname === "/api/references/pubmed") {
+    void pubmedRoute(request, response, url.searchParams.get("q") ?? "");
     return;
   }
 
