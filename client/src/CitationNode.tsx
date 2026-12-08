@@ -3,7 +3,7 @@ import type { Node } from "@tiptap/pm/model";
 import { type Editor, type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
 import { createContext, useContext, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
-import { referenceInfo } from "./references.ts";
+import { referenceInfo, webpageUrl } from "./references.ts";
 
 export type CitationTarget = { getPos: () => number | undefined; node: Node };
 export const CitationEdit = createContext<(target: CitationTarget) => void>(() => {});
@@ -47,6 +47,7 @@ export function CitationNode({ node, decorations, getPos, editor }: NodeViewProp
               {items.map(({ referenceId, locator, label: kind }, index) => {
                 const reference = resolved[index];
                 const info = reference && referenceInfo(reference);
+                const website = reference && webpageUrl(reference);
                 const publication = reference && [reference["container-title"] ?? reference.publisher, info?.year, reference.volume && `Vol. ${reference.volume}`, reference.issue && `No. ${reference.issue}`, reference.page && `pp. ${reference.page}`]
                   .filter((part) => typeof part === "string" && part).join(" · ");
                 return <li key={referenceId}>
@@ -55,6 +56,7 @@ export function CitationNode({ node, decorations, getPos, editor }: NodeViewProp
                   {publication && <div>{publication}</div>}
                   {typeof reference?.DOI === "string" && <div>DOI {reference.DOI}</div>}
                   {typeof reference?.PMID === "string" && <div>PMID {reference.PMID}</div>}
+                  {website && <div><a href={website} target="_blank" rel="noreferrer">Open webpage</a></div>}
                   {locator && <div>Cited location: {kind ?? "page"} {locator}</div>}
                 </li>;
               })}

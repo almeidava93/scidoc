@@ -23,6 +23,8 @@ Open **References** and use **Search PubMed** to find a title, author, or keywor
 
 For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier or its `doi.org` link, and add the result to your library. Both PubMed and DOI lookups use the network.
 
+Choose **Webpage** from the **Source** menu in **References** and enter a page URL and title. Add the website name, author or organization, publication date, and access date when available. The webpage is then available in the citation picker.
+
 Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. Click **Save** to keep the library and citation group with the manuscript. Citations display their keys until CSL styling is implemented.
 
 Run the automated checks from the checkout root. Install Playwright's Chromium once before running the browser tests.

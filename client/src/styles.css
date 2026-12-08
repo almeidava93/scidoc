@@ -298,6 +298,7 @@ button[aria-pressed="true"] {
 }
 
 .reference-fields input,
+.reference-fields textarea,
 .pubmed-form input,
 .citation-locator :is(input, select) {
   width: 100%;
@@ -307,6 +308,8 @@ button[aria-pressed="true"] {
   border-radius: 0.35rem;
   font: inherit;
 }
+
+.webpage-entry { margin-block-start: 1rem; }
 
 .reference-results {
   max-height: min(16rem, 32dvh);

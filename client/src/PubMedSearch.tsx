@@ -1,14 +1,15 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Reference } from "../../shared/manuscript.ts";
 import { pubmedId, pubmedUrl } from "../../shared/pubmed.ts";
 import { duplicateReference, referenceInfo } from "./references.ts";
 
-export function PubMedSearch({ references, onAdd }: {
+export function PubMedSearch({ references, onAdd, webpage }: {
   references: Reference[];
   onAdd: (reference: Reference) => void;
+  webpage: ReactNode;
 }) {
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"pubmed" | "doi">("pubmed");
+  const [mode, setMode] = useState("pubmed");
   const label = mode === "pubmed" ? "PubMed" : "DOI";
   const [results, setResults] = useState<Reference[]>([]);
   const [feedback, setFeedback] = useState("");
@@ -20,7 +21,7 @@ export function PubMedSearch({ references, onAdd }: {
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!query.trim() || request.current) return;
+    if (mode === "webpage" || !query.trim() || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -55,12 +56,14 @@ export function PubMedSearch({ references, onAdd }: {
   return (
     <section className="pubmed-search" aria-label="Online reference lookup">
       <label>Source <select aria-label="Source" value={mode} disabled={pending} onChange={(event) => {
-        setMode(event.target.value === "doi" ? "doi" : "pubmed");
+        setMode(event.target.value);
         setQuery(""); setResults([]); setFeedback(""); setError("");
       }}>
         <option value="pubmed">PubMed</option>
         <option value="doi">DOI</option>
+        <option value="webpage">Webpage</option>
       </select></label>
+      {mode === "webpage" ? webpage : (
       <form className="pubmed-form" onSubmit={search}>
         <label>
           {mode === "pubmed" ? "Search PubMed" : "DOI or DOI link"}
@@ -69,6 +72,7 @@ export function PubMedSearch({ references, onAdd }: {
         </label>
         <button type="submit" disabled={!query.trim() || pending}>Search</button>
       </form>
+      )}
       {feedback && <p role="status">{feedback}</p>}
       {error && <p role="alert" className="reference-error">{error}</p>}
       {results.length > 0 && (
