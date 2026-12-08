@@ -1,15 +1,19 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import UniqueID from "@tiptap/extension-unique-id";
+import Collaboration, { isChangeOrigin } from "@tiptap/extension-collaboration";
 import DOMPurify from "dompurify";
+import type { YMapEvent } from "yjs";
 import { Citation, citationStyleSchema, manuscriptExtensions, type CitationStyle, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { liveBody, liveDraft } from "../../shared/live-draft.ts";
 import { CitationEdit, CitationNode, type CitationTarget } from "./CitationNode.tsx";
 import { CitationPreview, getBibliography, updateCitationPreview } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { duplicateReference } from "./references.ts";
 import { getTargets, ManuscriptStructure } from "./structure.ts";
+import { type LiveSession, useLiveSession } from "./live-session.ts";
 
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation),
@@ -138,7 +142,7 @@ function Bibliography({ editor }: { editor: Editor }) {
   </section>;
 }
 
-function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
+function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?: LiveSession }) {
   const [etag, setEtag] = useState(initial.etag);
   const [title, setTitle] = useState(initial.snapshot.metadata.title);
   const [authors, setAuthors] = useState(initial.snapshot.metadata.authors.join("\n"));
@@ -146,16 +150,32 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   const [references, setReferences] = useState(initial.snapshot.references);
   const [citationStyle, setCitationStyle] = useState(initial.snapshot.citationStyle ?? "apa");
   const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(Boolean(live));
+  const revision = useRef(0);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [exportFormat, setExportFormat] = useState("docx");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
+  const document = live?.document;
+  const liveReady = !live || (live.online && !live.pending);
+
+  const markDirty = useCallback(() => {
+    revision.current += 1;
+    setDirty(true);
+  }, []);
+
   const editor = useEditor({
-    extensions,
-    content: initial.snapshot.document,
-    onUpdate: () => setDirty(true),
+    extensions: document ? [
+      ...extensions.map((extension) => {
+        if (extension.name === "starterKit") return extension.configure({ undoRedo: false });
+        if (extension.name === "uniqueID") return extension.configure({ filterTransaction: (transaction) => !isChangeOrigin(transaction) });
+        return extension;
+      }),
+      Collaboration.configure({ document, field: liveBody }),
+    ] : extensions,
+    content: document ? undefined : initial.snapshot.document,
+    onUpdate: markDirty,
     editorProps: {
       attributes: {
         "aria-label": "Manuscript",
@@ -169,13 +189,68 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
     if (editor) updateCitationPreview(editor, { references, style: citationStyle });
   }, [editor, references, citationStyle]);
 
+  useEffect(() => {
+    if (!document) return;
+    const { settings, references } = liveDraft(document);
+    function updateSettings(event?: YMapEvent<string>) {
+      if (event?.keysChanged.size === 1 && event.keysChanged.has("savedVersion")) return;
+      const title = settings.get("title");
+      const abstract = settings.get("abstract");
+      const authors = settings.get("authors");
+      const style = citationStyleSchema.safeParse(settings.get("citationStyle"));
+      if (typeof title === "string") setTitle(title);
+      if (typeof abstract === "string") setAbstract(abstract);
+      if (typeof authors === "string") setAuthors(authors);
+      if (style.success) setCitationStyle(style.data);
+      markDirty();
+    }
+    function updateReferences() {
+      setReferences([...references.values()]);
+      markDirty();
+    }
+    updateSettings();
+    updateReferences();
+    settings.observe(updateSettings);
+    references.observe(updateReferences);
+    return () => {
+      settings.unobserve(updateSettings);
+      references.unobserve(updateReferences);
+    };
+  }, [document, markDirty]);
+
+  function updateField(field: "title" | "authors" | "abstract" | "citationStyle", value: string) {
+    if (document) {
+      liveDraft(document).settings.set(field, value);
+      return;
+    }
+    switch (field) {
+      case "title": setTitle(value); break;
+      case "authors": setAuthors(value); break;
+      case "abstract": setAbstract(value); break;
+      case "citationStyle": setCitationStyle(citationStyleSchema.parse(value)); break;
+    }
+    markDirty();
+  }
+
   function addReferences(added: Reference[]) {
+    if (document) {
+      const library = liveDraft(document).references;
+      document.transact(() => {
+        for (const reference of added) {
+          if (!duplicateReference([...library.values()], reference)) library.set(reference.id, reference);
+        }
+      });
+      return;
+    }
     setReferences((current) => [...current, ...added.filter((reference) => !duplicateReference(current, reference))]);
-    setDirty(true);
+    markDirty();
   }
 
   async function save() {
-    if (!editor || !dirty || saving) return;
+    if (!editor || !dirty || saving || !liveReady) return;
+    const savedRevision = revision.current;
+    const settings = document && liveDraft(document).settings;
+    const savedVersion = settings?.get("savedVersion") ?? etag;
     const snapshot: ManuscriptSnapshot = {
       schemaVersion: initial.snapshot.schemaVersion,
       citationStyle,
@@ -194,7 +269,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
     try {
       const response = await fetch("/api/manuscript", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "If-Match": etag },
+        headers: { "Content-Type": "application/json", "If-Match": savedVersion },
         body: JSON.stringify(snapshot),
       });
       if (!response.ok) {
@@ -204,7 +279,8 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
       const nextEtag = response.headers.get("ETag");
       if (!nextEtag) throw new Error("Could not confirm the saved manuscript.");
       setEtag(nextEtag);
-      setDirty(false);
+      settings?.set("savedVersion", nextEtag);
+      if (revision.current === savedRevision) setDirty(false);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save the manuscript.");
     } finally {
@@ -223,7 +299,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
         throw new Error(data.error ?? "Restart SciDoc to enable manuscript exports.");
       }
       const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
+      const link = window.document.createElement("a");
       link.href = url;
       link.download = exportFormat === "latex" ? "manuscript-latex.zip" : `manuscript.${exportFormat}`;
       link.click();
@@ -241,11 +317,12 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
         <h1>{title || "Untitled manuscript"}</h1>
         <div className="save-controls">
           <span className="draft-status" aria-live="polite">
-            {saving ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}
+            {saving ? "Saving…" : dirty ? live ? "Save manuscript to export" : "Unsaved changes" : "No unsaved changes"}
           </span>
-          <button type="button" className="save-button" disabled={!editor || !dirty || saving} onClick={save}>
-            Save
+          <button type="button" className="save-button" disabled={!editor || !dirty || saving || !liveReady} onClick={save}>
+            {live ? "Save manuscript" : "Save"}
           </button>
+          {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
           <select aria-label="Export format" value={exportFormat} disabled={exporting}
             onChange={(event) => setExportFormat(event.target.value)}>
             <option value="docx">Word (DOCX)</option>
@@ -264,15 +341,12 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
         <section className="editor-shell" aria-label="Manuscript editor">
           {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setReferenceDialog("insert")} />}
           <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
-            <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
-            <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
-            <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
+            <label>Title<input value={title} onChange={(event) => updateField("title", event.target.value)} /></label>
+            <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => updateField("authors", event.target.value)} /></label>
+            <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => updateField("abstract", event.target.value)} /></label>
             <label>
               <span id="citation-style-label">Citation style</span>
-              <select aria-labelledby="citation-style-label" value={citationStyle} onChange={(event) => {
-                setCitationStyle(citationStyleSchema.parse(event.target.value));
-                setDirty(true);
-              }}>
+              <select aria-labelledby="citation-style-label" value={citationStyle} onChange={(event) => updateField("citationStyle", event.target.value)}>
                 {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
               </select>
             </label>
@@ -292,6 +366,8 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
 export function App() {
   const [loaded, setLoaded] = useState<LoadedManuscript>();
   const [loadError, setLoadError] = useState(false);
+  const liveRequested = new URLSearchParams(window.location.search).get("live") === "1";
+  const live = useLiveSession(liveRequested);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -310,15 +386,21 @@ export function App() {
     return () => controller.abort();
   }, []);
 
-  const status = loadError ? "Workspace unavailable" : "Opening workspace…";
+  let status = loadError ? "Workspace unavailable" : loaded ? "Local workspace" : "Opening workspace…";
+  if (liveRequested && !loadError) {
+    status = live?.online && live.synced
+      ? `Live draft · ${live.participants} ${live.participants === 1 ? "editor" : "editors"}${live.pending ? " · Syncing…" : ""}`
+      : live?.synced ? "Live draft · Reconnecting…" : "Opening live draft…";
+  }
   return (
     <>
       <header className="app-header">
         <div className="brand">SciDoc</div>
-        <div className="workspace-status" role="status">{loaded ? "Local workspace" : status}</div>
+        <div className="workspace-status" role="status">{status}</div>
       </header>
       {loadError && <main><p role="alert">Could not open the manuscript. Check the workspace and reload this page.</p></main>}
-      {loaded && <ManuscriptEditor initial={loaded} />}
+      {live?.error && <main><p role="alert">{live.error}</p></main>}
+      {loaded && (!liveRequested || live?.synced) && <ManuscriptEditor initial={loaded} live={live} />}
     </>
   );
 }

@@ -8,6 +8,7 @@ import { pubmedRoute } from "./pubmed.ts";
 import { doiRoute } from "./doi.ts";
 import { webpageRoute } from "./webpage.ts";
 import { exportRoute } from "./export.ts";
+import { attachCollaboration } from "./collaboration.ts";
 
 const host = "127.0.0.1";
 const port = Number(process.env.SCIDOC_PORT ?? 4317);
@@ -25,6 +26,7 @@ const handleManuscript = manuscriptRoute(workspacePath);
 const handleExport = exportRoute(workspacePath, `http://${address}`);
 
 const server = createServer();
+attachCollaboration(server, workspacePath, `http://${address}`);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });

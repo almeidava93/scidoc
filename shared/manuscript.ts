@@ -182,7 +182,7 @@ export const manuscriptExtensions = [
   Figure,
 ];
 
-const manuscriptSchema = getSchema(manuscriptExtensions);
+export const manuscriptSchema = getSchema(manuscriptExtensions);
 
 export function manuscriptDocument(document: JSONContent) {
   return ProseMirrorNode.fromJSON(manuscriptSchema, document);
