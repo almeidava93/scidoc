@@ -52,8 +52,10 @@ The [v0.2 milestone](https://github.com/almeidava93/scidoc/milestone/2) aims to 
 
 ### Project file decision to make first
 
-The working proposal for [the format decision](https://github.com/almeidava93/scidoc/issues/47) is a `.scidoc` ZIP archive with a versioned manifest, the saved `manuscript.json`, referenced assets, named journal profiles, and a Git bundle of named versions. The unpacked workspace remains the active editing copy. **Save project** packages the current saved state into one file; **Open project** validates a selected file and creates a new workspace before switching to it. Unsaved live edits must be saved or explicitly handled before packaging. An invalid or newer format must leave the current workspace untouched.
+The [format decision](https://github.com/almeidava93/scidoc/issues/47) uses a `.scidoc` ZIP archive with a versioned manifest, the saved `manuscript.json`, referenced assets, named journal profiles, and a Git bundle of named versions. The unpacked workspace remains the active editing copy. **Save project** packages the current saved state into one file; **Open project** validates a selected file and creates a new workspace before switching to it. Unsaved live edits must be saved or explicitly handled before packaging. An invalid or newer format must leave the current workspace untouched.
 
-Browser file access differs by platform. Where a durable file handle is available, repeated saves should update the chosen `.scidoc` file safely. Elsewhere, saving should download a new file and opening should use a file picker. The format decision must settle the exact archive layout, integrity checks, migration policy, and whether any live draft state belongs in the file before #42 and #43 are implemented.
+The [project format decision](docs/project-format.md) records the archive layout, validation rules, and disk save/open states for implementation.
+
+Browser file access differs by platform. Where a durable file handle is available, repeated saves should update the chosen `.scidoc` file safely. Elsewhere, saving should download a new file and opening should use a file picker. The format excludes transient live drafts; #42 and #43 implement the validation and migration policy in the decision document.
 
 Remote hosting, accounts, permissions, tracked changes, reverse DOCX/LaTeX import, and a journal template catalog remain outside v0.2.
