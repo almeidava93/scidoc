@@ -15,6 +15,7 @@ import { duplicateReference } from "./references.ts";
 import { getTargets, ManuscriptStructure } from "./structure.ts";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
 import { Versions } from "./Versions.tsx";
+import { FigureDialog } from "./FigureDialog.tsx";
 
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation),
@@ -33,7 +34,9 @@ const extensions = [
   CitationPreview,
 ];
 
-function Toolbar({ editor, disabled, openReferences }: { editor: Editor; disabled: boolean; openReferences: () => void }) {
+function Toolbar({ editor, disabled, openReferences, openFigure }: {
+  editor: Editor; disabled: boolean; openReferences: () => void; openFigure: () => void;
+}) {
   const format = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -94,6 +97,7 @@ function Toolbar({ editor, disabled, openReferences }: { editor: Editor; disable
         <button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 2, cols: 2 }).run()}>
           Table
         </button>
+        <button type="button" onClick={openFigure}>Figure</button>
       </div>
       <select
         aria-label="Insert cross-reference"
@@ -159,6 +163,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [showVersions, setShowVersions] = useState(false);
+  const [showFigure, setShowFigure] = useState(false);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
 
@@ -343,7 +348,8 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       <div className="editor-layout">
         {editor && <Outline editor={editor} disabled={saving} />}
         <section className="editor-shell" aria-label="Manuscript editor">
-          {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setReferenceDialog("insert")} />}
+          {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setReferenceDialog("insert")}
+            openFigure={() => setShowFigure(true)} />}
           <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
             <label>Title<input value={title} onChange={(event) => updateField("title", event.target.value)} /></label>
             <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => updateField("authors", event.target.value)} /></label>
@@ -364,6 +370,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {showVersions && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => setShowVersions(false)} />}
+      {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
     </main>
   );
 }

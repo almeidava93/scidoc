@@ -139,7 +139,7 @@ const Figure = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     const data = figureData.parse(node.attrs.data);
     return ["figure", { ...HTMLAttributes, "data-figure": JSON.stringify(data) },
-      ["div", { class: "figure-asset" }, data.alt || data.asset],
+      ["img", { class: "figure-asset", src: `/api/figures?path=${encodeURIComponent(data.asset)}`, alt: data.alt }],
       ["figcaption", data.caption],
     ];
   },
