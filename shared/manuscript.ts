@@ -72,6 +72,37 @@ const CrossReference = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     return ["span", HTMLAttributes, `Reference to ${node.attrs.targetId}`];
   },
+  addNodeView() {
+    return ({ node, decorations }) => {
+      const dom = document.createElement("span");
+      dom.contentEditable = "false";
+
+      function render(targetId: string, values: typeof decorations) {
+        const reference = values.find(({ spec }) => typeof spec.label === "string")?.spec;
+        dom.dataset.crossReference = targetId;
+        dom.classList.toggle("missing-reference", !reference?.href);
+        if (reference?.href) {
+          const link = document.createElement("a");
+          link.href = reference.href;
+          link.textContent = reference.label;
+          dom.replaceChildren(link);
+        } else {
+          dom.textContent = reference?.label ?? `Missing reference (${targetId})`;
+        }
+      }
+
+      render(node.attrs.targetId, decorations);
+      return {
+        dom,
+        update(next, values) {
+          if (next.type !== node.type) return false;
+          render(next.attrs.targetId, values);
+          return true;
+        },
+        ignoreMutation: () => true,
+      };
+    };
+  },
 });
 
 const Equation = Node.create({

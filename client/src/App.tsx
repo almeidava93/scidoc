@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import UniqueID from "@tiptap/extension-unique-id";
 import { manuscriptExtensions, type ManuscriptSnapshot } from "../../shared/manuscript.ts";
+import { Outline } from "./Outline.tsx";
+import { getTargets, ManuscriptStructure } from "./structure.ts";
+
+const extensions = [
+  ...manuscriptExtensions,
+  // The shared schema already defines and validates the ID attribute.
+  UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
+  ManuscriptStructure,
+];
 
 function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   const format = useEditorState({
@@ -14,6 +24,8 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
       italic: editor.isActive("italic"),
       bulletList: editor.isActive("bulletList"),
       orderedList: editor.isActive("orderedList"),
+      targets: getTargets(editor),
+      canReference: editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.crossReference) !== null,
     }),
   });
 
@@ -62,6 +74,20 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
           Table
         </button>
       </div>
+      <select
+        aria-label="Insert cross-reference"
+        value=""
+        disabled={!format.canReference || format.targets.length === 0}
+        onChange={(event) => {
+          const targetId = event.currentTarget.value;
+          if (targetId) editor.chain().focus().insertContent({ type: "crossReference", attrs: { targetId } }).run();
+        }}
+      >
+        <option value="">Cross-reference</option>
+        {format.targets.map(({ id, label, title }) => (
+          <option key={id} value={id}>{title ? `${label} · ${title}` : label}</option>
+        ))}
+      </select>
     </fieldset>
   );
 }
@@ -77,7 +103,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const editor = useEditor({
-    extensions: manuscriptExtensions,
+    extensions,
     content: initial.snapshot.document,
     onUpdate: () => setDirty(true),
     editorProps: {
@@ -141,15 +167,18 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
         </div>
       </div>
       {saveError && <p role="alert" className="workspace-error">{saveError}</p>}
-      <section className="editor-shell" aria-label="Manuscript editor">
-        {editor && <Toolbar editor={editor} disabled={saving} />}
-        <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
-          <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
-          <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
-          <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
-        </fieldset>
-        <EditorContent className="paper" editor={editor} />
-      </section>
+      <div className="editor-layout">
+        {editor && <Outline editor={editor} disabled={saving} />}
+        <section className="editor-shell" aria-label="Manuscript editor">
+          {editor && <Toolbar editor={editor} disabled={saving} />}
+          <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
+            <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
+            <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
+            <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
+          </fieldset>
+          <EditorContent className="paper" editor={editor} />
+        </section>
+      </div>
     </main>
   );
 }

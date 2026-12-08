@@ -39,7 +39,7 @@ body {
 }
 
 main {
-  width: min(100% - 2rem, 54rem);
+  width: min(100% - 2rem, 70rem);
   margin: clamp(1.5rem, 5vw, 3.25rem) auto 4rem;
 }
 
@@ -64,6 +64,46 @@ main {
   border-radius: 0.75rem;
   background: white;
   box-shadow: 0 10px 30px #182b2210;
+}
+
+.editor-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.outline {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: #fbfcfa;
+  font-size: 0.875rem;
+}
+
+.outline h2 { margin: 0 0 0.6rem; font-size: 1rem; }
+.outline p { margin: 0; color: var(--muted); }
+.outline ul { list-style: none; margin: 0; padding: 0; }
+
+.outline li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.outline li[data-level="2"] { padding-left: 0.5rem; }
+.outline li[data-level="3"] { padding-left: 1rem; }
+.outline a { color: var(--accent); overflow-wrap: anywhere; }
+.section-moves { display: flex; }
+
+@media (max-width: 680px) {
+  .editor-layout { grid-template-columns: minmax(0, 1fr); }
+  .outline { position: static; max-height: 13rem; }
 }
 
 .editor-controls {
@@ -161,6 +201,9 @@ button[aria-pressed="true"] {
   outline-offset: 1px;
 }
 
+.section-moves button { padding-inline: 0.3rem; }
+.section-moves button:disabled { visibility: hidden; }
+
 .paper .tiptap {
   min-height: 35rem;
   padding: clamp(1.4rem, 7vw, 4.5rem);
@@ -183,3 +226,9 @@ button[aria-pressed="true"] {
 .paper table { border-collapse: collapse; }
 .paper :is(td, th) { padding: 0.2rem 0.5rem; border: 1px solid var(--border); }
 .paper :is([data-citation], [data-cross-reference]) { color: var(--accent); }
+.paper :is(.section-number, .target-number) { color: var(--muted); }
+.paper .target-number { margin-block: 0.9rem 0.35rem; font: 600 0.875rem/1.4 "Segoe UI", system-ui, sans-serif; }
+.paper .target-number + :is(pre, figure) { margin-top: 0; }
+.paper [data-cross-reference] a { color: inherit; }
+.paper .missing-reference { color: #963718; text-decoration: underline dotted; }
+.paper [data-target-id] { scroll-margin-block-start: 1rem; }
