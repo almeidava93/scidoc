@@ -26,7 +26,10 @@ export async function figuresRoute(request: IncomingMessage, response: ServerRes
   try {
     if (request.method === "GET") {
       const source = url.searchParams.get("path") ?? "";
-      if (!/^figures\/[a-zA-Z0-9_. -]+\.(png|jpe?g)$/iu.test(source)) return error(400, "Choose a figure inside this project.");
+      if (!source.startsWith("figures/") || !/\.(png|jpe?g)$/iu.test(source)
+          || source.split("/").some((part) => !part || part === "." || part === ".." || part.includes("\\"))) {
+        return error(400, "Choose a figure inside this project.");
+      }
       const { local, size } = await workspaceFigure(await realpath(workspace), source);
       if (size > limit) return error(413, "The figure exceeds 10 MiB.");
       const contents = await readFile(local);
