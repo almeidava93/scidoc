@@ -1,23 +1,15 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { plugins } from "@citation-js/core";
 import "@citation-js/plugin-csl";
 import { zipSync } from "fflate";
-import { z } from "zod";
-import { citationStyleSchema } from "../shared/manuscript.ts";
 import { loadManuscript } from "./manuscript.ts";
+import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { toPandoc } from "./pandoc.ts";
-
-const profileSchema = z.strictObject({
-  wordReference: z.string().min(1).optional(),
-  latexTemplate: z.string().min(1).optional(),
-  citationStyle: citationStyleSchema.optional(),
-  cslFile: z.string().min(1).optional(),
-});
 
 const formats = {
   docx: { name: "manuscript.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -41,26 +33,12 @@ async function run(executable: "pandoc" | "tectonic", args: string[], cwd: strin
   }
 }
 
-async function profileFile(workspace: string, path: string, extensions: string[]) {
-  const absolute = resolve(workspace, path);
-  if (!extensions.some((extension) => absolute.toLowerCase().endsWith(extension))
-      || !(await stat(absolute).catch(() => null))?.isFile()) {
-    throw new Error(`Check export-profile.json. "${path}" must be an existing ${extensions.join(" or ")} file.`);
-  }
-  return absolute;
-}
-
 async function stageFigures(workspace: string, staging: string, assets: Map<string, string>) {
   const root = await realpath(workspace);
   let totalBytes = 0;
   for (const [source, destination] of assets) {
-    const local = isAbsolute(source) ? null : await realpath(resolve(root, source)).catch(() => null);
-    const path = local && relative(root, local);
-    const info = local && await stat(local).catch(() => null);
-    if (!local || !path || isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`) || !info || !info.isFile()) {
-      throw new Error(`Put figure "${source}" inside the workspace and use its workspace-relative path.`);
-    }
-    totalBytes += info.size;
+    const { local, size } = await workspaceFigure(root, source);
+    totalBytes += size;
     if (totalBytes > 50 * 1024 * 1024) throw new Error("Reduce the combined figure size below 50 MiB before exporting.");
     const target = join(staging, destination);
     await mkdir(dirname(target), { recursive: true });
@@ -70,16 +48,7 @@ async function stageFigures(workspace: string, staging: string, assets: Map<stri
 
 async function exportManuscript(workspace: string, directory: string, format: Format) {
   const { snapshot } = await loadManuscript(workspace);
-  const configuration = await readFile(join(workspace, "export-profile.json"), "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return "{}";
-    throw error;
-  });
-  let profile: z.infer<typeof profileSchema>;
-  try {
-    profile = profileSchema.parse(JSON.parse(configuration));
-  } catch {
-    throw new Error("Fix export-profile.json. Check its JSON syntax and the supported profile settings in the README.");
-  }
+  const profile = await loadExportProfile(workspace);
   const { stdout } = await run("pandoc", ["--from=markdown", "--to=json"], directory, "");
   const version: number[] = JSON.parse(stdout)["pandoc-api-version"];
   if (version[0] !== 1 || version[1] < 23) throw new Error("Install Pandoc 3 or newer to export this manuscript.");

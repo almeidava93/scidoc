@@ -52,6 +52,12 @@ The generic profile uses the manuscript's citation style and Pandoc's default te
 
 Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `apa`, `vancouver`, `american-medical-association`, `ieee`, `nature`, `american-chemical-society`, `elsevier-harvard`, `chicago-author-date`, and `modern-language-association`.
 
+## Save and compare named versions
+
+Install Git and start SciDoc with it on PATH. Save the manuscript, open **Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
+
+Choose **Compare** next to a version to see how it differs from the saved manuscript. The comparison lists added, removed, edited, and moved sections and shows when manuscript metadata, the reference library, or the citation style changed. Save any edits you want included in the comparison.
+
 ## Automated checks
 
 Run the automated checks from the checkout root. Install Playwright's Chromium once before running the browser tests.
