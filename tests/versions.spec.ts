@@ -131,7 +131,7 @@ test("shows saved versions and their differences in the editor", async ({ page }
     } });
     return route.fulfill({ json: { versions: created ? [version] : [] } });
   });
-  await page.route("**/api/manuscript", (route) => route.fulfill({ json: newManuscript(), headers: { ETag: '"empty"' } }));
+  await page.route("**/api/manuscript", (route) => route.fulfill({ json: newManuscript(), headers: { ETag: '"empty"', "X-SciDoc-Workspace-Id": "test-workspace" } }));
   await page.goto("/");
   await page.getByRole("button", { name: "Version history" }).click();
   const dialog = page.getByRole("dialog", { name: "Version history" });

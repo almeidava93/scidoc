@@ -1,16 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { newManuscript, readManuscript } from "../shared/manuscript.ts";
 import type { Workspace } from "../shared/workspace.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
-function send(response: ServerResponse, status: number, body: string, etag?: string) {
+function send(response: ServerResponse, status: number, body: string, etag?: string, workspaceId?: string) {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     ...(etag ? { ETag: etag } : {}),
+    ...(workspaceId ? { "X-SciDoc-Workspace-Id": workspaceId } : {}),
   }).end(body);
 }
 
@@ -41,7 +42,7 @@ export function manuscriptRoute(workspacePath: string, enqueue: ReturnType<typeo
           send(response, 200, JSON.stringify(workspace));
           return;
         }
-        send(response, 200, current.body, current.etag);
+        send(response, 200, current.body, current.etag, basename(workspacePath));
         return;
       }
       if (request.method !== "PUT") {
