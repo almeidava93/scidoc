@@ -5,6 +5,9 @@ import { defineConfig } from "vite";
 export default defineConfig({
   root: fileURLToPath(new URL("./client", import.meta.url)),
   plugins: [react()],
+  optimizeDeps: {
+    include: ["@citation-js/core", "@citation-js/plugin-bibtex"],
+  },
   build: {
     outDir: fileURLToPath(new URL("./dist", import.meta.url)),
     emptyOutDir: true,
