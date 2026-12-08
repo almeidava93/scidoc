@@ -489,7 +489,7 @@ main.workspace-main {
 .metadata .title-field span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .export-panel button:disabled { opacity: 0.45; cursor: default; }
 .metadata .authors-field textarea { field-sizing: content; min-height: 2.4rem; max-height: 12rem; resize: vertical; }
-.metadata .abstract-field textarea { line-height: 1.6; }
+.metadata .abstract-field textarea { field-sizing: content; min-height: 4.5rem; resize: none; line-height: 1.6; }
 
 .outline-disclosure .outline { margin-top: 0.45rem; }
 .outline-disclosure > summary:hover { color: var(--accent); }
