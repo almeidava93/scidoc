@@ -37,3 +37,23 @@ Run the export feasibility checks before freezing the editor schema. Builds shou
 - Write and reorder a representative paper with headings, citations, an equation, a table, and a figure. Verify its numbering and cross-references.
 - Edit in two windows, save a named version, compare versions, and restore one with a second window open.
 - Open the DOCX in Word, compile the LaTeX bundle in a clean directory, and inspect the resulting PDF. Export the restored draft and verify that its citations, bibliography, assets, and displayed numbering match that version.
+
+## Next milestone: local submission workflow v0.2
+
+The [v0.2 milestone](https://github.com/almeidava93/scidoc/milestone/2) aims to let an author prepare and move a journal submission without editing workspace files by hand. Complete these stages in order:
+
+| Stage | Work | Exit check |
+| --- | --- | --- |
+| 1. Figure assets | [Upload, insert, replace, and validate figures](https://github.com/almeidava93/scidoc/issues/32) | A saved figure with caption, alt text, and stable cross-reference survives reload, version restore, and every export. |
+| 2. Journal profiles | [Create and select profiles in the editor](https://github.com/almeidava93/scidoc/issues/35) | A user can switch citation style and format templates without editing JSON; old profiles still load. |
+| 3. Word fields | [Updateable numbering and cross-references](https://github.com/almeidava93/scidoc/issues/38) | Word updates section and scientific-block numbers and references after a move. Native Word source-manager citations are outside this stage. |
+| 4. Project files | [Decide the disk format, then implement save and open](https://github.com/almeidava93/scidoc/issues/41) | A project saved on one computer opens in a fresh workspace with its manuscript, assets, profiles, and named Git versions intact. |
+| 5. Release | [End-to-end check and documentation](https://github.com/almeidava93/scidoc/issues/44) | A clean install completes the full author-to-submission workflow and records remaining format limits. |
+
+### Project file decision to make first
+
+The working proposal for [the format decision](https://github.com/almeidava93/scidoc/issues/47) is a `.scidoc` ZIP archive with a versioned manifest, the saved `manuscript.json`, referenced assets, named journal profiles, and a Git bundle of named versions. The unpacked workspace remains the active editing copy. **Save project** packages the current saved state into one file; **Open project** validates a selected file and creates a new workspace before switching to it. Unsaved live edits must be saved or explicitly handled before packaging. An invalid or newer format must leave the current workspace untouched.
+
+Browser file access differs by platform. Where a durable file handle is available, repeated saves should update the chosen `.scidoc` file safely. Elsewhere, saving should download a new file and opening should use a file picker. The format decision must settle the exact archive layout, integrity checks, migration policy, and whether any live draft state belongs in the file before #42 and #43 are implemented.
+
+Remote hosting, accounts, permissions, tracked changes, reverse DOCX/LaTeX import, and a journal template catalog remain outside v0.2.
