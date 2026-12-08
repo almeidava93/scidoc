@@ -10,6 +10,7 @@ import { zipSync } from "fflate";
 import { loadManuscript } from "./manuscript.ts";
 import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { toPandoc } from "./pandoc.ts";
+import { updateableWordFields } from "./word-fields.ts";
 
 const formats = {
   docx: { name: "manuscript.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -74,7 +75,7 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
   if (format === "docx") {
     const reference = profile.wordReference && await profileFile(workspace, profile.wordReference, [".docx"]);
     await run("pandoc", [...flags, "--to=docx", "--output=manuscript.docx", ...(reference ? [`--reference-doc=${reference}`] : [])], directory, input);
-    return readFile(join(directory, "manuscript.docx"));
+    return updateableWordFields(await readFile(join(directory, "manuscript.docx")), snapshot);
   }
 
   const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);

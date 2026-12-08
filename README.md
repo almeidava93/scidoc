@@ -40,7 +40,7 @@ SciDoc starts the live draft from the saved manuscript and persists collaborativ
 
 Install [Pandoc 3](https://pandoc.org/installing.html) for all exports and [Tectonic](https://tectonic-typesetting.github.io/) for PDF, then start SciDoc with these programs on PATH. Tectonic may download TeX packages on its first PDF export.
 
-Save the manuscript, pick **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF**, and click **Export**. Figure paths must point to PNG or JPEG files inside the workspace. The LaTeX archive contains `main.tex`, its figures, and the CSL JSON references. Compile `main.tex` from the extracted directory. Exports include rendered citations and bibliography entries. Word heading numbers and citation text are fixed at export time.
+Save the manuscript, pick **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF**, and click **Export**. Figure paths must point to PNG or JPEG files inside the workspace. The LaTeX archive contains `main.tex`, its figures, and the CSL JSON references. Compile `main.tex` from the extracted directory. Exports include rendered citations and bibliography entries. Word exports use SEQ fields for section and caption numbers and REF fields for cross-references. Update all fields in Word after moving sections, figures, tables, or equations. Citation text remains fixed at export time.
 
 The generic profile uses the manuscript's citation style and Pandoc's default templates. Optionally create `export-profile.json` in the workspace to configure a journal. Each field is optional. File paths are absolute or relative to the workspace. An explicit CSL file takes precedence over the profile style.
 

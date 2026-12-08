@@ -65,7 +65,21 @@ test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ r
       expect(docxResponse.ok(), docxResponse.ok() ? undefined : await docxResponse.text()).toBe(true);
       const docx = unzipSync(await docxResponse.body());
       const xml = strFromU8(docx["word/document.xml"]);
-      expect(xml).toContain(reordered ? "2.1 Calibration" : "1.1 Calibration");
+      expect(xml).toContain("SEQ Section1");
+      expect(xml).toContain("SEQ Section2 \\s 1");
+      expect(xml).toContain("SEQ Figure");
+      expect(xml).toContain("SEQ Table");
+      expect(xml).toContain("SEQ Equation");
+      expect(xml).toMatch(/REF scidoc-number-[a-f0-9]{20} \\h/u);
+      const calibrationLink = /<w:hyperlink w:anchor="scidoc-target-sec-calibration">([\s\S]*?)<\/w:hyperlink>/u.exec(xml)?.[1];
+      expect(calibrationLink).toContain("Section ");
+      expect(calibrationLink).toContain(reordered ? "<w:t>2.1</w:t>" : "<w:t>1.1</w:t>");
+      expect(xml).toContain("scidoc-number-");
+      expect(strFromU8(docx["word/settings.xml"])).toContain('w:updateFields w:val="true"');
+      expect(new Set([...xml.matchAll(/w:name="(scidoc-number-[a-f0-9]{20})"/gu)].map((match) => match[1])).size).toBe(6);
+      for (const target of ["sec-calibration", "fig-observations", "tbl-summary", "eq-mean"]) {
+        expect(xml).toContain(`w:anchor="scidoc-target-${target}"`);
+      }
       expect(xml).toContain("w:tbl");
       expect(xml).toContain("m:oMath");
       expect(xml).toContain("wordprocessingDrawing");
