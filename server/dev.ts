@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
-import type { Workspace } from "../shared/workspace.ts";
+import { manuscriptRoute } from "./manuscript.ts";
 
 const host = "127.0.0.1";
 const port = Number(process.env.SCIDOC_PORT ?? 4317);
@@ -17,6 +17,7 @@ const workspacePath = process.env.SCIDOC_WORKSPACE
   : fileURLToPath(new URL("../.scidoc/workspace/", import.meta.url));
 
 await mkdir(workspacePath, { recursive: true });
+const handleManuscript = manuscriptRoute(workspacePath);
 
 const server = createServer();
 const vite = await createViteServer({
@@ -29,13 +30,8 @@ server.on("request", (request, response) => {
     return;
   }
 
-  if (request.url === "/api/workspace" && request.method === "GET") {
-    const workspace: Workspace = { manuscriptTitle: "Untitled manuscript" };
-    response.writeHead(200, {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    });
-    response.end(JSON.stringify(workspace));
+  if (request.url === "/api/manuscript" || (request.url === "/api/workspace" && request.method === "GET")) {
+    void handleManuscript(request, response);
     return;
   }
 
