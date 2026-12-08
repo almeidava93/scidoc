@@ -8,6 +8,8 @@ export function PubMedSearch({ references, onAdd }: {
   onAdd: (reference: Reference) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"pubmed" | "doi">("pubmed");
+  const label = mode === "pubmed" ? "PubMed" : "DOI";
   const [results, setResults] = useState<Reference[]>([]);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
@@ -22,23 +24,23 @@ export function PubMedSearch({ references, onAdd }: {
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
-    setFeedback("Searching PubMed…");
+    setFeedback(`Searching ${label}…`);
     setResults([]);
     setError("");
     try {
       const params = new URLSearchParams({ q: query.trim() });
-      const response = await fetch(`/api/references/pubmed?${params}`, { signal: controller.signal });
+      const response = await fetch(`/api/references/${mode}?${params}`, { signal: controller.signal });
       if (response.status === 404) {
-        throw new Error("This preview is running an older SciDoc server. Open the latest preview or restart SciDoc to search PubMed.");
+        throw new Error(`This preview is running an older SciDoc server. Open the latest preview or restart SciDoc to search ${label}.`);
       }
       if (!response.headers.get("content-type")?.includes("application/json")) {
-        throw new Error("PubMed search could not be completed. Try again in a moment.");
+        throw new Error(`${label} search could not be completed. Try again in a moment.`);
       }
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "PubMed search failed.");
+      if (!response.ok) throw new Error(data.error ?? `${label} search failed.`);
       const found: Reference[] = data.references;
       setResults(found);
-      setFeedback(found.length ? `${found.length} PubMed ${found.length === 1 ? "result" : "results"}.` : "No PubMed results.");
+      setFeedback(found.length ? `${found.length} ${label} ${found.length === 1 ? "result" : "results"}.` : `No ${label} results.`);
     } catch (reason) {
       if (!controller.signal.aborted) {
         setFeedback("");
@@ -51,19 +53,26 @@ export function PubMedSearch({ references, onAdd }: {
   }
 
   return (
-    <section className="pubmed-search" aria-label="PubMed">
+    <section className="pubmed-search" aria-label="Online reference lookup">
+      <label>Source <select aria-label="Source" value={mode} disabled={pending} onChange={(event) => {
+        setMode(event.target.value === "doi" ? "doi" : "pubmed");
+        setQuery(""); setResults([]); setFeedback(""); setError("");
+      }}>
+        <option value="pubmed">PubMed</option>
+        <option value="doi">DOI</option>
+      </select></label>
       <form className="pubmed-form" onSubmit={search}>
         <label>
-          Search PubMed
+          {mode === "pubmed" ? "Search PubMed" : "DOI or DOI link"}
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
-            placeholder="Title, author, keyword, PMID, or PubMed link" />
+            placeholder={mode === "pubmed" ? "Title, author, keyword, PMID, or PubMed link" : "10.1038/s44401-026-00123-x"} />
         </label>
         <button type="submit" disabled={!query.trim() || pending}>Search</button>
       </form>
       {feedback && <p role="status">{feedback}</p>}
       {error && <p role="alert" className="reference-error">{error}</p>}
       {results.length > 0 && (
-        <ul className="reference-results pubmed-results" aria-label="PubMed results">
+        <ul className="reference-results pubmed-results" aria-label={`${label} results`}>
           {results.map((reference) => {
             const { title, authors, year } = referenceInfo(reference);
             const added = Boolean(duplicateReference(references, reference));
@@ -74,6 +83,7 @@ export function PubMedSearch({ references, onAdd }: {
                   <strong>{title}</strong>
                   <small>{[authors, year].filter(Boolean).join(" · ")}</small>
                   {pmid && <small><a href={pubmedUrl(pmid)} target="_blank" rel="noreferrer">PMID {pmid}</a></small>}
+                  {typeof reference.DOI === "string" && <small>DOI {reference.DOI}</small>}
                 </div>
                 <button type="button" className="pubmed-add" disabled={added} onClick={() => onAdd(reference)}>
                   {added ? "In library" : "Add to library"}

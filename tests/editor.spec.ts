@@ -388,3 +388,23 @@ test("explains citation locators on hover and keyboard focus", async ({ page }) 
   await expect(tip).toBeHidden();
   await expect(library).toBeVisible();
 });
+
+test("adds a DOI lookup to the library and cites it", async ({ page, request }) => {
+  await page.route("**/api/references/doi?*", (route) => route.fulfill({ json: { references: [{
+    id: "doi:10.1000/example", DOI: "10.1000/example", type: "article-journal", title: "A DOI lookup result",
+  }] } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Reference library" });
+  await dialog.getByLabel("Source", { exact: true }).selectOption("doi");
+  await dialog.getByLabel("DOI or DOI link").fill("https://doi.org/10.1000/example");
+  await dialog.getByRole("button", { name: "Search", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add to library" }).click();
+  await expect(dialog.getByRole("button", { name: "In library" })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /A DOI lookup result/ }).check();
+  await dialog.getByRole("button", { name: "Insert citation" }).click();
+  await expect(page.locator("[data-citation]")).toHaveText("[doi:10.1000/example]");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  expect((await (await request.get("/api/manuscript")).json()).references).toMatchObject([{ DOI: "10.1000/example" }]);
+});
