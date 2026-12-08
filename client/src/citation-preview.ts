@@ -3,25 +3,14 @@ import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
-import { referenceInfo } from "./references.ts";
 
 function citationDecorations(doc: Node, references: Map<string, Reference>) {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name !== "citation") return;
     const items: CitationItem[] = node.attrs.items;
-    const missing: string[] = [];
-    const summary = items.map(({ referenceId }) => {
-      const reference = references.get(referenceId);
-      if (!reference) {
-        missing.push(referenceId);
-        return `Missing citation: ${referenceId}`;
-      }
-      return referenceInfo(reference).title;
-    });
-    decorations.push(Decoration.node(pos, pos + node.nodeSize, {
-      title: summary.join("\n"),
-      ...(missing.length ? { class: "missing-citation", "data-missing-citation": missing.join(" ") } : {}),
+    decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, {
+      citationReferences: items.map(({ referenceId }) => references.get(referenceId)),
     }));
   });
   return DecorationSet.create(doc, decorations);

@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/react";
 import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
+import { changeCitation, type CitationTarget } from "./CitationNode.tsx";
 import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
 
@@ -41,15 +42,16 @@ function LocatorHelp() {
   );
 }
 
-export function ReferenceLibrary({ editor, references, onImport, onClose }: {
+export function ReferenceLibrary({ editor, references, onImport, onClose, target }: {
   editor: Editor;
   references: Reference[];
   onImport: (added: Reference[]) => void;
   onClose: () => void;
+  target?: CitationTarget;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const [selection, setSelection] = useState<CitationItem[]>([]);
+  const [selection, setSelection] = useState<CitationItem[]>(target?.node.attrs.items ?? []);
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -88,18 +90,22 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
 
   function insert() {
     const items = selection.map(({ referenceId, locator, label }) => (
-      locator?.trim() ? { referenceId, locator: locator.trim(), label } : { referenceId }
+      locator?.trim() ? { referenceId, locator: locator.trim(), label: label ?? "page" } : { referenceId }
     ));
-    if (editor.commands.insertContent({ type: "citation", attrs: { items } })) {
+    const applied = target ? changeCitation(editor, target, items)
+      : editor.commands.insertContent({ type: "citation", attrs: { items } });
+    if (applied) {
       dialog.current?.close();
       editor.commands.focus();
+    } else if (target) {
+      setError("This citation changed while you were editing it. Close the picker and try again.");
     }
   }
 
   return (
     <dialog ref={dialog} className="reference-library" aria-labelledby="reference-library-title" onClose={onClose}>
       <header className="reference-header">
-        <h2 id="reference-library-title">Reference library</h2>
+        <h2 id="reference-library-title">{target ? "Edit citation" : "Reference library"}</h2>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
       <PubMedSearch references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />
@@ -139,7 +145,7 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
               <span>{item.referenceId}</span>
               <label>
                 Locator type
-                <select aria-label={`Locator type for ${item.referenceId}`} value={item.label} onChange={(event) => {
+                <select aria-label={`Locator type for ${item.referenceId}`} value={item.label ?? "page"} onChange={(event) => {
                   const label = event.target.value;
                   setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, label } : entry));
                 }}>
@@ -163,9 +169,9 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
         </fieldset>
       )}
       <footer className="reference-footer">
-        {!canInsert && <small>Place the cursor in manuscript text before inserting a citation.</small>}
-        <button type="button" className="save-button" disabled={!selection.length || !canInsert || importing} onClick={insert}>
-          Insert citation
+        {!target && !canInsert && <small>Place the cursor in manuscript text before inserting a citation.</small>}
+        <button type="button" className="save-button" disabled={(!target && (!selection.length || !canInsert)) || importing} onClick={insert}>
+          {target ? selection.length ? "Update citation" : "Remove citation" : "Insert citation"}
         </button>
       </footer>
     </dialog>

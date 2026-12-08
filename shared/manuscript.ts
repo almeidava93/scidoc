@@ -34,7 +34,7 @@ function readNodeData(element: HTMLElement, attribute: string, schema: z.ZodType
   }
 }
 
-const Citation = Node.create({
+export const Citation = Node.create({
   name: "citation",
   group: "inline",
   inline: true,

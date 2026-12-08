@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { ReactNodeViewRenderer } from "@tiptap/react";
 import UniqueID from "@tiptap/extension-unique-id";
-import { manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { Citation, manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { CitationEdit, CitationNode, type CitationTarget } from "./CitationNode.tsx";
 import { CitationPreview, updateCitationReferences } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
@@ -9,7 +11,8 @@ import { duplicateReference } from "./references.ts";
 import { getTargets, ManuscriptStructure } from "./structure.ts";
 
 const extensions = [
-  ...manuscriptExtensions,
+  ...manuscriptExtensions.filter((extension) => extension !== Citation),
+  Citation.extend({ addNodeView: () => ReactNodeViewRenderer(CitationNode) }),
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
   ManuscriptStructure,
@@ -105,7 +108,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   const [authors, setAuthors] = useState(initial.snapshot.metadata.authors.join("\n"));
   const [abstract, setAbstract] = useState(initial.snapshot.metadata.abstract);
   const [references, setReferences] = useState(initial.snapshot.references);
-  const [showReferences, setShowReferences] = useState(false);
+  const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -186,16 +189,19 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
       <div className="editor-layout">
         {editor && <Outline editor={editor} disabled={saving} />}
         <section className="editor-shell" aria-label="Manuscript editor">
-          {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setShowReferences(true)} />}
+          {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setReferenceDialog("insert")} />}
           <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
             <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
             <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
             <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
           </fieldset>
-          <EditorContent className="paper" editor={editor} />
+          <CitationEdit.Provider value={setReferenceDialog}>
+            <EditorContent className="paper" editor={editor} />
+          </CitationEdit.Provider>
         </section>
       </div>
-      {editor && showReferences && <ReferenceLibrary editor={editor} references={references} onImport={addReferences} onClose={() => setShowReferences(false)} />}
+      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
+        target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
     </main>
   );
 }

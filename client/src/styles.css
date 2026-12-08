@@ -231,7 +231,30 @@ button[aria-pressed="true"] {
 .paper .target-number + :is(pre, figure) { margin-top: 0; }
 .paper [data-cross-reference] a { color: inherit; }
 .paper .missing-reference { color: #963718; text-decoration: underline dotted; }
-.paper .missing-citation { color: #963718; text-decoration: underline dotted; }
+.citation-trigger {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+[data-missing-citation] .citation-trigger { color: #963718; text-decoration: underline dotted; }
+.citation-card {
+  z-index: 10;
+  width: min(25rem, calc(100vw - 1rem));
+  max-height: min(25rem, 70dvh);
+  overflow: auto;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: #fbfcfa;
+  box-shadow: 0 6px 18px #182b2228;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.citation-card ol { display: grid; gap: 0.6rem; margin: 0 0 0.65rem; padding-inline-start: 1.25rem; }
+.citation-card-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; border-top: 1px solid var(--border); padding-top: 0.35rem; }
 .paper [data-target-id] { scroll-margin-block-start: 1rem; }
 
 .reference-library {

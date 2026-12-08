@@ -205,7 +205,10 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
   await page.reload();
-  await expect(citation).toHaveAttribute("title", "Sampling Strategies for Bench Calibration\nComparing Repeated Measurements Across Protocols");
+  await citation.getByRole("button").hover();
+  const details = page.getByRole("dialog", { name: "Citation details" });
+  await expect(details).toContainText("Sampling Strategies for Bench Calibration");
+  await expect(details).toContainText("Comparing Repeated Measurements Across Protocols");
   await expect(citation).not.toHaveAttribute("data-missing-citation");
   const saved = await (await request.get("/api/manuscript")).json();
   expect(saved.references).toMatchObject([
@@ -216,6 +219,27 @@ test("imports a BibTeX library and saves a citation group with locators", async 
     { referenceId: "chen2021", label: "page", locator: "21–23" },
     { referenceId: "silva2023", label: "section", locator: "2" },
   ]);
+
+  await details.getByRole("button", { name: "Edit citation" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit citation" });
+  await expect(edit.getByLabel("Locator for chen2021")).toHaveValue("21–23");
+  await edit.getByRole("button", { name: "Remove silva2023 from citation group" }).click();
+  await edit.getByLabel("Locator for chen2021").fill("24");
+  await edit.getByRole("button", { name: "Update citation" }).click();
+  await expect(citation).toHaveText("[chen2021, 24]");
+  await citation.getByRole("button").hover();
+  await details.getByRole("button", { name: "Edit citation" }).click();
+  await edit.getByRole("checkbox", { name: /Comparing Repeated Measurements/ }).check();
+  await edit.getByRole("button", { name: "Update citation" }).click();
+  await expect(citation).toHaveCount(1);
+  await expect(citation).toHaveText("[chen2021, 24; silva2023]");
+  await citation.getByRole("button").hover();
+  await details.getByRole("button", { name: "Remove citation", exact: true }).click();
+  await expect(citation).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  const afterRemoval = await (await request.get("/api/manuscript")).json();
+  expect(afterRemoval.references).toHaveLength(2);
 });
 
 test("reports malformed and duplicate entries while keeping the original references", async ({ page }) => {
@@ -326,7 +350,8 @@ test("searches PubMed and adds a result that can be cited", async ({ page }) => 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
   await page.reload();
-  await expect(page.locator("[data-citation]")).toHaveAttribute("title", "Growth of copper oxide nanowires");
+  await page.locator("[data-citation]").getByRole("button").hover();
+  await expect(page.getByRole("dialog", { name: "Citation details" })).toContainText("Growth of copper oxide nanowires");
 });
 
 test("explains when an older local server has no PubMed endpoint", async ({ page }) => {
