@@ -1,8 +1,45 @@
 import type { Editor } from "@tiptap/react";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
 import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
+
+function LocatorHelp() {
+  const description = useId();
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <span className="locator-help" onPointerLeave={(event) => {
+      if (event.pointerType !== "touch" && !event.currentTarget.contains(document.activeElement)) setVisible(false);
+    }}>
+      Citation group
+      <button
+        type="button"
+        className="locator-help-button"
+        aria-label="About locator type and locator"
+        aria-describedby={description}
+        onPointerEnter={(event) => { if (event.pointerType !== "touch") setVisible(true); }}
+        onFocus={() => setVisible(true)}
+        onBlur={() => setVisible(false)}
+        onClick={() => setVisible(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && visible) {
+            event.preventDefault();
+            event.stopPropagation();
+            setVisible(false);
+          }
+        }}
+      >
+        ⓘ
+      </button>
+      <span id={description} role="tooltip" className="locator-tip" hidden={!visible}>
+        <strong>Locator type</strong> is the kind of location, such as Page, Chapter, or Section.
+        {" "}<strong>Locator</strong> is the specific place, such as pages 12–14, chapter 3, or section 2.1.
+        {" "}Leave Locator blank to cite the whole work.
+      </span>
+    </span>
+  );
+}
 
 export function ReferenceLibrary({ editor, references, onImport, onClose }: {
   editor: Editor;
@@ -96,7 +133,7 @@ export function ReferenceLibrary({ editor, references, onImport, onClose }: {
       {!results.length && <p>{references.length ? "No matching references in the library." : "Add a PubMed result or import a bibliography file."}</p>}
       {selection.length > 0 && (
         <fieldset className="citation-selection">
-          <legend>Citation group</legend>
+          <legend><LocatorHelp /></legend>
           {selection.map((item) => (
             <div className="citation-locator" key={item.referenceId}>
               <span>{item.referenceId}</span>

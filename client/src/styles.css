@@ -303,6 +303,23 @@ button[aria-pressed="true"] {
 .pubmed-add { flex: none; }
 .citation-selection { min-inline-size: 0; border: 1px solid var(--border); border-radius: 0.4rem; }
 
+.locator-help { position: relative; display: inline-flex; align-items: center; gap: 0.3rem; }
+.locator-help-button { display: grid; place-items: center; min-height: 1.75rem; min-width: 1.75rem; padding: 0; color: var(--accent); font-size: 1.05rem; }
+.locator-tip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  width: min(19rem, calc(100vw - 5.5rem));
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: #fbfcfa;
+  box-shadow: 0 6px 18px #182b2228;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
 .citation-locator {
   display: grid;
   grid-template-columns: minmax(4rem, 1fr) minmax(5rem, 1fr) minmax(4rem, 1fr) auto;

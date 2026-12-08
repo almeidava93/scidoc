@@ -339,3 +339,27 @@ test("explains when an older local server has no PubMed endpoint", async ({ page
   await search.press("Enter");
   await expect(library.getByRole("alert")).toContainText("Open the latest preview or restart SciDoc to search PubMed.");
 });
+
+test("explains citation locators on hover and keyboard focus", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  await library.getByLabel("Import bibliography").setInputFiles("fixtures/export/references.bib");
+  await library.getByRole("checkbox", { name: /Sampling Strategies/ }).check();
+
+  const info = library.getByRole("button", { name: "About locator type and locator" });
+  const tip = library.getByRole("tooltip");
+  await expect(tip).toBeHidden();
+  await info.hover();
+  await expect(tip).toContainText("pages 12–14, chapter 3, or section 2.1");
+  await tip.hover();
+  await expect(tip).toBeVisible();
+  await library.getByRole("heading", { name: "Reference library" }).hover();
+  await expect(tip).toBeHidden();
+
+  await info.focus();
+  await expect(tip).toContainText("Leave Locator blank to cite the whole work.");
+  await info.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(library).toBeVisible();
+});
