@@ -149,6 +149,9 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [exportFormat, setExportFormat] = useState("docx");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const editor = useEditor({
     extensions,
     content: initial.snapshot.document,
@@ -210,6 +213,28 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
     }
   }
 
+  async function downloadExport() {
+    setExporting(true);
+    setExportError("");
+    try {
+      const response = await fetch(`/api/export?format=${exportFormat}`, { method: "POST" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error ?? "Restart SciDoc to enable manuscript exports.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = exportFormat === "latex" ? "manuscript-latex.zip" : `manuscript.${exportFormat}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Could not download the export.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <main>
       <div className="manuscript-bar">
@@ -221,9 +246,19 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
           <button type="button" className="save-button" disabled={!editor || !dirty || saving} onClick={save}>
             Save
           </button>
+          <select aria-label="Export format" value={exportFormat} disabled={exporting}
+            onChange={(event) => setExportFormat(event.target.value)}>
+            <option value="docx">Word (DOCX)</option>
+            <option value="latex">LaTeX (ZIP)</option>
+            <option value="pdf">PDF</option>
+          </select>
+          <button type="button" disabled={!editor || dirty || saving || exporting} onClick={downloadExport}>
+            {exporting ? "Exporting…" : "Export"}
+          </button>
         </div>
       </div>
       {saveError && <p role="alert" className="workspace-error">{saveError}</p>}
+      {exportError && <p role="alert" className="workspace-error">{exportError}</p>}
       <div className="editor-layout">
         {editor && <Outline editor={editor} disabled={saving} />}
         <section className="editor-shell" aria-label="Manuscript editor">

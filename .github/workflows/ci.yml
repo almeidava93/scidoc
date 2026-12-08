@@ -35,11 +35,15 @@ jobs:
   exports:
     name: LaTeX fixture checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
       - name: Install Pandoc 3.9.0.2
         shell: bash
         working-directory: ${{ runner.temp }}
@@ -51,3 +55,18 @@ jobs:
           tar --extract --gzip --file "$archive" pandoc-3.9.0.2/bin/pandoc
           echo "$RUNNER_TEMP/pandoc-3.9.0.2/bin" >> "$GITHUB_PATH"
       - run: python3 -B -m unittest discover -s fixtures/export
+      - name: Install Tectonic 0.17.0
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/$archive"
+          printf '%s  %s\n' 8533d07f9ccbd7a65824b9e0459041eb33daba48f59215593753a3b7 "$archive" | sha256sum --check
+          mkdir tectonic-bin
+          tar --extract --gzip --file "$archive" --directory tectonic-bin
+          echo "$RUNNER_TEMP/tectonic-bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-audit --fetch-retries=1 --fetch-timeout=30000
+      - run: npx playwright test tests/export.spec.ts --grep-invert "offers the download"
+        env:
+          SCIDOC_TEST_EXPORTS: '1'

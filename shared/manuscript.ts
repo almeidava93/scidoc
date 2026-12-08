@@ -184,6 +184,10 @@ export const manuscriptExtensions = [
 
 const manuscriptSchema = getSchema(manuscriptExtensions);
 
+export function manuscriptDocument(document: JSONContent) {
+  return ProseMirrorNode.fromJSON(manuscriptSchema, document);
+}
+
 export const citationStyleSchema = z.enum([
   "apa", "vancouver", "american-medical-association", "ieee", "nature",
   "american-chemical-society", "elsevier-harvard", "chicago-author-date", "modern-language-association",
@@ -215,7 +219,7 @@ export function newManuscript(): ManuscriptSnapshot {
 
 export function readManuscript(value: unknown): ManuscriptSnapshot {
   const parsed = snapshot.parse(value);
-  const document = ProseMirrorNode.fromJSON(manuscriptSchema, parsed.document);
+  const document = manuscriptDocument(parsed.document);
   if (document.type !== manuscriptSchema.topNodeType) {
     throw new Error("A manuscript document must start with a doc node.");
   }

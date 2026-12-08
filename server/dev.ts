@@ -7,6 +7,7 @@ import { manuscriptRoute } from "./manuscript.ts";
 import { pubmedRoute } from "./pubmed.ts";
 import { doiRoute } from "./doi.ts";
 import { webpageRoute } from "./webpage.ts";
+import { exportRoute } from "./export.ts";
 
 const host = "127.0.0.1";
 const port = Number(process.env.SCIDOC_PORT ?? 4317);
@@ -21,6 +22,7 @@ const workspacePath = process.env.SCIDOC_WORKSPACE
 
 await mkdir(workspacePath, { recursive: true });
 const handleManuscript = manuscriptRoute(workspacePath);
+const handleExport = exportRoute(workspacePath, `http://${address}`);
 
 const server = createServer();
 const vite = await createViteServer({
@@ -39,6 +41,10 @@ server.on("request", (request, response) => {
   }
 
   const url = request.url && URL.parse(request.url, `http://${address}`);
+  if (url && url.pathname === "/api/export") {
+    void handleExport(request, response, url.searchParams.get("format") ?? "");
+    return;
+  }
   if (url && url.pathname === "/api/references/webpage") {
     void webpageRoute(request, response, url.searchParams.get("q") ?? "");
     return;

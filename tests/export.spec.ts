@@ -1,0 +1,172 @@
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { newManuscript, type ManuscriptSnapshot } from "../shared/manuscript.ts";
+
+const workspace = ".scidoc/test-workspace";
+const profile = `${workspace}/export-profile.json`;
+const pandocAvailable = spawnSync("pandoc", ["--version"]).status === 0;
+const tectonicAvailable = spawnSync("tectonic", ["--version"]).status === 0;
+
+function manuscript(reordered: boolean): ManuscriptSnapshot {
+  const text = (value: string) => ({ type: "text", text: value });
+  const para = (value: string) => ({ type: "paragraph", content: [text(value)] });
+  const heading = (id: string, level: number, value: string) => ({ type: "heading", attrs: { id, level }, content: [text(value)] });
+  const link = (targetId: string) => ({ type: "crossReference", attrs: { targetId } });
+  const cite = (items: { referenceId: string; locator?: string; label?: string }[]) => ({ type: "citation", attrs: { items } });
+  const methods = [
+    heading("sec-methods", 1, "Methods"),
+    { type: "paragraph", content: [text("The calibration follows "), cite([{ referenceId: "chen2021" }]), text(".")] },
+    heading("sec-calibration", 2, "Calibration"),
+    { type: "paragraph", content: [text("We calculate the mean using "), link("eq-mean"), text(".")] },
+    { type: "equation", attrs: { id: "eq-mean" }, content: [text("\\bar{x} = \\frac{1}{n}\\sum_{i=1}^{n} x_i")] },
+  ];
+  const results = [
+    heading("sec-results", 1, "Results"),
+    { type: "paragraph", content: [
+      text("See "), link("sec-calibration"), text(", "), link("fig-observations"), text(", and "), link("tbl-summary"),
+      text(" for the comparison "), cite([{ referenceId: "silva2023", locator: "12–14", label: "page" }, { referenceId: "chen2021" }]), text("."),
+    ] },
+    { type: "figure", attrs: { id: "fig-observations", data: { asset: "figures/calibration.png", alt: "Two calibration series", caption: "Calibration readings" } } },
+    { type: "table", attrs: { id: "tbl-summary", caption: "Summary of the calibration readings." }, content: [
+      { type: "tableRow", content: [{ type: "tableHeader", content: [para("Protocol")] }, { type: "tableHeader", content: [para("Mean reading")] }] },
+      { type: "tableRow", content: [{ type: "tableCell", content: [para("A")] }, { type: "tableCell", content: [para("2.5")] }] },
+    ] },
+  ];
+  return {
+    schemaVersion: 1,
+    citationStyle: "vancouver",
+    metadata: { title: "Comparing Two Measurement Protocols", authors: ["Mira Chen", "Rafael Silva"], abstract: "A fictional calibration study." },
+    references: [
+      { id: "chen2021", type: "article-journal", title: "Sampling Strategies for Bench Calibration", author: [{ given: "Mira", family: "Chen" }], issued: { "date-parts": [[2021]] } },
+      { id: "silva2023", type: "article-journal", title: "Comparing Repeated Measurements Across Protocols", author: [{ given: "Rafael", family: "Silva" }], issued: { "date-parts": [[2023]] } },
+    ],
+    document: { type: "doc", content: reordered ? [...results, ...methods] : [...methods, ...results] },
+  };
+}
+
+async function save(request: APIRequestContext, snapshot: ManuscriptSnapshot) {
+  const current = await request.get("/api/manuscript");
+  const response = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ request }) => {
+  test.skip(!pandocAvailable && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
+  test.setTimeout(150_000);
+  await mkdir(`${workspace}/figures`, { recursive: true });
+  await copyFile("fixtures/export/figures/calibration.png", `${workspace}/figures/calibration.png`);
+  await writeFile(profile, JSON.stringify({ cslFile: "../../fixtures/export/numeric.csl" }));
+  try {
+    for (const reordered of [false, true]) {
+      await save(request, manuscript(reordered));
+      const docxResponse = await request.post("/api/export?format=docx");
+      expect(docxResponse.ok(), docxResponse.ok() ? undefined : await docxResponse.text()).toBe(true);
+      const docx = unzipSync(await docxResponse.body());
+      const xml = strFromU8(docx["word/document.xml"]);
+      expect(xml).toContain(reordered ? "2.1 Calibration" : "1.1 Calibration");
+      expect(xml).toContain("w:tbl");
+      expect(xml).toContain("m:oMath");
+      expect(xml).toContain("wordprocessingDrawing");
+      expect(xml).toContain("scidoc-target-eq-mean");
+      expect(xml).toContain("Calibration readings");
+      expect(xml).toMatch(/12[–-]14/u);
+
+      const latexResponse = await request.post("/api/export?format=latex");
+      expect(latexResponse.ok(), latexResponse.ok() ? undefined : await latexResponse.text()).toBe(true);
+      const latex = unzipSync(await latexResponse.body());
+      expect(Object.keys(latex)).toEqual(["main.tex", "references.json", "figures/image-1.png"]);
+      const source = strFromU8(latex["main.tex"]);
+      expect(source).toContain(reordered ? "2.1 Calibration" : "1.1 Calibration");
+      expect(source).toContain("scidoc-target-fig-observations");
+      expect(source).toContain("scidoc-target-tbl-summary");
+      const references = source.toLowerCase();
+      const chen = references.indexOf("sampling strategies");
+      const silva = references.indexOf("comparing repeated measurements");
+      expect(chen).toBeGreaterThan(-1);
+      expect(silva).toBeGreaterThan(-1);
+      expect(chen < silva).toBe(!reordered);
+
+      if (tectonicAvailable || process.env.SCIDOC_TEST_EXPORTS) {
+        const pdfResponse = await request.post("/api/export?format=pdf", { timeout: 125_000 });
+        expect(pdfResponse.ok(), pdfResponse.ok() ? undefined : await pdfResponse.text()).toBe(true);
+        const pdf = await pdfResponse.body();
+        expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+        expect(pdf.length).toBeGreaterThan(10_000);
+      }
+    }
+  } finally {
+    await rm(`${workspace}/figures/calibration.png`, { force: true });
+    await rm(profile, { force: true });
+  }
+});
+
+test("reports actionable export errors for invalid profiles and missing citations", async ({ request }) => {
+  const snapshot = manuscript(false);
+  await save(request, { ...snapshot, references: [] });
+  await writeFile(profile, "{} invalid");
+  try {
+    const invalid = await request.post("/api/export?format=docx");
+    expect(invalid.status()).toBe(422);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringContaining("Fix export-profile.json") });
+  } finally {
+    await rm(profile, { force: true });
+  }
+  if (pandocAvailable) {
+    const missing = await request.post("/api/export?format=docx");
+    expect(missing.status()).toBe(422);
+    expect(await missing.json()).toMatchObject({ error: expect.stringContaining('missing citation "chen2021"') });
+  }
+});
+
+test("uses the configured Word reference, LaTeX template, and citation style", async ({ request }) => {
+  test.skip(!pandocAvailable && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
+  const snapshot = manuscript(false);
+  snapshot.document.content = snapshot.document.content?.slice(0, 3);
+  await save(request, snapshot);
+  const wordReference = "scidoc-test-reference.docx";
+  const latexTemplate = "scidoc-test-template.latex";
+  const ref = spawnSync("pandoc", ["--print-default-data-file=reference.docx"]);
+  const template = spawnSync("pandoc", ["--print-default-template=latex"], { encoding: "utf8" });
+  expect(ref.status).toBe(0);
+  expect(template.status).toBe(0);
+  const reference = unzipSync(ref.stdout);
+  const xml = strFromU8(reference["word/document.xml"]).replace(/<w:pgSz\b[^>]*\/>/u, "")
+    .replace("</w:sectPr>", '<w:pgSz w:w="13000" w:h="16800" /></w:sectPr>');
+  expect(xml).toContain('w:w="13000"');
+  reference["word/document.xml"] = strToU8(xml);
+  try {
+    await writeFile(`${workspace}/${wordReference}`, zipSync(reference));
+    await writeFile(`${workspace}/${latexTemplate}`, template.stdout.replace("\\begin{document}", "\\begin{document}\nJournal profile marker"));
+    await writeFile(profile, JSON.stringify({ wordReference, latexTemplate, citationStyle: "ieee" }));
+    const docx = await request.post("/api/export?format=docx");
+    expect(docx.ok(), docx.ok() ? undefined : await docx.text()).toBe(true);
+    const document = strFromU8(unzipSync(await docx.body())["word/document.xml"]);
+    expect(document).toContain('w:w="13000"');
+    expect(document).toContain("[1]");
+    const latex = await request.post("/api/export?format=latex");
+    expect(latex.ok(), latex.ok() ? undefined : await latex.text()).toBe(true);
+    expect(strFromU8(unzipSync(await latex.body())["main.tex"])).toContain("Journal profile marker");
+  } finally {
+    for (const name of [profile, `${workspace}/${wordReference}`, `${workspace}/${latexTemplate}`]) {
+      await rm(name, { force: true });
+    }
+  }
+});
+
+test("offers the download after saving", async ({ request, page }) => {
+  await save(request, newManuscript());
+  await page.route("**/api/export?format=latex", (route) => route.fulfill({
+    contentType: "application/zip", body: "Test archive",
+  }));
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill("Submission");
+  const button = page.getByRole("button", { name: "Export", exact: true });
+  await expect(button).toBeDisabled();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByLabel("Export format").selectOption("latex");
+  const download = page.waitForEvent("download");
+  await button.click();
+  expect((await download).suggestedFilename()).toBe("manuscript-latex.zip");
+});

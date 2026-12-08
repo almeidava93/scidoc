@@ -19,23 +19,23 @@ function serialize(snapshot: ReturnType<typeof readManuscript>) {
   return { body, etag };
 }
 
+export async function loadManuscript(workspacePath: string) {
+  const text = await readFile(join(workspacePath, "manuscript.json"), "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  const snapshot = text === null ? newManuscript() : readManuscript(JSON.parse(text));
+  return { snapshot, ...serialize(snapshot) };
+}
+
 export function manuscriptRoute(workspacePath: string) {
   const path = join(workspacePath, "manuscript.json");
   let pendingWrite = Promise.resolve();
 
-  async function load() {
-    const text = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return null;
-    });
-    const snapshot = text === null ? newManuscript() : readManuscript(JSON.parse(text));
-    return { snapshot, ...serialize(snapshot) };
-  }
-
   return async (request: IncomingMessage, response: ServerResponse) => {
     try {
       if (request.method === "GET") {
-        const current = await load();
+        const current = await loadManuscript(workspacePath);
         if (request.url === "/api/workspace") {
           const workspace: Workspace = { manuscriptTitle: current.snapshot.metadata.title || "Untitled manuscript" };
           send(response, 200, JSON.stringify(workspace));
@@ -75,7 +75,7 @@ export function manuscriptRoute(workspacePath: string) {
       }
 
       const save = pendingWrite.then(async () => {
-        const current = await load();
+        const current = await loadManuscript(workspacePath);
         if (current.etag === next.etag) {
           send(response, 200, current.body, current.etag);
           return;
