@@ -19,7 +19,9 @@ test("opens the workspace and formats a manuscript", async ({ page }) => {
   const editor = page.getByRole("textbox", { name: "Manuscript" });
   await editor.fill("Methods");
   await page.getByLabel("Text style").selectOption("heading1");
-  await expect(editor.getByRole("heading", { level: 1 })).toHaveText("Methods");
+  const heading = editor.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText("1 Methods");
+  await expect(heading).toHaveAttribute("data-target-id", /.+/);
 
   await editor.press("End");
   await editor.press("Enter");
@@ -46,6 +48,24 @@ test("serves the workspace API from the local app", async ({ request }) => {
   expect((await request.get("/api/missing")).status()).toBe(404);
 });
 
+test("inserts a link to the selected manuscript target", async ({ page }) => {
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.fill("Methods");
+  await page.getByLabel("Text style").selectOption("heading1");
+  const heading = editor.getByRole("heading", { name: "1 Methods" });
+  await expect(heading).toHaveAttribute("id", /^scidoc-target-/);
+
+  await editor.press("End");
+  await editor.press("Enter");
+  await page.keyboard.insertText("See ");
+  await page.getByLabel("Insert cross-reference").selectOption({ label: "Section 1 · Methods" });
+  const link = editor.getByRole("link", { name: "Section 1", exact: true });
+  await expect(link).toHaveAttribute("href", `#${await heading.getAttribute("id")}`);
+  await link.click();
+  await expect(page).toHaveURL(/#scidoc-target-/);
+});
+
 test("saves a title and edits and reloads them", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Title").fill("Calibration notes");
@@ -69,9 +89,18 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
     { type: "paragraph", content: [
       { type: "citation", attrs: { items: [{ referenceId: "chen2021" }, { referenceId: "silva2023", locator: "12–14", label: "page" }] } },
       { type: "crossReference", attrs: { targetId: "eq-mean" } },
+      { type: "crossReference", attrs: { targetId: "sec-calibration" } },
+      { type: "crossReference", attrs: { targetId: "fig-observations" } },
+      { type: "crossReference", attrs: { targetId: "tbl-summary" } },
     ] },
     { type: "equation", attrs: { id: "eq-mean" }, content: [{ type: "text", text: "\\bar{x} = \\frac{1}{n}\\sum_{i=1}^n x_i" }] },
+    { type: "figure", attrs: { id: "fig-protocol", data: { asset: "figures/protocol.png", alt: "Protocol sketch", caption: "Calibration setup" } } },
+    { type: "table", attrs: { id: "tbl-setup", caption: "Protocol settings." }, content: [
+      { type: "tableRow", content: [{ type: "tableHeader", content: [paragraph("Targets")] }] },
+      { type: "tableRow", content: [{ type: "tableCell", content: [paragraph("4")] }] },
+    ] },
     { type: "heading", attrs: { level: 1, id: "sec-results" }, content: [{ type: "text", text: "Results" }] },
+    { type: "equation", attrs: { id: "eq-difference" }, content: [{ type: "text", text: "x-y" }] },
     { type: "figure", attrs: { id: "fig-observations", data: { asset: "figures/calibration.png", alt: "Two curves", caption: "Calibration readings" } } },
     { type: "table", attrs: { id: "tbl-summary", caption: "Summary of the calibration readings." }, content: [
       { type: "tableRow", content: [
@@ -122,8 +151,29 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: manuscript.metadata.title })).toBeVisible();
   const editor = page.getByRole("textbox", { name: "Manuscript" });
-  await expect(editor.getByText("Calibration readings")).toBeVisible();
+  await expect(editor.getByText("Calibration readings", { exact: true })).toBeVisible();
   await expect(editor.getByRole("cell", { name: "2.5" })).toBeVisible();
-  await expect(editor.getByText("Reference to eq-mean")).toBeVisible();
+  await expect(editor.getByRole("link", { name: "Equation 1", exact: true })).toHaveAttribute("href", "#scidoc-target-eq-mean");
+  await expect(editor.getByRole("link", { name: "Figure 2", exact: true })).toHaveAttribute("href", "#scidoc-target-fig-observations");
+  await expect(editor.getByRole("link", { name: "Table 2", exact: true })).toHaveAttribute("href", "#scidoc-target-tbl-summary");
   await expect(editor.getByText("[chen2021; silva2023, 12–14]")).toBeVisible();
+
+  const outline = page.getByRole("navigation", { name: "Manuscript outline" });
+  await outline.getByRole("link", { name: "1.1 Calibration" }).click();
+  await expect(page).toHaveURL(/#scidoc-target-sec-calibration$/);
+  await outline.getByRole("button", { name: "Move Results up" }).click();
+  await expect(outline.getByRole("link", { name: "2.1 Calibration" })).toHaveAttribute("href", "#scidoc-target-sec-calibration");
+  await expect(editor.getByRole("link", { name: "Equation 2", exact: true })).toHaveAttribute("href", "#scidoc-target-eq-mean");
+  await expect(editor.getByRole("link", { name: "Section 2.1", exact: true })).toHaveAttribute("href", "#scidoc-target-sec-calibration");
+  await expect(editor.getByRole("link", { name: "Figure 1", exact: true })).toHaveAttribute("href", "#scidoc-target-fig-observations");
+  await expect(editor.getByRole("link", { name: "Table 1", exact: true })).toHaveAttribute("href", "#scidoc-target-tbl-summary");
+  await expect(editor.getByText("Table 1. Summary of the calibration readings.", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(outline.getByRole("link", { name: "2.1 Calibration" })).toBeVisible();
+  await editor.getByRole("heading", { name: "2.1 Calibration" }).click();
+  await page.getByLabel("Text style").selectOption("paragraph");
+  await expect(editor.getByText("Missing reference (sec-calibration)")).toBeVisible();
 });

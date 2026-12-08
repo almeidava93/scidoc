@@ -1,6 +1,6 @@
 # SciDoc
 
-SciDoc is a local scientific manuscript editor. The editor supports headings, rich text, equations, and editable tables. A versioned snapshot stores the manuscript, its title, authors, abstract, and bibliography. The schema also preserves citation groups, cross-reference targets, and figure asset paths and captions.
+SciDoc is a local scientific manuscript editor. The editor supports numbered headings and scientific blocks, rich text, editable equations and tables, and cross-references. A versioned snapshot stores the manuscript, its title, authors, abstract, and bibliography. The schema also preserves citation groups and figure asset paths and captions.
 
 ## Run locally
 
@@ -16,6 +16,8 @@ Open [http://127.0.0.1:4317](http://127.0.0.1:4317). The Node.js process serves 
 ## Test the editor
 
 With the dev server running, type `Methods` in the editor and select **Heading 1** from the style menu. Press Enter and try **Bold** and **Bullets** on the next line. Give the manuscript a title and click **Save**. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace. A stale draft cannot overwrite a version saved from another window.
+
+Click a heading in **Outline** to jump to it. Use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
 
 Run the automated checks from the checkout root. Install Playwright's Chromium once before running the browser tests.
 
