@@ -410,6 +410,7 @@ test("adds a DOI lookup to the library and cites it", async ({ page, request }) 
 });
 
 test("adds, cites, and reloads a webpage without duplicating it", async ({ page, request }) => {
+  await page.route("**/api/references/webpage?*", (route) => route.fulfill({ json: {} }));
   await page.goto("/");
   await page.getByRole("button", { name: "References", exact: true }).click();
   const library = page.getByRole("dialog", { name: "Reference library" });
@@ -441,4 +442,31 @@ test("adds, cites, and reloads a webpage without duplicating it", async ({ page,
   await page.reload();
   await page.locator("[data-citation]").getByRole("button").hover();
   await expect(page.getByRole("link", { name: "Open webpage" })).toHaveAttribute("href", "https://example.org/guide");
+});
+
+test("fills webpage metadata from the URL without overwriting manual fields", async ({ page }) => {
+  await page.route("**/api/references/webpage?*", (route) => {
+    const url = new URL(route.request().url()).searchParams.get("q");
+    return route.fulfill({ json: url?.endsWith("/second") ? { site: "Other site" } : {
+      title: "Publisher title", author: "Mira Chen", site: "Calibration Lab", issued: "2024-03",
+    } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Reference library" });
+  await dialog.getByLabel("Source", { exact: true }).selectOption("webpage");
+  const form = dialog.getByRole("form", { name: "Webpage details" });
+  await form.getByLabel("Page title").fill("My title");
+  await form.getByLabel("Webpage URL").fill("https://example.org/guide");
+  await form.getByLabel("Webpage URL").press("Tab");
+  await expect(form.getByLabel("Website name")).toHaveValue("Calibration Lab");
+  await expect(form.getByLabel("Author or organization (one per line)")).toHaveValue("Mira Chen");
+  await expect(form.getByLabel("Publication date")).toHaveValue("2024-03");
+  await expect(form.getByLabel("Access date")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(form.getByLabel("Page title")).toHaveValue("My title");
+  await form.getByLabel("Webpage URL").fill("https://example.org/second");
+  await form.getByLabel("Webpage URL").press("Tab");
+  await expect(form.getByLabel("Website name")).toHaveValue("Other site");
+  await expect(form.getByLabel("Author or organization (one per line)")).toHaveValue("");
+  await expect(form.getByLabel("Page title")).toHaveValue("My title");
 });

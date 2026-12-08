@@ -6,6 +6,7 @@ import { createServer as createViteServer } from "vite";
 import { manuscriptRoute } from "./manuscript.ts";
 import { pubmedRoute } from "./pubmed.ts";
 import { doiRoute } from "./doi.ts";
+import { webpageRoute } from "./webpage.ts";
 
 const host = "127.0.0.1";
 const port = Number(process.env.SCIDOC_PORT ?? 4317);
@@ -38,6 +39,10 @@ server.on("request", (request, response) => {
   }
 
   const url = request.url && URL.parse(request.url, `http://${address}`);
+  if (url && url.pathname === "/api/references/webpage") {
+    void webpageRoute(request, response, url.searchParams.get("q") ?? "");
+    return;
+  }
   if (url && url.pathname === "/api/references/doi") {
     void doiRoute(request, response, url.searchParams.get("q") ?? "");
     return;
