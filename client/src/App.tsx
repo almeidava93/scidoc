@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import type { Workspace } from "../../shared/workspace.ts";
+import { manuscriptExtensions, type ManuscriptSnapshot } from "../../shared/manuscript.ts";
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   const format = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -19,7 +18,7 @@ function Toolbar({ editor }: { editor: Editor }) {
   });
 
   return (
-    <fieldset className="editor-controls" aria-label="Manuscript formatting">
+    <fieldset className="editor-controls" aria-label="Manuscript formatting" disabled={disabled}>
       <select
         aria-label="Text style"
         value={format.block}
@@ -55,15 +54,32 @@ function Toolbar({ editor }: { editor: Editor }) {
           Numbered list
         </button>
       </div>
+      <div className="control-group">
+        <button type="button" onClick={() => editor.chain().focus().insertContent({ type: "equation" }).run()}>
+          Equation
+        </button>
+        <button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 2, cols: 2 }).run()}>
+          Table
+        </button>
+      </div>
     </fieldset>
   );
 }
 
-export function App() {
-  const [workspace, setWorkspace] = useState<Workspace>();
-  const [workspaceFailed, setWorkspaceFailed] = useState(false);
+type LoadedManuscript = { snapshot: ManuscriptSnapshot; etag: string };
+
+function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
+  const [etag, setEtag] = useState(initial.etag);
+  const [title, setTitle] = useState(initial.snapshot.metadata.title);
+  const [authors, setAuthors] = useState(initial.snapshot.metadata.authors.join("\n"));
+  const [abstract, setAbstract] = useState(initial.snapshot.metadata.abstract);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const editor = useEditor({
-    extensions: [StarterKit.configure({ heading: { levels: [1, 2, 3] } })],
+    extensions: manuscriptExtensions,
+    content: initial.snapshot.document,
+    onUpdate: () => setDirty(true),
     editorProps: {
       attributes: {
         "aria-label": "Manuscript",
@@ -73,43 +89,101 @@ export function App() {
     },
   });
 
+  async function save() {
+    if (!editor || !dirty || saving) return;
+    const snapshot: ManuscriptSnapshot = {
+      schemaVersion: initial.snapshot.schemaVersion,
+      metadata: {
+        title,
+        authors: authors.split("\n").map((author) => author.trim()).filter(Boolean),
+        abstract,
+      },
+      document: editor.getJSON(),
+      references: initial.snapshot.references,
+    };
+
+    setSaving(true);
+    setSaveError("");
+    editor.setEditable(false, false);
+    try {
+      const response = await fetch("/api/manuscript", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "If-Match": etag },
+        body: JSON.stringify(snapshot),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error ?? "Could not save the manuscript.");
+      }
+      const nextEtag = response.headers.get("ETag");
+      if (!nextEtag) throw new Error("Could not confirm the saved manuscript.");
+      setEtag(nextEtag);
+      setDirty(false);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save the manuscript.");
+    } finally {
+      editor.setEditable(true, false);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main>
+      <div className="manuscript-bar">
+        <h1>{title || "Untitled manuscript"}</h1>
+        <div className="save-controls">
+          <span className="draft-status" aria-live="polite">
+            {saving ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}
+          </span>
+          <button type="button" className="save-button" disabled={!editor || !dirty || saving} onClick={save}>
+            Save
+          </button>
+        </div>
+      </div>
+      {saveError && <p role="alert" className="workspace-error">{saveError}</p>}
+      <section className="editor-shell" aria-label="Manuscript editor">
+        {editor && <Toolbar editor={editor} disabled={saving} />}
+        <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
+          <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
+          <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
+          <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
+        </fieldset>
+        <EditorContent className="paper" editor={editor} />
+      </section>
+    </main>
+  );
+}
+
+export function App() {
+  const [loaded, setLoaded] = useState<LoadedManuscript>();
+  const [loadError, setLoadError] = useState(false);
+
   useEffect(() => {
     const controller = new AbortController();
-    async function loadWorkspace() {
+    async function load() {
       try {
-        const response = await fetch("/api/workspace", { signal: controller.signal });
-        if (!response.ok) {
-          throw new Error("Workspace request failed.");
-        }
-        setWorkspace(await response.json());
+        const response = await fetch("/api/manuscript", { signal: controller.signal });
+        const etag = response.headers.get("ETag");
+        if (!response.ok || !etag) throw new Error("Manuscript request failed.");
+        const snapshot: ManuscriptSnapshot = await response.json();
+        if (!controller.signal.aborted) setLoaded({ snapshot, etag });
       } catch {
-        if (!controller.signal.aborted) {
-          setWorkspaceFailed(true);
-        }
+        if (!controller.signal.aborted) setLoadError(true);
       }
     }
-    void loadWorkspace();
+    void load();
     return () => controller.abort();
   }, []);
 
+  const status = loadError ? "Workspace unavailable" : "Opening workspace…";
   return (
     <>
       <header className="app-header">
         <div className="brand">SciDoc</div>
-        <div className="workspace-status" role="status">
-          {workspace ? "Local workspace" : workspaceFailed ? "Workspace unavailable" : "Opening workspace…"}
-        </div>
+        <div className="workspace-status" role="status">{loaded ? "Local workspace" : status}</div>
       </header>
-      <main>
-        <div className="manuscript-bar">
-          <h1>{workspace?.manuscriptTitle ?? "Untitled manuscript"}</h1>
-          <span className="draft-status">Session draft · Edits aren’t saved</span>
-        </div>
-        <section className="editor-shell" aria-label="Manuscript editor">
-          {editor && <Toolbar editor={editor} />}
-          <EditorContent className="paper" editor={editor} />
-        </section>
-      </main>
+      {loadError && <main><p role="alert">Could not open the manuscript. Check the workspace and reload this page.</p></main>}
+      {loaded && <ManuscriptEditor initial={loaded} />}
     </>
   );
 }

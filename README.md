@@ -1,6 +1,6 @@
 # SciDoc
 
-SciDoc is a local scientific manuscript editor. The current build opens a basic rich-text editor in a browser and creates a workspace on disk. Draft edits live in the browser session.
+SciDoc is a local scientific manuscript editor. The editor supports headings, rich text, equations, and editable tables. A versioned snapshot stores the manuscript, its title, authors, abstract, and bibliography. The schema also preserves citation groups, cross-reference targets, and figure asset paths and captions.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ Open [http://127.0.0.1:4317](http://127.0.0.1:4317). The Node.js process serves 
 
 ## Test the editor
 
-With the dev server running, type `Methods` in the editor and select **Heading 1** from the style menu. Press Enter and try **Bold** and **Bullets** on the next line. Refreshing clears the session draft in this version.
+With the dev server running, type `Methods` in the editor and select **Heading 1** from the style menu. Press Enter and try **Bold** and **Bullets** on the next line. Give the manuscript a title and click **Save**. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace. A stale draft cannot overwrite a version saved from another window.
 
 Run the automated checks from the checkout root. Install Playwright's Chromium once before running the browser tests.
 
@@ -33,6 +33,6 @@ The browser tests launch an isolated local server on port 4318. The Python check
 
 Create a feature branch, link the relevant issue in a pull request, and wait for **App checks** and **LaTeX fixture checks** to pass before merging to `main`. CI runs linting, the TypeScript build, Playwright, and the LaTeX bundle tests on pull requests and pushes to `main`.
 
-The private repository's current GitHub plan does not support branch protection. Until enforcement is available, use pull requests and verify both checks before merging. When protection becomes available, require pull requests and both checks on `main`, apply the rule to administrators, and disallow force pushes and deletion.
+GitHub protects `main`. Pull requests must pass both checks, be up to date with `main`, and have resolved conversations. The rule applies to administrators, and force pushes and deletion are disabled.
 
 The [implementation plan](PLAN.md) covers the editor, collaboration, and Git history. The [export fixtures](fixtures/export/README.md) document the DOCX, LaTeX, and PDF feasibility checks.

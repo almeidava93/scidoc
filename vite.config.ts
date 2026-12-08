@@ -13,6 +13,7 @@ export default defineConfig({
     fs: {
       allow: [
         fileURLToPath(new URL("./client", import.meta.url)),
+        fileURLToPath(new URL("./shared", import.meta.url)),
         fileURLToPath(new URL("./node_modules", import.meta.url)),
       ],
     },
