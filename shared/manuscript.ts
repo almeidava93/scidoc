@@ -184,8 +184,14 @@ export const manuscriptExtensions = [
 
 const manuscriptSchema = getSchema(manuscriptExtensions);
 
+export const citationStyleSchema = z.enum([
+  "apa", "vancouver", "american-medical-association", "ieee", "nature",
+  "american-chemical-society", "elsevier-harvard", "chicago-author-date", "modern-language-association",
+]);
+
 const snapshot = z.strictObject({
   schemaVersion: z.literal(1),
+  citationStyle: citationStyleSchema.optional(),
   metadata: z.strictObject({
     title: z.string(),
     authors: z.array(z.string().min(1)),
@@ -196,6 +202,7 @@ const snapshot = z.strictObject({
 });
 
 export type ManuscriptSnapshot = z.infer<typeof snapshot>;
+export type CitationStyle = z.infer<typeof citationStyleSchema>;
 
 export function newManuscript(): ManuscriptSnapshot {
   return {

@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import UniqueID from "@tiptap/extension-unique-id";
-import { Citation, manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import DOMPurify from "dompurify";
+import { Citation, citationStyleSchema, manuscriptExtensions, type CitationStyle, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
 import { CitationEdit, CitationNode, type CitationTarget } from "./CitationNode.tsx";
-import { CitationPreview, updateCitationReferences } from "./citation-preview.ts";
+import { CitationPreview, getBibliography, updateCitationPreview } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { duplicateReference } from "./references.ts";
@@ -12,7 +13,15 @@ import { getTargets, ManuscriptStructure } from "./structure.ts";
 
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation),
-  Citation.extend({ addNodeView: () => ReactNodeViewRenderer(CitationNode) }),
+  Citation.extend({
+    addNodeView: () => ReactNodeViewRenderer(CitationNode, {
+      // Citation numbering can change even when the citation node itself is unchanged.
+      update: ({ updateProps }) => {
+        updateProps();
+        return true;
+      },
+    }),
+  }),
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
   ManuscriptStructure,
@@ -102,12 +111,40 @@ function Toolbar({ editor, disabled, openReferences }: { editor: Editor; disable
 
 type LoadedManuscript = { snapshot: ManuscriptSnapshot; etag: string };
 
+const citationStyleLabels: Record<CitationStyle, string> = {
+  apa: "APA (author–date)",
+  vancouver: "Vancouver (numeric)",
+  "american-medical-association": "AMA (11th edition)",
+  ieee: "IEEE",
+  nature: "Nature",
+  "american-chemical-society": "ACS",
+  "elsevier-harvard": "Harvard (Elsevier, with titles)",
+  "chicago-author-date": "Chicago (18th edition, author–date)",
+  "modern-language-association": "MLA (9th edition)",
+};
+
+function Bibliography({ editor }: { editor: Editor }) {
+  const html = useEditorState({ editor, selector: ({ editor }) => getBibliography(editor) });
+  if (!html) return null;
+  const markup = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: ["div", "i", "b", "em", "strong", "span", "sub", "sup"],
+    ALLOWED_ATTR: ["class"],
+  });
+
+  return <section className="bibliography" aria-label="Bibliography">
+    <h2>Bibliography</h2>
+    {/* biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify restricts citeproc output to formatting tags. */}
+    <div dangerouslySetInnerHTML={{ __html: markup }} />
+  </section>;
+}
+
 function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   const [etag, setEtag] = useState(initial.etag);
   const [title, setTitle] = useState(initial.snapshot.metadata.title);
   const [authors, setAuthors] = useState(initial.snapshot.metadata.authors.join("\n"));
   const [abstract, setAbstract] = useState(initial.snapshot.metadata.abstract);
   const [references, setReferences] = useState(initial.snapshot.references);
+  const [citationStyle, setCitationStyle] = useState(initial.snapshot.citationStyle ?? "apa");
   const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -126,8 +163,8 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   });
 
   useEffect(() => {
-    if (editor) updateCitationReferences(editor, references);
-  }, [editor, references]);
+    if (editor) updateCitationPreview(editor, { references, style: citationStyle });
+  }, [editor, references, citationStyle]);
 
   function addReferences(added: Reference[]) {
     setReferences((current) => [...current, ...added.filter((reference) => !duplicateReference(current, reference))]);
@@ -138,6 +175,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
     if (!editor || !dirty || saving) return;
     const snapshot: ManuscriptSnapshot = {
       schemaVersion: initial.snapshot.schemaVersion,
+      citationStyle,
       metadata: {
         title,
         authors: authors.split("\n").map((author) => author.trim()).filter(Boolean),
@@ -194,10 +232,20 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
             <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
             <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
             <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
+            <label>
+              <span id="citation-style-label">Citation style</span>
+              <select aria-labelledby="citation-style-label" value={citationStyle} onChange={(event) => {
+                setCitationStyle(citationStyleSchema.parse(event.target.value));
+                setDirty(true);
+              }}>
+                {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
+              </select>
+            </label>
           </fieldset>
           <CitationEdit.Provider value={setReferenceDialog}>
             <EditorContent className="paper" editor={editor} />
           </CitationEdit.Provider>
+          {editor && <Bibliography editor={editor} />}
         </section>
       </div>
       {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}

@@ -160,7 +160,7 @@ main {
   font-size: 0.9rem;
 }
 
-.metadata :is(input, textarea) {
+.metadata :is(input, textarea, select) {
   width: 100%;
   min-width: 0;
   padding: 0.4rem 0.55rem;
@@ -214,6 +214,15 @@ button[aria-pressed="true"] {
 
 .paper .tiptap:focus-visible { box-shadow: inset 0 0 0 2px #8dad97; }
 .paper .tiptap > :first-child { margin-top: 0; }
+.bibliography { padding: 0 2rem 2rem; overflow-wrap: anywhere; }
+.bibliography h2 { font-size: 1.25rem; }
+.bibliography .csl-entry { margin-block: 0.55rem; padding-inline-start: 1.5rem; text-indent: -1.5rem; }
+.bibliography .csl-entry:has(.csl-left-margin) {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  padding: 0;
+  text-indent: 0;
+}
 .paper .tiptap :is(h1, h2, h3) { line-height: 1.25; }
 
 .paper :is([data-equation], .figure-asset) {
