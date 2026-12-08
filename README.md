@@ -74,6 +74,8 @@ python -B -m unittest discover -s fixtures/export
 
 The browser tests launch an isolated local server on port 4318. With Pandoc and Tectonic on PATH, they also generate DOCX, LaTeX, and PDF from the saved calibration manuscript before and after reordering. The Python checks verify the separate LaTeX feasibility fixture. See the [export fixture notes](fixtures/export/README.md) for its Word and Tectonic checks.
 
+For a clean setup, complete sample-paper walkthrough, validation results, and format limits, see the [v0.1 release check](docs/release-v0.1.md).
+
 ## Contribute
 
 Create a feature branch, link the relevant issue in a pull request, and wait for **App checks** and **LaTeX fixture checks** to pass before merging to `main`. CI runs linting, the TypeScript build, Playwright, and the LaTeX bundle tests on pull requests and pushes to `main`.
