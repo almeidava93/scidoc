@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+
+  exports:
+    name: LaTeX fixture checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Pandoc 3.9.0.2
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=pandoc-3.9.0.2-linux-amd64.tar.gz
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/jgm/pandoc/releases/download/3.9.0.2/$archive"
+          printf '%s  %s\n' a69abfababda8a56969a254b09f9553a7be89ddec00d4e0fe9fd585d71a67508 "$archive" | sha256sum --check
+          tar --extract --gzip --file "$archive" pandoc-3.9.0.2/bin/pandoc
+          echo "$RUNNER_TEMP/pandoc-3.9.0.2/bin" >> "$GITHUB_PATH"
+      - run: python3 -B -m unittest discover -s fixtures/export

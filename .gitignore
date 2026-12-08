@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.scidoc/
+__pycache__/
+playwright-report/
+test-results/
