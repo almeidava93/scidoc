@@ -17,9 +17,13 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
   const select = database.prepare("SELECT state FROM live_drafts WHERE name = ?");
   const store = database.prepare(`INSERT INTO live_drafts (name, state) VALUES (?, ?)
     ON CONFLICT (name) DO UPDATE SET state = excluded.state`);
+  database.exec("CREATE TABLE IF NOT EXISTS draft_control (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT");
+  const generation = database.prepare("SELECT value FROM draft_control WHERE key = 'generation'");
+  const currentGeneration = () => Number(generation.get()?.value ?? 0);
+  const room = (value = currentGeneration()) => value === 0 ? liveRoom : `${liveRoom}-${value}`;
   const hocuspocus = new Hocuspocus({
     async onAuthenticate({ documentName }) {
-      if (documentName !== liveRoom) throw new Error("Unknown live draft.");
+      if (documentName !== room()) throw new Error("This live draft was replaced. Reload the page.");
     },
     async onLoadDocument({ documentName }) {
       const existing = select.get(documentName);
@@ -65,4 +69,19 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
       ws.on("close", () => connection.handleClose());
     });
   });
+  return {
+    generation: currentGeneration,
+    rotate() {
+      const previous = room();
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        database.prepare("INSERT INTO draft_control (key, value) VALUES ('generation', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1").run();
+        database.exec("COMMIT");
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+      hocuspocus.closeConnections(previous);
+    },
+  };
 }

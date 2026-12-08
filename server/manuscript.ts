@@ -14,7 +14,7 @@ function send(response: ServerResponse, status: number, body: string, etag?: str
   }).end(body);
 }
 
-function serialize(snapshot: ReturnType<typeof readManuscript>) {
+export function serialize(snapshot: ReturnType<typeof readManuscript>) {
   const body = `${JSON.stringify(snapshot, null, 2)}\n`;
   const etag = `"${createHash("sha256").update(body).digest("hex")}"`;
   return { body, etag };
@@ -29,7 +29,7 @@ export async function loadManuscript(workspacePath: string) {
   return { snapshot, ...serialize(snapshot) };
 }
 
-export function manuscriptRoute(workspacePath: string, enqueue: ReturnType<typeof createWriteQueue>) {
+export function manuscriptRoute(workspacePath: string, enqueue: ReturnType<typeof createWriteQueue>, generation?: () => number) {
   const path = join(workspacePath, "manuscript.json");
 
   return async (request: IncomingMessage, response: ServerResponse) => {
@@ -75,6 +75,11 @@ export function manuscriptRoute(workspacePath: string, enqueue: ReturnType<typeo
       }
 
       await enqueue(async () => {
+        const supplied = request.headers["x-scidoc-draft-generation"];
+        if (supplied !== undefined && String(generation?.()) !== supplied) {
+          send(response, 409, '{"error":"This live draft was replaced. Reload the page before saving."}');
+          return;
+        }
         const current = await loadManuscript(workspacePath);
         if (current.etag === next.etag) {
           send(response, 200, current.body, current.etag);

@@ -123,6 +123,11 @@ test("synchronizes two live drafts and recovers the collaborative document after
     const saved = await savedResponse.json();
     expect(saved.metadata).toMatchObject({ title: "Calibration draft", abstract: "Edited together." });
     expect(saved.references).toHaveLength(2);
+    const checkpoint = await request.post("/api/versions?name=Before%20restore", {
+      headers: { "If-Match": savedResponse.headers().etag },
+    });
+    expect(checkpoint.ok()).toBe(true);
+    const checkpointId = (await checkpoint.json()).id;
 
     const newer = await request.put("/api/manuscript", {
       headers: { "If-Match": savedResponse.headers().etag },
@@ -133,6 +138,22 @@ test("synchronizes two live drafts and recovers the collaborative document after
     await reopened.getByRole("button", { name: "Save manuscript", exact: true }).click();
     await expect(reopened.getByRole("alert")).toContainText("Another window saved a newer version.");
     expect((await (await request.get("/api/manuscript")).json()).metadata.title).toBe("Saved separately");
+    const separate = await request.get("/api/manuscript");
+    const restore = await request.post(`/api/versions?restore=${checkpointId}`, {
+      headers: { "If-Match": separate.headers().etag },
+    });
+    expect(restore.ok(), await restore.text()).toBe(true);
+    await reopened.getByRole("button", { name: "Save manuscript", exact: true }).click();
+    await expect(reopened.getByRole("alert")).toContainText("replaced");
+    const oldSave = await request.put("/api/manuscript", {
+      headers: { "If-Match": savedResponse.headers().etag, "X-SciDoc-Draft-Generation": "0" }, data: saved,
+    });
+    expect(oldSave.status()).toBe(409);
+    const afterRestore = await (await request.get("/api/manuscript")).json();
+    expect(afterRestore.metadata.title).toBe("Calibration draft");
+    const fresh = await second.newPage();
+    await fresh.goto(`${address}/?live=1`);
+    await expect(fresh.getByRole("heading", { name: "Calibration draft" })).toBeVisible();
   } catch (error) {
     await test.info().attach("live server log", { body: logs, contentType: "text/plain" });
     throw error;

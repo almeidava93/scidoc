@@ -271,7 +271,8 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
     try {
       const response = await fetch("/api/manuscript", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "If-Match": savedVersion },
+        headers: { "Content-Type": "application/json", "If-Match": savedVersion,
+          ...(live && { "X-SciDoc-Draft-Generation": String(live.generation) }) },
         body: JSON.stringify(snapshot),
       });
       if (!response.ok) {

@@ -25,12 +25,12 @@ const workspacePath = process.env.SCIDOC_WORKSPACE
 
 await mkdir(workspacePath, { recursive: true });
 const enqueue = createWriteQueue();
-const handleManuscript = manuscriptRoute(workspacePath, enqueue);
 const handleExport = exportRoute(workspacePath, `http://${address}`);
-const handleVersions = versionsRoute(workspacePath, `http://${address}`, enqueue);
 
 const server = createServer();
-attachCollaboration(server, workspacePath, `http://${address}`);
+const collaboration = attachCollaboration(server, workspacePath, `http://${address}`);
+const handleManuscript = manuscriptRoute(workspacePath, enqueue, collaboration.generation);
+const handleVersions = versionsRoute(workspacePath, `http://${address}`, enqueue, collaboration.rotate);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });
@@ -47,6 +47,11 @@ server.on("request", (request, response) => {
   }
 
   const url = request.url && URL.parse(request.url, `http://${address}`);
+  if (url && url.pathname === "/api/live-generation" && request.method === "GET") {
+    response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+      .end(JSON.stringify({ generation: collaboration.generation() }));
+    return;
+  }
   if (url && url.pathname === "/api/versions") {
     void handleVersions(request, response, url);
     return;
