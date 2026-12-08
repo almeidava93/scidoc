@@ -239,6 +239,8 @@ button[aria-pressed="true"] {
 .figure-dialog label { display: block; margin-block: 0.75rem; }
 .figure-dialog input { display: block; width: 100%; margin-top: 0.3rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.figure-inventory { margin-block: 1rem; padding: 0.75rem; background: #f3f6f3; font-size: 0.875rem; overflow-wrap: anywhere; }
+.figure-inventory h3 { margin: 0 0 0.4rem; font-size: 0.9rem; }
 .paper table { border-collapse: collapse; }
 .paper :is(td, th) { padding: 0.2rem 0.5rem; border: 1px solid var(--border); }
 .paper :is([data-citation], [data-cross-reference]) { color: var(--accent); }

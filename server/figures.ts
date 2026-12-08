@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, join } from "node:path";
+import { extname, join, relative, sep } from "node:path";
+import { manuscriptDocument } from "../shared/manuscript.ts";
+import { loadManuscript } from "./manuscript.ts";
 import { workspaceFigure } from "./workspace-files.ts";
 
 const limit = 10 * 1024 * 1024;
@@ -25,6 +27,29 @@ export async function figuresRoute(request: IncomingMessage, response: ServerRes
   }
   try {
     if (request.method === "GET") {
+      if (url.searchParams.has("inventory")) {
+        const { snapshot } = await loadManuscript(workspace);
+        const referenced = new Set<string>();
+        manuscriptDocument(snapshot.document).descendants((node) => {
+          if (node.type.name === "figure") referenced.add(node.attrs.data.asset);
+        });
+        const missing: string[] = [];
+        const root = await realpath(workspace);
+        for (const asset of referenced) {
+          try { await workspaceFigure(root, asset); } catch { missing.push(asset); }
+        }
+        const directory = join(workspace, "figures");
+        const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch((reason: NodeJS.ErrnoException) => {
+          if (reason.code === "ENOENT") return [];
+          throw reason;
+        });
+        const unused = entries.filter((entry) => entry.isFile() && /\.(png|jpe?g)$/iu.test(entry.name))
+          .map((entry) => relative(workspace, join(entry.parentPath, entry.name)).split(sep).join("/"))
+          .filter((asset) => !referenced.has(asset));
+        response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
+          .end(JSON.stringify({ missing, unused }));
+        return;
+      }
       const source = url.searchParams.get("path") ?? "";
       if (!source.startsWith("figures/") || !/\.(png|jpe?g)$/iu.test(source)
           || source.split("/").some((part) => !part || part === "." || part === ".." || part.includes("\\"))) {
