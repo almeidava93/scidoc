@@ -4,6 +4,7 @@ import type { CitationItem, Reference } from "../../shared/manuscript.ts";
 import { changeCitation, type CitationTarget } from "./CitationNode.tsx";
 import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
+import { WebpageEntry } from "./WebpageEntry.tsx";
 
 function LocatorHelp() {
   const description = useId();
@@ -108,7 +109,8 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
         <h2 id="reference-library-title">{target ? "Edit citation" : "Reference library"}</h2>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
-      <PubMedSearch references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />
+      <PubMedSearch references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }}
+        webpage={<WebpageEntry references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />} />
       <div className="reference-fields">
         <label>Import bibliography<input type="file" accept=".bib,.bibtex,.ris,.json,.nbib" onChange={readFile} disabled={importing} /></label>
         <label>Filter library<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, PMID, or key" /></label>
@@ -136,7 +138,7 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
           );
         })}
       </ul>
-      {!results.length && <p>{references.length ? "No matching references in the library." : "Add a PubMed result or import a bibliography file."}</p>}
+      {!results.length && <p>{references.length ? "No matching references in the library." : "Look up a reference, add a webpage, or import a bibliography file."}</p>}
       {selection.length > 0 && (
         <fieldset className="citation-selection">
           <legend><LocatorHelp /></legend>

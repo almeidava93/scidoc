@@ -38,12 +38,20 @@ function storedDoi(reference: Reference) {
   return readString(reference.DOI).trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, "");
 }
 
+export function webpageUrl(reference: Reference) {
+  if (reference.type !== "webpage") return;
+  const url = URL.parse(readString(reference.URL));
+  if (url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password) return url.href;
+}
+
 export function duplicateReference(references: Reference[], candidate: Reference) {
   const pmid = storedPmid(candidate);
   const doi = storedDoi(candidate);
+  const webpage = webpageUrl(candidate);
   return references.find((reference) => reference.id === candidate.id
     || (pmid && storedPmid(reference) === pmid)
-    || (doi && storedDoi(reference) === doi));
+    || (doi && storedDoi(reference) === doi)
+    || (webpage && webpageUrl(reference) === webpage));
 }
 
 export function searchReferences(references: Reference[], query: string) {
