@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">
+  <info>
+    <title>SciDoc numeric test style</title>
+    <id>urn:scidoc:fixtures:numeric</id>
+    <updated>2026-12-08T00:00:00Z</updated>
+  </info>
+  <citation>
+    <layout prefix="[" suffix="]" delimiter="; ">
+      <group delimiter=", ">
+        <text variable="citation-number"/>
+        <group delimiter=" ">
+          <label variable="locator" form="short"/>
+          <text variable="locator"/>
+        </group>
+      </group>
+    </layout>
+  </citation>
+  <bibliography>
+    <layout>
+      <text variable="citation-number" prefix="[" suffix="] "/>
+      <names variable="author" suffix=". ">
+        <name initialize-with=". "/>
+      </names>
+      <group delimiter=". " suffix=".">
+        <text variable="title"/>
+        <text variable="container-title"/>
+        <date variable="issued" form="numeric" date-parts="year"/>
+      </group>
+    </layout>
+  </bibliography>
+</style>
