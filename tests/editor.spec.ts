@@ -177,3 +177,80 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await page.getByLabel("Text style").selectOption("paragraph");
   await expect(editor.getByText("Missing reference (sec-calibration)")).toBeVisible();
 });
+
+test("imports a BibTeX library and saves a citation group with locators", async ({ page, request }) => {
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.fill("Calibration followed earlier work ");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  await library.getByLabel("Import BibTeX").setInputFiles("fixtures/export/references.bib");
+  await expect(library.getByText("Imported 2 references.")).toBeVisible();
+
+  const search = library.getByLabel("Search references");
+  await search.fill("Chen 2021");
+  await expect(library.getByRole("checkbox")).toHaveCount(1);
+  await library.getByRole("checkbox", { name: /Sampling Strategies/ }).check();
+  await library.getByLabel("Locator for chen2021").fill("21–23");
+  await search.fill("silva2023");
+  await library.getByRole("checkbox", { name: /Comparing Repeated Measurements/ }).check();
+  await library.getByLabel("Locator type for silva2023").selectOption("section");
+  await library.getByLabel("Locator for silva2023").fill("2");
+  await library.getByRole("button", { name: "Insert citation" }).click();
+  await expect(library).not.toBeVisible();
+  const citation = editor.locator("[data-citation]");
+  await expect(citation).toHaveText("[chen2021, 21–23; silva2023, 2]");
+  await expect(editor).toHaveText("Calibration followed earlier work [chen2021, 21–23; silva2023, 2]");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await page.reload();
+  await expect(citation).toHaveAttribute("title", "Sampling Strategies for Bench Calibration\nComparing Repeated Measurements Across Protocols");
+  await expect(citation).not.toHaveAttribute("data-missing-citation");
+  const saved = await (await request.get("/api/manuscript")).json();
+  expect(saved.references).toMatchObject([
+    { id: "chen2021", type: "article-journal", author: [{ family: "Chen" }], issued: { "date-parts": [[2021]] } },
+    { id: "silva2023", type: "article-journal", author: [{ family: "Silva" }] },
+  ]);
+  expect(saved.document.content[0].content[1].attrs.items).toEqual([
+    { referenceId: "chen2021", label: "page", locator: "21–23" },
+    { referenceId: "silva2023", label: "section", locator: "2" },
+  ]);
+});
+
+test("reports malformed and duplicate entries while keeping the original references", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  const file = library.getByLabel("Import BibTeX");
+  await file.setInputFiles("fixtures/export/references.bib");
+  await expect(library.getByText("Imported 2 references.")).toBeVisible();
+
+  await file.setInputFiles({
+    name: "broken.bib",
+    mimeType: "application/x-bibtex",
+    buffer: Buffer.from("@article{broken,title={unclosed}"),
+  });
+  await expect(library.getByRole("alert")).toContainText("Could not import broken.bib");
+  await expect(library.getByRole("alert")).toContainText(/line 1/);
+  await expect(library.getByRole("checkbox")).toHaveCount(2);
+
+  await file.setInputFiles({
+    name: "mixed.bib",
+    mimeType: "application/x-bibtex",
+    buffer: Buffer.from([
+      "@misc{chen2021,title={Do not replace the original}}",
+      "@misc{empty,}",
+      "@unsupported{unknown,title={Unsupported type}}",
+      "@misc{new-entry,title={A valid reference}}",
+    ].join("\n")),
+  });
+  const warnings = library.getByRole("list", { name: "Import warnings" });
+  await expect(library.getByText("Imported 1 reference.")).toBeVisible();
+  await expect(warnings).toContainText("chen2021: duplicate key");
+  await expect(warnings).toContainText("empty: missing bibliographic information");
+  await expect(warnings).toContainText("unknown: unsupported entry type");
+  await expect(library.getByRole("checkbox", { name: /Sampling Strategies/ })).toBeVisible();
+  await expect(library.getByRole("checkbox", { name: /A valid reference/ })).toBeVisible();
+  await expect(library.getByText("Do not replace the original")).toHaveCount(0);
+});

@@ -1,0 +1,133 @@
+import type { Editor } from "@tiptap/react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import type { CitationItem, Reference } from "../../shared/manuscript.ts";
+import { referenceInfo, searchReferences } from "./references.ts";
+
+export function ReferenceLibrary({ editor, references, onImport, onClose }: {
+  editor: Editor;
+  references: Reference[];
+  onImport: (added: Reference[]) => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [selection, setSelection] = useState<CitationItem[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [message, setMessage] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const results = searchReferences(references, query);
+  const canInsert = editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.citation) !== null;
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+
+  async function readFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || importing) return;
+
+    setImporting(true);
+    setError("");
+    setWarnings([]);
+    setMessage("");
+    try {
+      const [source, { importBibTeX }] = await Promise.all([file.text(), import("./bibtex.ts")]);
+      if (!dialog.current?.open) return;
+      const { added, warnings } = importBibTeX(source, references);
+      if (added.length) onImport(added);
+      setMessage(`Imported ${added.length} ${added.length === 1 ? "reference" : "references"}.`);
+      setWarnings(warnings);
+    } catch (reason) {
+      setError(`Could not import ${file.name}: ${reason instanceof Error ? reason.message : "Invalid BibTeX."}`);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  function insert() {
+    const items = selection.map(({ referenceId, locator, label }) => (
+      locator?.trim() ? { referenceId, locator: locator.trim(), label } : { referenceId }
+    ));
+    if (editor.commands.insertContent({ type: "citation", attrs: { items } })) {
+      dialog.current?.close();
+      editor.commands.focus();
+    }
+  }
+
+  return (
+    <dialog ref={dialog} className="reference-library" aria-labelledby="reference-library-title" onClose={onClose}>
+      <header className="reference-header">
+        <h2 id="reference-library-title">Reference library</h2>
+        <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+      </header>
+      <div className="reference-fields">
+        <label>Import BibTeX<input type="file" accept=".bib" onChange={readFile} disabled={importing} /></label>
+        <label>Search references<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, or key" /></label>
+      </div>
+      {importing && <p role="status">Importing…</p>}
+      {message && <p role="status">{message}</p>}
+      {error && <p role="alert" className="reference-error">{error}</p>}
+      {warnings.length > 0 && <ul className="reference-error" aria-label="Import warnings">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+      <ul className="reference-results" aria-label="References">
+        {results.map((reference) => {
+          const { title, authors, year } = referenceInfo(reference);
+          const checked = selection.some(({ referenceId }) => referenceId === reference.id);
+          return (
+            <li key={reference.id}>
+              <label>
+                <input type="checkbox" checked={checked} onChange={(event) => {
+                  const selected = event.target.checked;
+                  setSelection((current) => selected
+                    ? [...current, { referenceId: reference.id, label: "page" }]
+                    : current.filter(({ referenceId }) => referenceId !== reference.id));
+                }} />
+                <span><strong>{title}</strong><small>{[authors, year, reference.id].filter(Boolean).join(" · ")}</small></span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {!results.length && <p>{references.length ? "No matching references." : "Import a .bib file to start your library."}</p>}
+      {selection.length > 0 && (
+        <fieldset className="citation-selection">
+          <legend>Citation group</legend>
+          {selection.map((item) => (
+            <div className="citation-locator" key={item.referenceId}>
+              <span>{item.referenceId}</span>
+              <label>
+                Locator type
+                <select aria-label={`Locator type for ${item.referenceId}`} value={item.label} onChange={(event) => {
+                  const label = event.target.value;
+                  setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, label } : entry));
+                }}>
+                  <option value="page">Page</option>
+                  <option value="chapter">Chapter</option>
+                  <option value="section">Section</option>
+                </select>
+              </label>
+              <label>
+                Locator
+                <input aria-label={`Locator for ${item.referenceId}`} value={item.locator ?? ""} onChange={(event) => {
+                  const locator = event.target.value;
+                  setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, locator } : entry));
+                }} />
+              </label>
+              <button type="button" aria-label={`Remove ${item.referenceId} from citation group`} onClick={() => {
+                setSelection((current) => current.filter(({ referenceId }) => referenceId !== item.referenceId));
+              }}>Remove</button>
+            </div>
+          ))}
+        </fieldset>
+      )}
+      <footer className="reference-footer">
+        {!canInsert && <small>Place the cursor in manuscript text before inserting a citation.</small>}
+        <button type="button" className="save-button" disabled={!selection.length || !canInsert || importing} onClick={insert}>
+          Insert citation
+        </button>
+      </footer>
+    </dialog>
+  );
+}

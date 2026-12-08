@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import UniqueID from "@tiptap/extension-unique-id";
-import { manuscriptExtensions, type ManuscriptSnapshot } from "../../shared/manuscript.ts";
+import { manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { CitationPreview, updateCitationReferences } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
+import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { getTargets, ManuscriptStructure } from "./structure.ts";
 
 const extensions = [
@@ -10,9 +12,10 @@ const extensions = [
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
   ManuscriptStructure,
+  CitationPreview,
 ];
 
-function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+function Toolbar({ editor, disabled, openReferences }: { editor: Editor; disabled: boolean; openReferences: () => void }) {
   const format = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -88,6 +91,7 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
           <option key={id} value={id}>{title ? `${label} · ${title}` : label}</option>
         ))}
       </select>
+      <button type="button" aria-haspopup="dialog" onClick={openReferences}>References</button>
     </fieldset>
   );
 }
@@ -99,6 +103,8 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
   const [title, setTitle] = useState(initial.snapshot.metadata.title);
   const [authors, setAuthors] = useState(initial.snapshot.metadata.authors.join("\n"));
   const [abstract, setAbstract] = useState(initial.snapshot.metadata.abstract);
+  const [references, setReferences] = useState(initial.snapshot.references);
+  const [showReferences, setShowReferences] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -115,6 +121,15 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
     },
   });
 
+  useEffect(() => {
+    if (editor) updateCitationReferences(editor, references);
+  }, [editor, references]);
+
+  function addReferences(added: Reference[]) {
+    setReferences((current) => [...current, ...added]);
+    setDirty(true);
+  }
+
   async function save() {
     if (!editor || !dirty || saving) return;
     const snapshot: ManuscriptSnapshot = {
@@ -125,7 +140,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
         abstract,
       },
       document: editor.getJSON(),
-      references: initial.snapshot.references,
+      references,
     };
 
     setSaving(true);
@@ -170,7 +185,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
       <div className="editor-layout">
         {editor && <Outline editor={editor} disabled={saving} />}
         <section className="editor-shell" aria-label="Manuscript editor">
-          {editor && <Toolbar editor={editor} disabled={saving} />}
+          {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setShowReferences(true)} />}
           <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
             <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
             <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
@@ -179,6 +194,7 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
           <EditorContent className="paper" editor={editor} />
         </section>
       </div>
+      {editor && showReferences && <ReferenceLibrary editor={editor} references={references} onImport={addReferences} onClose={() => setShowReferences(false)} />}
     </main>
   );
 }
