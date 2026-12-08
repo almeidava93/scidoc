@@ -4,7 +4,7 @@ SciDoc is a local scientific manuscript editor. The editor supports numbered hea
 
 ## Run locally
 
-Use Node.js 22.12 or newer in the 22 series, or Node.js 24 or newer.
+Use Node.js 22.13 or newer in the 22 series, or Node.js 24 or newer.
 
 ```sh
 npm ci
@@ -26,6 +26,12 @@ For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier 
 Choose **Webpage** from the **Source** menu in **References** and enter a public page URL. When you leave the URL field, SciDoc fills in the details the page publishes. **Retrieve details** retries the lookup. Review the title, website name, author, publication date, and access date before adding the webpage. You can fill in missing details manually.
 
 Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
+
+## Edit in two windows
+
+Save the manuscript, then choose **Open live draft**. Open the same live draft URL in a second browser window. The header shows the number of connected editors, and both windows share edits to the manuscript, metadata, citation style, and reference library.
+
+SciDoc starts the live draft from the saved manuscript and persists collaborative changes in `live-draft.sqlite` inside the workspace. Reopen the live draft URL after restarting SciDoc to resume the draft. Choose **Save manuscript** in the live draft to update the saved snapshot and enable export. Normal editor sessions continue to open the saved snapshot. If a normal session has saved a newer snapshot, the version check protects it from an older live draft.
 
 ## Export a manuscript
 
