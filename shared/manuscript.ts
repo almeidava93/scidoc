@@ -186,6 +186,7 @@ const manuscriptSchema = getSchema(manuscriptExtensions);
 
 const snapshot = z.strictObject({
   schemaVersion: z.literal(1),
+  citationStyle: z.enum(["apa", "vancouver"]).optional(),
   metadata: z.strictObject({
     title: z.string(),
     authors: z.array(z.string().min(1)),
@@ -196,6 +197,7 @@ const snapshot = z.strictObject({
 });
 
 export type ManuscriptSnapshot = z.infer<typeof snapshot>;
+export type CitationStyle = NonNullable<ManuscriptSnapshot["citationStyle"]>;
 
 export function newManuscript(): ManuscriptSnapshot {
   return {

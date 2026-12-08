@@ -156,7 +156,7 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await expect(editor.getByRole("link", { name: "Equation 1", exact: true })).toHaveAttribute("href", "#scidoc-target-eq-mean");
   await expect(editor.getByRole("link", { name: "Figure 2", exact: true })).toHaveAttribute("href", "#scidoc-target-fig-observations");
   await expect(editor.getByRole("link", { name: "Table 2", exact: true })).toHaveAttribute("href", "#scidoc-target-tbl-summary");
-  await expect(editor.getByText("[chen2021; silva2023, 12–14]")).toBeVisible();
+  await expect(editor.locator("[data-citation]")).toContainText("pp. 12–14");
 
   const outline = page.getByRole("navigation", { name: "Manuscript outline" });
   await outline.getByRole("link", { name: "1.1 Calibration" }).click();
@@ -176,6 +176,50 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await editor.getByRole("heading", { name: "2.1 Calibration" }).click();
   await page.getByLabel("Text style").selectOption("paragraph");
   await expect(editor.getByText("Missing reference (sec-calibration)")).toBeVisible();
+});
+
+test("formats citations and rebuilds the bibliography in document order", async ({ page, request }) => {
+  const snapshot = newManuscript();
+  snapshot.references = [
+    { id: "chen", type: "book", title: "Sampling strategies", author: [{ family: "Chen" }], issued: { "date-parts": [[2021]] } },
+    { id: "silva", type: "book", title: "Repeated measurements", author: [{ family: "Silva" }], issued: { "date-parts": [[2023]] } },
+    { id: "unused", type: "book", title: "Uncited work" },
+  ];
+  const paragraph = (...ids: string[]) => ({
+    type: "paragraph",
+    content: [{ type: "citation", attrs: { items: ids.map((referenceId) => ({ referenceId })) } }],
+  });
+  snapshot.document.content = [
+    { type: "heading", attrs: { level: 1, id: "methods" }, content: [{ type: "text", text: "Methods" }] },
+    paragraph("chen"),
+    { type: "heading", attrs: { level: 1, id: "results" }, content: [{ type: "text", text: "Results" }] },
+    paragraph("silva", "unknown"),
+    paragraph("chen"),
+  ];
+  const current = await request.get("/api/manuscript");
+  const saved = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot });
+  expect(saved.ok()).toBe(true);
+
+  await page.goto("/");
+  const citations = page.locator("[data-citation]");
+  const bibliography = page.getByRole("region", { name: "Bibliography" });
+  const entries = bibliography.locator(".csl-entry");
+  await expect(citations).toHaveText(["(Chen, 2021)", "(Silva, 2023) [Missing citation: unknown]", "(Chen, 2021)"]);
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toContainText("Sampling strategies");
+
+  await page.getByLabel("Citation style").selectOption("vancouver");
+  await expect(citations).toHaveText(["(1)", "(2) [Missing citation: unknown]", "(1)"]);
+  await page.getByRole("button", { name: "Move Results up" }).click();
+  await expect(citations).toHaveText(["(1) [Missing citation: unknown]", "(2)", "(2)"]);
+  await expect(entries.first()).toContainText("Repeated measurements");
+  await expect(entries.last()).toContainText("Sampling strategies");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Citation style")).toHaveValue("vancouver");
+  await expect(citations.first()).toHaveText("(1) [Missing citation: unknown]");
 });
 
 test("imports a BibTeX library and saves a citation group with locators", async ({ page, request }) => {
@@ -199,8 +243,8 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await library.getByRole("button", { name: "Insert citation" }).click();
   await expect(library).not.toBeVisible();
   const citation = editor.locator("[data-citation]");
-  await expect(citation).toHaveText("[chen2021, 21–23; silva2023, 2]");
-  await expect(editor).toHaveText("Calibration followed earlier work [chen2021, 21–23; silva2023, 2]");
+  await expect(citation).toHaveText("(Chen, 2021, pp. 21–23; Silva, 2023, Section 2)");
+  await expect(editor).toHaveText("Calibration followed earlier work (Chen, 2021, pp. 21–23; Silva, 2023, Section 2)");
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
@@ -226,13 +270,13 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await edit.getByRole("button", { name: "Remove silva2023 from citation group" }).click();
   await edit.getByLabel("Locator for chen2021").fill("24");
   await edit.getByRole("button", { name: "Update citation" }).click();
-  await expect(citation).toHaveText("[chen2021, 24]");
+  await expect(citation).toHaveText("(Chen, 2021, p. 24)");
   await citation.getByRole("button").hover();
   await details.getByRole("button", { name: "Edit citation" }).click();
   await edit.getByRole("checkbox", { name: /Comparing Repeated Measurements/ }).check();
   await edit.getByRole("button", { name: "Update citation" }).click();
   await expect(citation).toHaveCount(1);
-  await expect(citation).toHaveText("[chen2021, 24; silva2023]");
+  await expect(citation).toHaveText("(Chen, 2021, p. 24; Silva, 2023)");
   await citation.getByRole("button").hover();
   await details.getByRole("button", { name: "Remove citation", exact: true }).click();
   await expect(citation).toHaveCount(0);
@@ -346,7 +390,7 @@ test("searches PubMed and adds a result that can be cited", async ({ page }) => 
   await library.getByLabel("Filter library").fill("PMID: 30692601");
   await library.getByRole("checkbox", { name: /Growth of copper oxide/ }).check();
   await library.getByRole("button", { name: "Insert citation" }).click();
-  await expect(page.locator("[data-citation]")).toHaveText("[pmid:30692601]");
+  await expect(page.locator("[data-citation]")).toHaveText("(Growth of Copper Oxide Nanowires, 2019)");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
   await page.reload();
@@ -403,7 +447,7 @@ test("adds a DOI lookup to the library and cites it", async ({ page, request }) 
   await expect(dialog.getByRole("button", { name: "In library" })).toBeDisabled();
   await dialog.getByRole("checkbox", { name: /A DOI lookup result/ }).check();
   await dialog.getByRole("button", { name: "Insert citation" }).click();
-  await expect(page.locator("[data-citation]")).toHaveText("[doi:10.1000/example]");
+  await expect(page.locator("[data-citation]")).toHaveText("(A DOI Lookup Result, n.d.)");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
   expect((await (await request.get("/api/manuscript")).json()).references).toMatchObject([{ DOI: "10.1000/example" }]);
