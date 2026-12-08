@@ -50,6 +50,7 @@ function Toolbar({ editor, disabled, openReferences, openFigure }: {
       orderedList: editor.isActive("orderedList"),
       targets: getTargets(editor),
       canReference: editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.crossReference) !== null,
+      figureSelected: editor.isActive("figure"),
     }),
   });
 
@@ -97,7 +98,7 @@ function Toolbar({ editor, disabled, openReferences, openFigure }: {
         <button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 2, cols: 2 }).run()}>
           Table
         </button>
-        <button type="button" onClick={openFigure}>Figure</button>
+        <button type="button" onClick={openFigure}>{format.figureSelected ? "Edit figure" : "Figure"}</button>
       </div>
       <select
         aria-label="Insert cross-reference"

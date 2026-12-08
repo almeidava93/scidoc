@@ -20,6 +20,7 @@ With the dev server running, type `Methods` in the editor and select **Heading 1
 Click a heading in **Outline** to jump to it. Use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
 
 Use **Figure** in the formatting toolbar to upload a PNG or JPEG (up to 10 MiB) and add alt text and a caption. SciDoc copies the image into the workspace's `figures` directory and keeps its path with the manuscript, Git versions, and exports.
+Select a figure in the manuscript and choose **Edit figure** to change its caption, alt text, or image while keeping cross-references to it. The dialog reports missing and unused image files relative to the last saved manuscript; it never deletes files automatically.
 
 Open **References** and use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result. You can also use **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), PubMed/MEDLINE (`.nbib`), and EndNote XML (`.xml`) exports. Existing entries keep their citation keys when a duplicate is found.
 
