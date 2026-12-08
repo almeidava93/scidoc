@@ -3,10 +3,11 @@ import type { Reference } from "../../shared/manuscript.ts";
 import { pubmedId, pubmedUrl } from "../../shared/pubmed.ts";
 import { duplicateReference, referenceInfo } from "./references.ts";
 
-export function PubMedSearch({ references, onAdd, webpage }: {
+export function PubMedSearch({ references, onAdd, webpage, report }: {
   references: Reference[];
   onAdd: (reference: Reference) => void;
   webpage: ReactNode;
+  report: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState("pubmed");
@@ -21,7 +22,7 @@ export function PubMedSearch({ references, onAdd, webpage }: {
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mode === "webpage" || !query.trim() || request.current) return;
+    if (mode === "webpage" || mode === "report" || !query.trim() || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -62,8 +63,9 @@ export function PubMedSearch({ references, onAdd, webpage }: {
         <option value="pubmed">PubMed</option>
         <option value="doi">DOI</option>
         <option value="webpage">Webpage</option>
+        <option value="report">Report or PDF</option>
       </select></label>
-      {mode === "webpage" ? webpage : (
+      {mode === "webpage" ? webpage : mode === "report" ? report : (
       <form className="pubmed-form" onSubmit={search}>
         <label>
           {mode === "pubmed" ? "Search PubMed" : "DOI or DOI link"}

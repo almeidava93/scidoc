@@ -48,10 +48,14 @@ export function duplicateReference(references: Reference[], candidate: Reference
   const pmid = storedPmid(candidate);
   const doi = storedDoi(candidate);
   const webpage = webpageUrl(candidate);
+  const report = candidate.type === "report" ? readString(candidate.URL).trim() : "";
+  const reportSource = candidate.type === "report" ? readString(candidate.sourceURL).trim() : "";
   return references.find((reference) => reference.id === candidate.id
     || (pmid && storedPmid(reference) === pmid)
     || (doi && storedDoi(reference) === doi)
-    || (webpage && webpageUrl(reference) === webpage));
+    || (webpage && webpageUrl(reference) === webpage)
+    || (report && reference.type === "report" && readString(reference.URL).trim() === report)
+    || (reportSource && reference.type === "report" && readString(reference.sourceURL).trim() === reportSource));
 }
 
 export function searchReferences(references: Reference[], query: string) {
@@ -61,7 +65,8 @@ export function searchReferences(references: Reference[], query: string) {
   if (!terms.length) return references;
   return references.filter((reference) => {
     const { title, authors, year } = referenceInfo(reference);
-    const text = searchable([reference.id, title, authors, year, readString(reference.DOI), readString(reference.URL), storedPmid(reference)].join(" "));
+    const text = searchable([reference.id, title, authors, year, readString(reference.DOI), readString(reference.URL),
+      readString(reference.publisher), readString(reference.number), storedPmid(reference)].join(" "));
     return terms.every((term) => text.includes(term));
   });
 }

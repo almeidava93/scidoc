@@ -5,6 +5,7 @@ import { changeCitation, type CitationTarget } from "./CitationNode.tsx";
 import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
 import { WebpageEntry } from "./WebpageEntry.tsx";
+import { ReportEntry } from "./ReportEntry.tsx";
 
 function LocatorHelp() {
   const description = useId();
@@ -110,7 +111,8 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
       <PubMedSearch references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }}
-        webpage={<WebpageEntry references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />} />
+        webpage={<WebpageEntry references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />}
+        report={<ReportEntry references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />} />
       <div className="reference-fields">
         <label>Import bibliography<input type="file" accept=".bib,.bibtex,.ris,.json,.nbib,.xml" onChange={readFile} disabled={importing} /></label>
         <label>Filter library<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, PMID, or key" /></label>

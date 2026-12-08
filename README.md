@@ -24,6 +24,8 @@ Select a figure in the manuscript and choose **Edit figure** to change its capti
 
 Open **References** and use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result. You can also use **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), PubMed/MEDLINE (`.nbib`), and EndNote XML (`.xml`) exports. Existing entries keep their citation keys when a duplicate is found.
 
+For institutional reports, choose **Report or PDF** in the **Source** menu. Paste a publication page or direct PDF URL, retrieve available metadata, and review the title, institution, place, year, report number, and license before adding it. WHO IRIS PDF links resolve to the repository's report record; a plain PDF without metadata can still be entered manually as a report. Leave **Author or organization** blank when the publication recommends a title-first citation. The license is stored separately from the bibliographic title and citation locator.
+
 For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier or its `doi.org` link, and add the result to your library. Both PubMed and DOI lookups use the network.
 
 Choose **Webpage** from the **Source** menu in **References** and enter a public page URL. When you leave the URL field, SciDoc fills in the details the page publishes. **Retrieve details** retries the lookup. Review the title, website name, author, publication date, and access date before adding the webpage. You can fill in missing details manually.
