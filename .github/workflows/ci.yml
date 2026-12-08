@@ -67,6 +67,7 @@ jobs:
           tar --extract --gzip --file "$archive" --directory tectonic-bin
           echo "$RUNNER_TEMP/tectonic-bin" >> "$GITHUB_PATH"
       - run: npm ci --no-audit --fetch-retries=1 --fetch-timeout=30000
-      - run: npx playwright test tests/export.spec.ts --grep-invert "offers the download"
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/export.spec.ts tests/release.spec.ts --grep-invert "offers the download"
         env:
           SCIDOC_TEST_EXPORTS: '1'

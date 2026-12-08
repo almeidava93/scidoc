@@ -92,3 +92,4 @@ Create a feature branch, link the relevant issue in a pull request, and wait for
 GitHub protects `main`. Pull requests must pass both checks, be up to date with `main`, and have resolved conversations. The rule applies to administrators, and force pushes and deletion are disabled.
 
 The [implementation plan](PLAN.md) covers the editor, collaboration, and Git history. The [export fixtures](fixtures/export/README.md) document the DOCX, LaTeX, and PDF feasibility checks.
+The [v0.2 release checklist](docs/release-v0.2.md) covers the complete local submission and backup workflow, validation evidence, and current format limits.
