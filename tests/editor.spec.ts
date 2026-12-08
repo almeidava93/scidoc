@@ -208,18 +208,37 @@ test("formats citations and rebuilds the bibliography in document order", async 
   await expect(entries).toHaveCount(2);
   await expect(entries.first()).toContainText("Sampling strategies");
 
-  await page.getByLabel("Citation style").selectOption("vancouver");
+  const style = page.getByLabel("Citation style");
+  for (const [id, label] of [
+    ["american-medical-association", "1"],
+    ["ieee", "[1]"],
+    ["nature", "1"],
+    ["american-chemical-society", "1"],
+    ["elsevier-harvard", "(Chen, 2021)"],
+    ["chicago-author-date", "(Chen 2021)"],
+    ["modern-language-association", "(Chen)"],
+  ]) {
+    await style.selectOption(id);
+    await expect(citations.first()).toHaveText(label);
+    await expect(entries.first()).toContainText(/sampling strategies/i);
+    await expect(entries).toHaveCount(2);
+    if (label === "1") await expect(citations.first().locator("sup")).toHaveText("1");
+  }
+
+  await style.selectOption("vancouver");
   await expect(citations).toHaveText(["(1)", "(2) [Missing citation: unknown]", "(1)"]);
   await page.getByRole("button", { name: "Move Results up" }).click();
   await expect(citations).toHaveText(["(1) [Missing citation: unknown]", "(2)", "(2)"]);
   await expect(entries.first()).toContainText("Repeated measurements");
   await expect(entries.last()).toContainText("Sampling strategies");
 
+  await style.selectOption("nature");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("Citation style")).toHaveValue("vancouver");
-  await expect(citations.first()).toHaveText("(1) [Missing citation: unknown]");
+  await expect(style).toHaveValue("nature");
+  await expect(citations.first()).toHaveText("1 [Missing citation: unknown]");
+  await expect(citations.first().locator("sup")).toHaveText("1");
 });
 
 test("imports a BibTeX library and saves a citation group with locators", async ({ page, request }) => {

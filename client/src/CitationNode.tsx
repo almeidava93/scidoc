@@ -2,6 +2,7 @@ import { autoUpdate, flip, FloatingFocusManager, FloatingPortal, offset, safePol
 import type { Node } from "@tiptap/pm/model";
 import { type Editor, type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
 import { createContext, useContext, useState } from "react";
+import DOMPurify from "dompurify";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
 import { referenceInfo, webpageUrl } from "./references.ts";
 
@@ -25,7 +26,10 @@ export function CitationNode({ node, decorations, getPos, editor }: NodeViewProp
   const preview = decorations.find(({ spec }) => spec.citationReferences)?.spec;
   const resolved: (Reference | undefined)[] = preview?.citationReferences ?? [];
   const missing = items.filter((_, index) => !resolved[index]).map(({ referenceId }) => referenceId);
-  const label = preview?.citationLabel ?? `[Missing citation: ${missing.join(", ")}]`;
+  const html = preview?.citationHtml && DOMPurify.sanitize(preview.citationHtml, {
+    ALLOWED_TAGS: ["i", "b", "em", "strong", "sub", "sup"],
+    ALLOWED_ATTR: [],
+  });
   const { refs, floatingStyles, context } = useFloating({
     open, onOpenChange: setOpen, strategy: "fixed", placement: "bottom-start",
     whileElementsMounted: autoUpdate, middleware: [offset(5), flip(), shift({ padding: 8 })],
@@ -40,7 +44,12 @@ export function CitationNode({ node, decorations, getPos, editor }: NodeViewProp
   return (
     <NodeViewWrapper as="span" contentEditable={false} data-citation={JSON.stringify(items)}
       data-missing-citation={missing.length ? missing.join(" ") : undefined}>
-      <button type="button" className="citation-trigger" ref={refs.setReference} {...getReferenceProps()}>{label}</button>
+      <button type="button" className="citation-trigger" ref={refs.setReference} {...getReferenceProps()}>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify restricts citeproc output to inline formatting tags. */}
+        {html && <span dangerouslySetInnerHTML={{ __html: html }} />}
+        {html && missing.length > 0 && " "}
+        {missing.length > 0 && `[Missing citation: ${missing.join(", ")}]`}
+      </button>
       {open && <FloatingPortal>
         <FloatingFocusManager context={context} modal={false} initialFocus={-1} returnFocus={false}>
           <div ref={refs.setFloating} style={floatingStyles} {...getFloatingProps({ "aria-label": "Citation details", className: "citation-card" })}>

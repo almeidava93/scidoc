@@ -29,11 +29,9 @@ function buildPreview(doc: Node, options: PreviewOptions, previous?: Preview) {
     : formatCitations(groups, references, options.style);
   const decorations = citations.map(({ items, pos, size }, index) => {
     const citationReferences = items.map(({ referenceId }) => references.get(referenceId));
-    const missing = items.filter((_, index) => !citationReferences[index]);
-    const missingLabel = missing.length ? `[Missing citation: ${missing.map(({ referenceId }) => referenceId).join(", ")}]` : "";
     return Decoration.node(pos, pos + size, {}, {
       citationReferences,
-      citationLabel: [formatted.labels.get(index), missingLabel].filter(Boolean).join(" "),
+      citationHtml: formatted.labels.get(index),
     });
   });
   return { options, signature, references, formatted, decorations: DecorationSet.create(doc, decorations) };

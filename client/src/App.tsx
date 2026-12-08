@@ -3,7 +3,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import UniqueID from "@tiptap/extension-unique-id";
 import DOMPurify from "dompurify";
-import { Citation, manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { Citation, citationStyleSchema, manuscriptExtensions, type CitationStyle, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
 import { CitationEdit, CitationNode, type CitationTarget } from "./CitationNode.tsx";
 import { CitationPreview, getBibliography, updateCitationPreview } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
@@ -110,6 +110,18 @@ function Toolbar({ editor, disabled, openReferences }: { editor: Editor; disable
 }
 
 type LoadedManuscript = { snapshot: ManuscriptSnapshot; etag: string };
+
+const citationStyleLabels: Record<CitationStyle, string> = {
+  apa: "APA (author–date)",
+  vancouver: "Vancouver (numeric)",
+  "american-medical-association": "AMA (11th edition)",
+  ieee: "IEEE",
+  nature: "Nature",
+  "american-chemical-society": "ACS",
+  "elsevier-harvard": "Harvard (Elsevier, with titles)",
+  "chicago-author-date": "Chicago (18th edition, author–date)",
+  "modern-language-association": "MLA (9th edition)",
+};
 
 function Bibliography({ editor }: { editor: Editor }) {
   const html = useEditorState({ editor, selector: ({ editor }) => getBibliography(editor) });
@@ -220,13 +232,15 @@ function ManuscriptEditor({ initial }: { initial: LoadedManuscript }) {
             <label>Title<input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} /></label>
             <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => { setAuthors(event.target.value); setDirty(true); }} /></label>
             <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => { setAbstract(event.target.value); setDirty(true); }} /></label>
-            <label>Citation style<select value={citationStyle} onChange={(event) => {
-              setCitationStyle(event.target.value === "vancouver" ? "vancouver" : "apa");
-              setDirty(true);
-            }}>
-              <option value="apa">APA (author–date)</option>
-              <option value="vancouver">Vancouver (numeric)</option>
-            </select></label>
+            <label>
+              <span id="citation-style-label">Citation style</span>
+              <select aria-labelledby="citation-style-label" value={citationStyle} onChange={(event) => {
+                setCitationStyle(citationStyleSchema.parse(event.target.value));
+                setDirty(true);
+              }}>
+                {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
+              </select>
+            </label>
           </fieldset>
           <CitationEdit.Provider value={setReferenceDialog}>
             <EditorContent className="paper" editor={editor} />
