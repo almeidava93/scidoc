@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { newManuscript, readManuscript } from "../shared/manuscript.ts";
 import type { Workspace } from "../shared/workspace.ts";
+import type { createWriteQueue } from "./write-queue.ts";
 
 function send(response: ServerResponse, status: number, body: string, etag?: string) {
   response.writeHead(status, {
@@ -28,9 +29,8 @@ export async function loadManuscript(workspacePath: string) {
   return { snapshot, ...serialize(snapshot) };
 }
 
-export function manuscriptRoute(workspacePath: string) {
+export function manuscriptRoute(workspacePath: string, enqueue: ReturnType<typeof createWriteQueue>) {
   const path = join(workspacePath, "manuscript.json");
-  let pendingWrite = Promise.resolve();
 
   return async (request: IncomingMessage, response: ServerResponse) => {
     try {
@@ -74,7 +74,7 @@ export function manuscriptRoute(workspacePath: string) {
         return;
       }
 
-      const save = pendingWrite.then(async () => {
+      await enqueue(async () => {
         const current = await loadManuscript(workspacePath);
         if (current.etag === next.etag) {
           send(response, 200, current.body, current.etag);
@@ -93,8 +93,6 @@ export function manuscriptRoute(workspacePath: string) {
         }
         send(response, 200, next.body, next.etag);
       });
-      pendingWrite = save.catch(() => {});
-      await save;
     } catch (error) {
       console.error("Manuscript workspace operation failed", error);
       if (!response.headersSent) {

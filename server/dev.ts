@@ -9,6 +9,8 @@ import { doiRoute } from "./doi.ts";
 import { webpageRoute } from "./webpage.ts";
 import { exportRoute } from "./export.ts";
 import { attachCollaboration } from "./collaboration.ts";
+import { versionsRoute } from "./versions.ts";
+import { createWriteQueue } from "./write-queue.ts";
 
 const host = "127.0.0.1";
 const port = Number(process.env.SCIDOC_PORT ?? 4317);
@@ -22,8 +24,10 @@ const workspacePath = process.env.SCIDOC_WORKSPACE
   : fileURLToPath(new URL("../.scidoc/workspace/", import.meta.url));
 
 await mkdir(workspacePath, { recursive: true });
-const handleManuscript = manuscriptRoute(workspacePath);
+const enqueue = createWriteQueue();
+const handleManuscript = manuscriptRoute(workspacePath, enqueue);
 const handleExport = exportRoute(workspacePath, `http://${address}`);
+const handleVersions = versionsRoute(workspacePath, `http://${address}`, enqueue);
 
 const server = createServer();
 attachCollaboration(server, workspacePath, `http://${address}`);
@@ -43,6 +47,10 @@ server.on("request", (request, response) => {
   }
 
   const url = request.url && URL.parse(request.url, `http://${address}`);
+  if (url && url.pathname === "/api/versions") {
+    void handleVersions(request, response, url);
+    return;
+  }
   if (url && url.pathname === "/api/export") {
     void handleExport(request, response, url.searchParams.get("format") ?? "");
     return;

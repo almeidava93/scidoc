@@ -14,6 +14,7 @@ import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { duplicateReference } from "./references.ts";
 import { getTargets, ManuscriptStructure } from "./structure.ts";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
+import { Versions } from "./Versions.tsx";
 
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation),
@@ -157,6 +158,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   const [exportFormat, setExportFormat] = useState("docx");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [showVersions, setShowVersions] = useState(false);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
 
@@ -323,6 +325,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
             {live ? "Save manuscript" : "Save"}
           </button>
           {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
+          <button type="button" onClick={() => setShowVersions(true)}>Version history</button>
           <select aria-label="Export format" value={exportFormat} disabled={exporting}
             onChange={(event) => setExportFormat(event.target.value)}>
             <option value="docx">Word (DOCX)</option>
@@ -359,6 +362,7 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       </div>
       {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
+      {showVersions && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => setShowVersions(false)} />}
     </main>
   );
 }
