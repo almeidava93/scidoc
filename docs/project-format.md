@@ -10,15 +10,16 @@ paper.scidoc
 ├── workspace/
 │   ├── manuscript.json
 │   ├── figures/...
-│   ├── export-profile.json             (when present)
-│   └── profiles/...                    (when present)
+│   ├── profiles.json                   (when named profiles exist)
+│   ├── export-profile.json             (legacy profile, when present)
+│   └── profile-assets/...              (referenced profile files)
 └── history/
     └── versions.bundle                (when named versions exist)
 ```
 
 `manifest.json` has `format: "scidoc-project"`, `version: 1`, and an entry for every other member with its relative path, uncompressed byte size, and SHA-256 digest. Entries are sorted by path so exports are reproducible apart from ZIP metadata. `manuscript.json` remains the versioned SciDoc snapshot. Figure paths inside it stay relative to `workspace/`. Bibliographic records and citation groups are already part of that snapshot. The Git bundle contains the `refs/heads/versions` history and is checked with `git bundle verify` before import. It is not the source of the current saved manuscript; the snapshot is.
 
-The archive contains only files referenced by the saved manuscript or selected profile, plus the profile index and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
+The archive contains only files referenced by the saved manuscript or any named profile, plus the profile index and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
 
 ## Save to disk
 

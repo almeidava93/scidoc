@@ -46,6 +46,8 @@ The generic profile uses the manuscript's citation style and Pandoc's default te
 
 Use **Journal profiles** in the editor to create named export profiles, select one, and set its citation style without editing JSON. SciDoc stores these choices in `profiles.json` and includes them in named Git versions. An existing `export-profile.json` loads as the default profile until named profiles are saved.
 
+Use **Save project** after saving manuscript edits to write a portable `.scidoc` file. In browsers with the File System Access save picker, later saves update the chosen file; elsewhere each save downloads a new copy. **Open project** selects a `.scidoc` file, checks its manifest and assets, and opens it in a fresh local workspace. The previous workspace remains on disk. The file contains the saved manuscript, referenced figures and profile files, and named Git history; it does not include an unsaved live draft. See [the project file format](docs/project-format.md).
+
 ```json
 {
   "wordReference": "journal/reference.docx",

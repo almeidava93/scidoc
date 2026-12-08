@@ -167,12 +167,18 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   const [showVersions, setShowVersions] = useState(false);
   const [showFigure, setShowFigure] = useState(false);
   const [showProfiles, setShowProfiles] = useState(false);
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectError, setProjectError] = useState("");
+  const [projectStatus, setProjectStatus] = useState("");
+  const projectPicker = useRef<HTMLInputElement>(null);
+  const projectHandle = useRef<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> } | null>(null);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
 
   const markDirty = useCallback(() => {
     revision.current += 1;
     setDirty(true);
+    setProjectStatus("");
   }, []);
 
   const editor = useEditor({
@@ -322,6 +328,50 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
     }
   }
 
+  async function saveProject() {
+    if (dirty || projectBusy) return;
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      const response = await fetch("/api/project?save=1", { method: "POST" });
+      if (!response.ok) throw new Error((await response.json()).error ?? "Could not package the project.");
+      const file = await response.blob();
+      const picker = window as Window & { showSaveFilePicker?: (options: object) => Promise<NonNullable<typeof projectHandle.current>> };
+      if (picker.showSaveFilePicker) {
+        projectHandle.current ??= await picker.showSaveFilePicker({ suggestedName: "manuscript.scidoc",
+          types: [{ description: "SciDoc project", accept: { "application/vnd.scidoc+zip": [".scidoc"] } }] });
+        const writer = await projectHandle.current.createWritable();
+        await writer.write(file);
+        await writer.close();
+        setProjectStatus("Project file saved to disk.");
+      } else {
+        const link = window.document.createElement("a");
+        const url = URL.createObjectURL(file);
+        link.href = url;
+        link.download = "manuscript.scidoc";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        setProjectStatus("Project file downloaded. Later saves create another download.");
+      }
+    } catch (reason) {
+      setProjectError(reason instanceof Error ? reason.message : "Could not save the project file.");
+    } finally { setProjectBusy(false); }
+  }
+
+  async function openProject(file?: File) {
+    if (!file || dirty || projectBusy) return;
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      const response = await fetch("/api/project?open=1", { method: "POST", body: file });
+      if (!response.ok) throw new Error((await response.json()).error ?? "Could not open the project.");
+      window.location.reload();
+    } catch (reason) {
+      setProjectError(reason instanceof Error ? reason.message : "Could not open the project file.");
+      setProjectBusy(false);
+    }
+  }
+
   return (
     <main>
       <div className="manuscript-bar">
@@ -336,6 +386,12 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
           {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
           <button type="button" onClick={() => setShowVersions(true)}>Version history</button>
           <button type="button" onClick={() => setShowProfiles(true)}>Journal profiles</button>
+          <button type="button" disabled={dirty || saving || projectBusy} onClick={() => void saveProject()}>Save project</button>
+          <button type="button" disabled={dirty || saving || projectBusy} onClick={() => projectPicker.current?.click()}>Open project</button>
+          <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
+            void openProject(event.target.files?.[0]);
+            event.target.value = "";
+          }} />
           <select aria-label="Export format" value={exportFormat} disabled={exporting}
             onChange={(event) => setExportFormat(event.target.value)}>
             <option value="docx">Word (DOCX)</option>
@@ -349,6 +405,8 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       </div>
       {saveError && <p role="alert" className="workspace-error">{saveError}</p>}
       {exportError && <p role="alert" className="workspace-error">{exportError}</p>}
+      {projectError && <p role="alert" className="workspace-error">{projectError}</p>}
+      {projectStatus && <p role="status">{projectStatus}</p>}
       <div className="editor-layout">
         {editor && <Outline editor={editor} disabled={saving} />}
         <section className="editor-shell" aria-label="Manuscript editor">
@@ -373,9 +431,9 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       </div>
       {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
-      {showVersions && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => setShowVersions(false)} />}
+      {showVersions && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setShowVersions(false); setProjectStatus(""); }} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
-      {showProfiles && <Profiles onClose={() => setShowProfiles(false)} />}
+      {showProfiles && <Profiles onClose={() => { setShowProfiles(false); setProjectStatus(""); }} />}
     </main>
   );
 }

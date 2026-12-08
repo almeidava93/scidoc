@@ -1,0 +1,217 @@
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, relative, sep } from "node:path";
+import { promisify } from "node:util";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { z } from "zod";
+import { manuscriptDocument, readManuscript } from "../shared/manuscript.ts";
+import { loadManuscript } from "./manuscript.ts";
+import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
+import type { createWriteQueue } from "./write-queue.ts";
+
+const command = promisify(execFile);
+const maximum = 80 * 1024 * 1024;
+const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+const manifestSchema = z.strictObject({
+  format: z.literal("scidoc-project"), version: z.literal(1),
+  entries: z.array(z.strictObject({ path: z.string(), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/u) })),
+});
+
+function validPath(path: string) {
+  return path.length > 0 && !path.includes("\\") && !path.includes(":")
+    && path.split("/").every((part) => part && part !== "." && part !== "..");
+}
+
+async function git(args: string[], cwd: string) {
+  return command("git", args, { cwd, timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true });
+}
+
+async function packageProject(workspace: string) {
+  const { snapshot, body } = await loadManuscript(workspace);
+  const files = new Map<string, Uint8Array>([["workspace/manuscript.json", strToU8(body)]]);
+  let total = body.length;
+  async function add(path: string, data: Uint8Array) {
+    if (!validPath(path) || files.has(path)) throw new Error("The project has a duplicate or invalid asset path.");
+    total += data.length;
+    if (total > maximum) throw new Error("The project exceeds the 80 MiB file limit.");
+    files.set(path, data);
+  }
+  const root = await realpath(workspace);
+  const figures = new Set<string>();
+  manuscriptDocument(snapshot.document).descendants((node) => {
+    if (node.type.name === "figure") figures.add(node.attrs.data.asset);
+  });
+  for (const figure of figures) {
+    const { local, logical } = await workspaceFigure(root, figure);
+    await add(`workspace/${logical}`, await readFile(local));
+  }
+  const profilePath = join(workspace, "profiles.json");
+  if (await stat(profilePath).catch(() => null)) {
+    const set = await loadProfiles(workspace);
+    for (const profile of set.profiles) {
+      for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
+        const path = profile.settings[field as keyof typeof profile.settings];
+        if (!path) continue;
+        const local = await profileFile(workspace, path, extensions);
+        const logical = relative(root, await realpath(local)).split(sep).join("/");
+        if (!validPath(logical) || logical.startsWith("../") || logical === "..") throw new Error("Move journal profile files into the workspace before packaging.");
+        const archivePath = `workspace/${logical}`;
+        if (!files.has(archivePath)) await add(archivePath, await readFile(local));
+      }
+    }
+    await add("workspace/profiles.json", strToU8(`${JSON.stringify(set, null, 2)}\n`));
+  } else {
+    const legacy = await readFile(join(workspace, "export-profile.json")).catch(() => null);
+    if (legacy) {
+      const profile = await loadExportProfile(workspace);
+      for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
+        const source = profile[field as keyof typeof profile];
+        if (!source) continue;
+        const local = await profileFile(workspace, source, extensions);
+        const destination = `profile-assets/legacy-${field}${extname(local).toLowerCase()}`;
+        await add(`workspace/${destination}`, await readFile(local));
+        profile[field as keyof typeof profile] = destination as never;
+      }
+      await add("workspace/export-profile.json", strToU8(`${JSON.stringify(profile, null, 2)}\n`));
+    }
+  }
+  const repository = join(workspace, "versions.git");
+  if (await stat(join(repository, "HEAD")).catch(() => null)) {
+    const staging = await mkdtemp(join(tmpdir(), "scidoc-bundle-"));
+    try {
+      const bundle = join(staging, "versions.bundle");
+      const head = await git(["--git-dir", repository, "rev-parse", "--verify", "refs/heads/versions"], workspace).catch(() => null);
+      if (head) {
+        await git(["--git-dir", repository, "bundle", "create", bundle, "refs/heads/versions"], workspace);
+        await add("history/versions.bundle", await readFile(bundle));
+      }
+    } finally { await rm(staging, { recursive: true, force: true }); }
+  }
+  const entries = [...files].map(([path, data]) => ({ path, size: data.length, sha256: digest(data) }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+  const archive = Object.fromEntries([["manifest.json", strToU8(`${JSON.stringify({ format: "scidoc-project", version: 1, entries }, null, 2)}\n`)], ...files]);
+  return zipSync(archive, { level: 6 });
+}
+
+async function unpackProject(data: Buffer, destination: string) {
+  if (data.length > maximum) throw new Error("The project file exceeds 80 MiB.");
+  let count = 0;
+  let total = 0;
+  const names = new Set<string>();
+  const contents = unzipSync(data, { filter: (file) => {
+    count++;
+    total += file.originalSize;
+    if (count > 1000 || total > maximum || !validPath(file.name) || names.has(file.name) || (file.attrs >>> 28) === 10) {
+      throw new Error("The project archive has unsafe paths, links, or size.");
+    }
+    names.add(file.name);
+    return true;
+  } });
+  if (Object.values(contents).reduce((sum, bytes) => sum + bytes.length, 0) > maximum) throw new Error("The expanded project exceeds 80 MiB.");
+  const manifestBytes = contents["manifest.json"];
+  if (!manifestBytes) throw new Error("The project manifest is missing.");
+  const manifestValue = JSON.parse(strFromU8(manifestBytes));
+  if (manifestValue.version !== 1) throw new Error("This SciDoc project version is not supported.");
+  const manifest = manifestSchema.parse(manifestValue);
+  const listed = new Set<string>();
+  for (const entry of manifest.entries) {
+    if (!validPath(entry.path) || !/^(workspace\/|history\/versions\.bundle$)/u.test(entry.path) || listed.has(entry.path)) {
+      throw new Error("The project manifest has an invalid or duplicate file path.");
+    }
+    const bytes = contents[entry.path];
+    if (!bytes || bytes.length !== entry.size || digest(bytes) !== entry.sha256) throw new Error(`The project file ${entry.path} failed its checksum.`);
+    listed.add(entry.path);
+  }
+  if (Object.keys(contents).length !== listed.size + 1 || !listed.has("workspace/manuscript.json")) throw new Error("The project archive has missing or unexpected files.");
+  const snapshot = readManuscript(JSON.parse(strFromU8(contents["workspace/manuscript.json"])));
+  await mkdir(destination, { recursive: true });
+  for (const path of listed) {
+    if (!path.startsWith("workspace/")) continue;
+    const target = join(destination, path.slice("workspace/".length));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, contents[path], { flag: "wx" });
+  }
+  const root = await realpath(destination);
+  const bundle = contents["history/versions.bundle"];
+  const expected = new Set(["workspace/manuscript.json", ...(bundle ? ["history/versions.bundle"] : [])]);
+  const referenced = new Set<string>();
+  manuscriptDocument(snapshot.document).descendants((node) => {
+    if (node.type.name === "figure") referenced.add(node.attrs.data.asset);
+  });
+  for (const path of referenced) {
+    const { logical } = await workspaceFigure(root, path);
+    expected.add(`workspace/${logical}`);
+  }
+  if (listed.has("workspace/profiles.json")) {
+    expected.add("workspace/profiles.json");
+    const set = await loadProfiles(destination);
+    for (const profile of set.profiles) {
+      for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
+        const path = profile.settings[field as keyof typeof profile.settings];
+        if (path) {
+          const local = await profileFile(destination, path, extensions, true);
+          expected.add(`workspace/${relative(root, await realpath(local)).split(sep).join("/")}`);
+        }
+      }
+    }
+  } else if (listed.has("workspace/export-profile.json")) {
+    expected.add("workspace/export-profile.json");
+    const profile = await loadExportProfile(destination);
+    for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
+      const path = profile[field as keyof typeof profile];
+      if (path) {
+        const local = await profileFile(destination, path, extensions, true);
+        expected.add(`workspace/${relative(root, await realpath(local)).split(sep).join("/")}`);
+      }
+    }
+  }
+  if (expected.size !== listed.size || [...listed].some((path) => !expected.has(path))) throw new Error("The project archive contains unreferenced files.");
+  if (bundle) {
+    const bundlePath = join(destination, "versions.bundle");
+    await writeFile(bundlePath, bundle);
+    const repo = join(destination, "versions.git");
+    await git(["init", "--bare", "--initial-branch=versions", repo], destination);
+    await git(["--git-dir", repo, "bundle", "verify", bundlePath], destination);
+    await git(["--git-dir", repo, "fetch", bundlePath, "refs/heads/versions:refs/heads/versions"], destination);
+    await rm(bundlePath);
+  }
+}
+
+export function projectRoute(getWorkspace: () => string, projectParent: string, origin: string, enqueue: ReturnType<typeof createWriteQueue>, activate: (path: string) => Promise<void>) {
+  return async (request: IncomingMessage, response: ServerResponse, url: URL) => {
+    const send = (status: number, body: unknown) => response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+    if (request.headers.origin && request.headers.origin !== origin) return send(403, { error: "Open SciDoc locally to manage projects." });
+    if (request.method !== "POST") return send(405, { error: "Use POST to save or open a project." });
+    try {
+      if (url.searchParams.has("save")) {
+        return await enqueue(async () => {
+          const data = await packageProject(getWorkspace());
+          response.writeHead(200, { "Content-Type": "application/vnd.scidoc+zip", "Content-Disposition": "attachment; filename=manuscript.scidoc", "Cache-Control": "no-store", "Content-Length": data.length }).end(data);
+        });
+      }
+      if (!url.searchParams.has("open")) return send(400, { error: "Choose save or open." });
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        size += chunk.length;
+        if (size > maximum) { request.resume(); return send(413, { error: "The project file exceeds 80 MiB." }); }
+        chunks.push(chunk);
+      }
+      const parent = join(projectParent, "projects");
+      await mkdir(parent, { recursive: true });
+      const staging = await mkdtemp(join(parent, "staging-"));
+      try {
+        await unpackProject(Buffer.concat(chunks), staging);
+        const destination = join(parent, randomUUID());
+        await rename(staging, destination);
+        await enqueue(() => activate(destination));
+        send(200, { ok: true });
+      } finally { await rm(staging, { recursive: true, force: true }); }
+    } catch (reason) {
+      send(422, { error: reason instanceof Error ? reason.message : "Could not open the project file." });
+    }
+  };
+}
