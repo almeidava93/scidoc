@@ -373,33 +373,18 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
   }
 
   return (
-    <main>
+    <main className="workspace-main">
       <div className="manuscript-bar">
-        <h1>{title || "Untitled manuscript"}</h1>
+        <div className="document-identity">
+          <span className="document-kicker">Manuscript</span>
+          <h1>{title || "Untitled manuscript"}</h1>
+        </div>
         <div className="save-controls">
           <span className="draft-status" aria-live="polite">
             {saving ? "Saving…" : dirty ? live ? "Save manuscript to export" : "Unsaved changes" : "No unsaved changes"}
           </span>
           <button type="button" className="save-button" disabled={!editor || !dirty || saving || !liveReady} onClick={save}>
             {live ? "Save manuscript" : "Save"}
-          </button>
-          {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
-          <button type="button" onClick={() => setShowVersions(true)}>Version history</button>
-          <button type="button" onClick={() => setShowProfiles(true)}>Journal profiles</button>
-          <button type="button" disabled={dirty || saving || projectBusy} onClick={() => void saveProject()}>Save project</button>
-          <button type="button" disabled={dirty || saving || projectBusy} onClick={() => projectPicker.current?.click()}>Open project</button>
-          <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
-            void openProject(event.target.files?.[0]);
-            event.target.value = "";
-          }} />
-          <select aria-label="Export format" value={exportFormat} disabled={exporting}
-            onChange={(event) => setExportFormat(event.target.value)}>
-            <option value="docx">Word (DOCX)</option>
-            <option value="latex">LaTeX (ZIP)</option>
-            <option value="pdf">PDF</option>
-          </select>
-          <button type="button" disabled={!editor || dirty || saving || exporting} onClick={downloadExport}>
-            {exporting ? "Exporting…" : "Export"}
           </button>
         </div>
       </div>
@@ -408,15 +393,34 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
       {projectError && <p role="alert" className="workspace-error">{projectError}</p>}
       {projectStatus && <p role="status">{projectStatus}</p>}
       <div className="editor-layout">
-        {editor && <Outline editor={editor} disabled={saving} />}
+        <aside className="workspace-sidebar" aria-label="Workspace navigation">
+          <div className="sidebar-section-label">Document</div>
+          {editor && <Outline editor={editor} disabled={saving} />}
+          <div className="sidebar-section-label">Workspace</div>
+          <div className="sidebar-actions">
+            <button type="button" onClick={() => setShowVersions(true)}>Version history</button>
+            <button type="button" onClick={() => setShowProfiles(true)}>Journal profiles</button>
+            {!live && <a href="?live=1" target="_blank" rel="noopener">Open live draft</a>}
+          </div>
+          <div className="sidebar-section-label">Files</div>
+          <div className="sidebar-actions">
+            <button type="button" disabled={dirty || saving || projectBusy} onClick={() => void saveProject()}>Save project</button>
+            <button type="button" disabled={dirty || saving || projectBusy} onClick={() => projectPicker.current?.click()}>Open project</button>
+          </div>
+          <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
+            void openProject(event.target.files?.[0]);
+            event.target.value = "";
+          }} />
+        </aside>
         <section className="editor-shell" aria-label="Manuscript editor">
           {editor && <Toolbar editor={editor} disabled={saving} openReferences={() => setReferenceDialog("insert")}
             openFigure={() => setShowFigure(true)} />}
+          <div className="document-page">
           <fieldset className="metadata" aria-label="Manuscript details" disabled={saving}>
-            <label>Title<input value={title} onChange={(event) => updateField("title", event.target.value)} /></label>
-            <label>Authors (one per line)<textarea rows={2} value={authors} onChange={(event) => updateField("authors", event.target.value)} /></label>
-            <label>Abstract<textarea rows={3} value={abstract} onChange={(event) => updateField("abstract", event.target.value)} /></label>
-            <label>
+            <label className="title-field"><span>Title</span><textarea rows={2} placeholder="Untitled manuscript" value={title} onChange={(event) => updateField("title", event.target.value)} /></label>
+            <label className="authors-field"><span>Authors (one per line)</span><textarea rows={1} placeholder="Add authors" value={authors} onChange={(event) => updateField("authors", event.target.value)} /></label>
+            <label className="abstract-field"><span>Abstract</span><textarea rows={2} placeholder="Write an abstract…" value={abstract} onChange={(event) => updateField("abstract", event.target.value)} /></label>
+            <label className="citation-style-field">
               <span id="citation-style-label">Citation style</span>
               <select aria-labelledby="citation-style-label" value={citationStyle} onChange={(event) => updateField("citationStyle", event.target.value)}>
                 {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
@@ -427,7 +431,21 @@ function ManuscriptEditor({ initial, live }: { initial: LoadedManuscript; live?:
             <EditorContent className="paper" editor={editor} />
           </CitationEdit.Provider>
           {editor && <Bibliography editor={editor} />}
+          </div>
         </section>
+        <aside className="export-panel" aria-label="Export manuscript">
+          <h2>Export</h2>
+          <p>Prepare a copy for your journal.</p>
+          <select aria-label="Export format" value={exportFormat} disabled={exporting}
+            onChange={(event) => setExportFormat(event.target.value)}>
+            <option value="docx">Word (DOCX)</option>
+            <option value="latex">LaTeX (ZIP)</option>
+            <option value="pdf">PDF</option>
+          </select>
+          <button type="button" disabled={!editor || dirty || saving || exporting} onClick={downloadExport}>
+            {exporting ? "Exporting…" : "Export"}
+          </button>
+        </aside>
       </div>
       {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
