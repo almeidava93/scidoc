@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Node as ManuscriptNode } from "@tiptap/pm/model";
 import { type CitationItem, manuscriptDocument, type ManuscriptSnapshot } from "../shared/manuscript.ts";
 import { collectTargets, targetAnchor } from "../shared/structure.ts";
@@ -10,6 +11,12 @@ const text = (value: string) => value.split(/(\s+)/u).filter(Boolean)
 const caption = (value: string) => [null, value ? [node("Plain", text(value))] : []];
 const mapChildren = <T>(parent: ManuscriptNode, convert: (child: ManuscriptNode) => T) =>
   Array.from({ length: parent.childCount }, (_, index) => convert(parent.child(index)));
+
+export function wordAnchor(id: string) {
+  const anchor = targetAnchor(id);
+  return anchor.length <= 40 && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(anchor)
+    ? anchor : `scidoc-target-${createHash("sha256").update(id).digest("hex").slice(0, 24)}`;
+}
 
 export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], numberCaptions: boolean) {
   const document = manuscriptDocument(snapshot.document);
@@ -37,7 +44,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     if (child.type.name === "crossReference") {
       const target = targets.get(child.attrs.targetId);
       if (!target) throw new Error(`Restore the cross-reference target "${child.attrs.targetId}" or remove the link before exporting.`);
-      return [node("Link", [attr(), text(target.label), [`#${targetAnchor(target.id)}`, ""]])];
+      return [node("Link", [attr(), text(target.label), [`#${numberCaptions ? wordAnchor(target.id) : targetAnchor(target.id)}`, ""]])];
     }
     if (child.type.name === "hardBreak") return [node("LineBreak")];
     if (!child.isText) throw new Error(`Unsupported inline content: ${child.type.name}.`);
@@ -76,7 +83,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
   function block(child: ManuscriptNode): PandocNode {
     const { id } = child.attrs;
     const target = targets.get(id);
-    const anchor = id ? targetAnchor(id) : "";
+    const anchor = id ? (numberCaptions ? wordAnchor(id) : targetAnchor(id)) : "";
     const label = numberCaptions ? target?.label : undefined;
     switch (child.type.name) {
       case "paragraph": return node("Para", inlines(child));

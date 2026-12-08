@@ -6,7 +6,7 @@ import ipaddr from "ipaddr.js";
 
 class WebpageInputError extends Error {}
 
-function publicUrl(value: string) {
+export function publicUrl(value: string) {
   const url = URL.parse(value);
   if (!url || !["http:", "https:"].includes(url.protocol) || url.port || url.username || url.password) {
     throw new WebpageInputError("Enter a public HTTP or HTTPS webpage URL.");
@@ -18,7 +18,7 @@ export function isPublicWebAddress(address: string) {
   return ipaddr.isValid(address) && ipaddr.process(address).range() === "unicast";
 }
 
-async function fetchHtml(url: URL, signal: AbortSignal, redirects = 0): Promise<Buffer> {
+export async function fetchHtml(url: URL, signal: AbortSignal, redirects = 0): Promise<Buffer> {
   const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ""), { all: true, verbatim: true });
   const address = addresses.find(({ address }) => isPublicWebAddress(address));
   if (!address) throw new WebpageInputError("This URL does not point to a public webpage.");

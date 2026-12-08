@@ -116,6 +116,42 @@ test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ r
   }
 });
 
+test("renders a title-first institutional report in APA and Vancouver exports", async ({ request }) => {
+  test.skip(!pandocAvailable && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
+  test.setTimeout(150_000);
+  const title = "Equity within digital health technology within the WHO European Region: a scoping review";
+  for (const style of ["apa", "vancouver"] as const) {
+    const snapshot = newManuscript();
+    snapshot.citationStyle = style;
+    snapshot.references = [{ id: "who2022", type: "report", title, publisher: "WHO Regional Office for Europe",
+      "publisher-place": "Copenhagen", number: "WHO/EURO:2022-6810-46576-67595",
+      issued: { "date-parts": [[2022]] }, URL: "https://iris.who.int/handle/10665/365326",
+      license: "CC BY-NC-SA 3.0 IGO" }];
+    snapshot.document = { type: "doc", content: [{ type: "paragraph", content: [
+      { type: "text", text: "The report finds inequities " }, { type: "citation", attrs: { items: [{ referenceId: "who2022" }] } },
+      { type: "text", text: "." },
+    ] }] };
+    await save(request, snapshot);
+    const word = await request.post("/api/export?format=docx");
+    expect(word.ok(), await word.text()).toBe(true);
+    const xml = strFromU8(unzipSync(await word.body())["word/document.xml"]);
+    expect(xml).toContain(title);
+    expect(xml).toContain("WHO Regional Office for Europe");
+    expect(xml).not.toContain("CC BY-NC-SA 3.0 IGO");
+    const latex = await request.post("/api/export?format=latex");
+    expect(latex.ok(), await latex.text()).toBe(true);
+    const source = strFromU8(unzipSync(await latex.body())["main.tex"]).replace(/\s+/gu, " ");
+    expect(source).toContain(title);
+    expect(source).toContain("WHO Regional Office for Europe");
+    expect(source).not.toContain("CC BY-NC-SA 3.0 IGO");
+    if (style === "vancouver" && (tectonicAvailable || process.env.SCIDOC_TEST_EXPORTS)) {
+      const pdf = await request.post("/api/export?format=pdf", { timeout: 125_000 });
+      expect(pdf.ok(), await pdf.text()).toBe(true);
+      expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+    }
+  }
+});
+
 test("reports actionable export errors for invalid profiles and missing citations", async ({ request }) => {
   const snapshot = manuscript(false);
   await save(request, { ...snapshot, references: [] });

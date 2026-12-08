@@ -7,6 +7,7 @@ import { manuscriptRoute } from "./manuscript.ts";
 import { pubmedRoute } from "./pubmed.ts";
 import { doiRoute } from "./doi.ts";
 import { webpageRoute } from "./webpage.ts";
+import { reportRoute } from "./report.ts";
 import { exportRoute } from "./export.ts";
 import { attachCollaboration } from "./collaboration.ts";
 import { versionsRoute } from "./versions.ts";
@@ -95,6 +96,10 @@ server.on("request", (request, response) => {
   }
   if (url && url.pathname === "/api/references/webpage") {
     void webpageRoute(request, response, url.searchParams.get("q") ?? "");
+    return;
+  }
+  if (url && url.pathname === "/api/references/report") {
+    void reportRoute(request, response, url.searchParams.get("q") ?? "");
     return;
   }
   if (url && url.pathname === "/api/references/doi") {

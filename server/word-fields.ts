@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { manuscriptDocument, type ManuscriptSnapshot } from "../shared/manuscript.ts";
-import { collectTargets, targetAnchor, type Target } from "../shared/structure.ts";
+import { collectTargets, type Target } from "../shared/structure.ts";
+import { wordAnchor } from "./pandoc.ts";
 
 const escapeXml = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -44,7 +45,7 @@ export function updateableWordFields(docx: Buffer, snapshot: ManuscriptSnapshot)
   let bookmarkId = Math.max(0, ...[...document.matchAll(/<w:bookmarkStart\b[^>]*w:id="(\d+)"/gu)].map((match) => Number(match[1]))) + 1;
   const ancestors: Partial<Record<1 | 2 | 3, Target>> = {};
   for (const target of targets) {
-    const anchor = escapeXml(targetAnchor(target.id));
+    const anchor = escapeXml(wordAnchor(target.id));
     const marker = `w:name="${anchor}"`;
     const position = document.indexOf(marker);
     if (position < 0) throw new Error(`Word export lost target ${target.id}.`);
@@ -74,7 +75,7 @@ export function updateableWordFields(docx: Buffer, snapshot: ManuscriptSnapshot)
     }
   }
   for (const target of targets) {
-    const anchor = escapeXml(targetAnchor(target.id));
+    const anchor = escapeXml(wordAnchor(target.id));
     const pattern = new RegExp(`<w:hyperlink w:anchor="${escapeRegex(anchor)}">[\\s\\S]*?<\\/w:hyperlink>`, "gu");
     const kind = target.kind === "heading" ? "Section" : target.kind[0].toUpperCase() + target.kind.slice(1);
     const display = `${kind} ${target.number}`;
