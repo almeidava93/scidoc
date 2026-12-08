@@ -19,7 +19,7 @@ With the dev server running, type `Methods` in the editor and select **Heading 1
 
 Click a heading in **Outline** to jump to it. Use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
 
-Open **References** and use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result. You can also use **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), and PubMed/MEDLINE (`.nbib`) exports. Existing entries keep their citation keys when a duplicate is found.
+Open **References** and use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result. You can also use **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), PubMed/MEDLINE (`.nbib`), and EndNote XML (`.xml`) exports. Existing entries keep their citation keys when a duplicate is found.
 
 For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier or its `doi.org` link, and add the result to your library. Both PubMed and DOI lookups use the network.
 
@@ -57,6 +57,8 @@ Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `
 Install Git and start SciDoc with it on PATH. Save the manuscript, open **Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
 
 Choose **Compare** next to a version to see how it differs from the saved manuscript. The comparison lists added, removed, edited, and moved sections and shows when manuscript metadata, the reference library, or the citation style changed. Save any edits you want included in the comparison.
+
+Choose **Restore** next to a version to make it the saved manuscript again. The restore creates another Git commit and reopens the editor. Open live drafts must be reloaded after a restore.
 
 ## Automated checks
 

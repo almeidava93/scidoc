@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -90,6 +90,21 @@ test("captures complete Git versions, serializes writes, and compares saved sect
     expect(interrupted.status()).toBe(422);
     expect(await interrupted.json()).toMatchObject({ error: expect.stringContaining("calibration image.png") });
     expect((await (await api.get("/api/versions")).json()).versions).toHaveLength(2);
+    const restore = await api.post("/api/versions", {
+      params: { restore: version }, headers: { "If-Match": updated.headers().etag },
+    });
+    expect(restore.ok(), await restore.text()).toBe(true);
+    const restored = await (await api.get("/api/manuscript")).json();
+    expect(restored.document.content).toEqual([...methods, ...results]);
+    expect(restored.references).toEqual(snapshot.references);
+    expect((await (await api.get("/api/versions")).json()).versions).toHaveLength(3);
+    expect((await readFile(figure)).length).toBeGreaterThan(0);
+    expect(JSON.parse((await readFile(join(workspace, "export-profile.json"))).toString()).cslFile).toBe("profile/cslFile.csl");
+    expect((await readFile(join(workspace, "profile/cslFile.csl"))).toString()).toContain("<style");
+    const staleRestore = await api.post("/api/versions", {
+      params: { restore: version }, headers: { "If-Match": updated.headers().etag },
+    });
+    expect(staleRestore.status()).toBe(412);
   } finally {
     await api.dispose();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

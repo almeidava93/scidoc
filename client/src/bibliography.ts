@@ -6,6 +6,7 @@ import type { Reference } from "../../shared/manuscript.ts";
 import { pubmedId } from "../../shared/pubmed.ts";
 import { duplicateReference } from "./references.ts";
 import { parseNbib } from "./nbib.ts";
+import { parseEndNoteXml } from "./endnote.ts";
 
 const item = z.looseObject({
   id: z.union([z.string(), z.number()]).optional(),
@@ -45,12 +46,14 @@ function recordsFrom(source: string, filename: string, warnings: Set<string>): u
       return plugins.input.data(source, "@ris/file").map((entry) => plugins.input.data(entry, "@ris/record"));
     case "nbib":
       return parseNbib(source);
+    case "xml":
+      return parseEndNoteXml(source);
     case "json": {
       const value: unknown = JSON.parse(source);
       return Array.isArray(value) ? value : [value];
     }
     default:
-      throw new Error("Choose a BibTeX (.bib), RIS (.ris), CSL JSON (.json), or PubMed (.nbib) file.");
+      throw new Error("Choose a BibTeX (.bib), RIS (.ris), CSL JSON (.json), PubMed (.nbib), or EndNote XML (.xml) file.");
   }
 }
 

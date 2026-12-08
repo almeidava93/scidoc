@@ -58,6 +58,19 @@ export function Versions({ etag, canSave, onClose }: { etag: string; canSave: bo
       setBusy(false);
     }
   }
+  async function restore(id: string) {
+    if (busy || !canSave) return;
+    setBusy(true);
+    setError("");
+    try {
+      const query = new URLSearchParams({ restore: id });
+      await readResponse(await fetch(`/api/versions?${query}`, { method: "POST", headers: { "If-Match": etag } }));
+      window.location.reload();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not restore the version.");
+      setBusy(false);
+    }
+  }
 
   return (
     <dialog ref={dialog} className="version-dialog" aria-labelledby="versions-title" onClose={onClose}>
@@ -78,6 +91,8 @@ export function Versions({ etag, canSave, onClose }: { etag: string; canSave: bo
           <span><strong>{version.name}</strong><br /><time dateTime={version.date}>{new Date(version.date).toLocaleString()}</time></span>
           <button type="button" disabled={busy} onClick={() => void compare(version.id)}
             aria-label={`Compare ${version.name}`}>Compare</button>
+          <button type="button" disabled={busy || !canSave} onClick={() => void restore(version.id)}
+            aria-label={`Restore ${version.name}`}>Restore</button>
         </li>)}
       </ul>}
       {busy && <p aria-live="polite">Working…</p>}
