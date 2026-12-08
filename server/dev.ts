@@ -10,6 +10,7 @@ import { webpageRoute } from "./webpage.ts";
 import { exportRoute } from "./export.ts";
 import { attachCollaboration } from "./collaboration.ts";
 import { versionsRoute } from "./versions.ts";
+import { figuresRoute } from "./figures.ts";
 import { createWriteQueue } from "./write-queue.ts";
 
 const host = "127.0.0.1";
@@ -54,6 +55,10 @@ server.on("request", (request, response) => {
   }
   if (url && url.pathname === "/api/versions") {
     void handleVersions(request, response, url);
+    return;
+  }
+  if (url && url.pathname === "/api/figures") {
+    void figuresRoute(request, response, workspacePath, `http://${address}`, url);
     return;
   }
   if (url && url.pathname === "/api/export") {
