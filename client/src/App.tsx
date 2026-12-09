@@ -34,6 +34,7 @@ import { libraryWords, personalWords, Proofing, proofingAvailable } from "./shel
 import { BlockHandle } from "./shell/BlockHandle.tsx";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
+import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
@@ -128,6 +129,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showFigure, setShowFigure] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showAIConnections, setShowAIConnections] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   const [showPalette, setShowPalette] = useState(false);
@@ -750,6 +752,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => updateField("language", tag) })),
       { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
+      { label: "AI connections…", onSelect: () => setShowAIConnections(true) },
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
@@ -861,6 +864,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}
       {editor && <InlineMathDialog editor={editor} />}
       {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
       {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}

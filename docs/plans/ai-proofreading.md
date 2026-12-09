@@ -1,6 +1,6 @@
 # Plan: AI proofreading with any provider
 
-Status: proposal for review. Nothing here is built yet.
+Status: phase 1 (connections) is built. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
 
 ## Goal
 
