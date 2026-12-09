@@ -208,7 +208,7 @@ export function projectRoute(getWorkspace: () => string, projectParent: string, 
         const destination = join(parent, randomUUID());
         await rename(staging, destination);
         await enqueue(() => activate(destination));
-        send(200, { ok: true });
+        send(200, { ok: true, projectId: destination.split(/[\\/]/u).at(-1) });
       } finally { await rm(staging, { recursive: true, force: true }); }
     } catch (reason) {
       send(422, { error: reason instanceof Error ? reason.message : "Could not open the project file." });

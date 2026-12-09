@@ -1,0 +1,31 @@
+import { useEffect, useRef } from "react";
+import { mod } from "./MenuBar.tsx";
+
+const groups: [string, [string, string][]][] = [
+  ["Document", [["Save", `${mod}S`], ["Print", `${mod}P`], ["Keyboard shortcuts", `${mod}/`]]],
+  ["Editing", [["Undo", `${mod}Z`], ["Redo", `${mod}Y or ${mod}Shift+Z`], ["Insert link", `${mod}K`], ["Clear formatting", `${mod}\\`]]],
+  ["Text", [["Bold", `${mod}B`], ["Italic", `${mod}I`], ["Underline", `${mod}U`], ["Strikethrough", `${mod}Shift+S`], ["Inline code", `${mod}E`]]],
+  ["Paragraphs", [["Body text", `${mod}Alt+0`], ["Heading 1–3", `${mod}Alt+1–3`], ["Bullets", `${mod}Shift+8`],
+    ["Numbered list", `${mod}Shift+7`], ["Quote", `${mod}Shift+B`], ["Indent or outdent list item", "Tab / Shift+Tab"]]],
+  ["Markdown", [["Heading", "# , ## , ### "], ["Bullets", "- "], ["Numbered list", "1. "], ["Quote", "> "],
+    ["Bold, italic, code", "**text**, *text*, `text`"]]],
+];
+
+export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return (
+    <dialog ref={dialog} className="small-dialog shortcuts-dialog" aria-labelledby="shortcuts-title" onClose={onClose}>
+      <header className="dialog-header">
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+      </header>
+      {groups.map(([name, shortcuts]) => (
+        <section key={name}>
+          <h3>{name}</h3>
+          <dl>{shortcuts.map(([action, keys]) => <div key={action}><dt>{action}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl>
+        </section>
+      ))}
+    </dialog>
+  );
+}

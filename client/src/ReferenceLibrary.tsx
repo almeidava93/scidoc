@@ -1,4 +1,4 @@
-import type { Editor } from "@tiptap/react";
+import { type Editor, useEditorState } from "@tiptap/react";
 import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
 import { changeCitation, type CitationTarget } from "./CitationNode.tsx";
@@ -59,11 +59,13 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const results = searchReferences(references, query);
-  const canInsert = editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.citation) !== null;
+  // The panel is not modal, so follow the selection as the author moves around the manuscript.
+  const canInsert = useEditorState({ editor, selector: ({ editor }) =>
+    editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.citation) !== null });
 
   useEffect(() => {
     const element = dialog.current;
-    if (element && !element.open) element.showModal();
+    if (element && !element.open) element.show();
   }, []);
 
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
@@ -105,7 +107,7 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
   }
 
   return (
-    <dialog ref={dialog} className="reference-library" aria-labelledby="reference-library-title" onClose={onClose}>
+    <dialog ref={dialog} className="side-panel reference-library" aria-labelledby="reference-library-title" onClose={onClose} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.close(); } }}>
       <header className="reference-header">
         <h2 id="reference-library-title">{target ? "Edit citation" : "Reference library"}</h2>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>

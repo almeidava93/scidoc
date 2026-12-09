@@ -11,6 +11,8 @@ import { loadManuscript } from "./manuscript.ts";
 import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { toPandoc } from "./pandoc.ts";
 import { updateableWordFields } from "./word-fields.ts";
+import { cslReference } from "./csl-reference.ts";
+import { bibliographyFile, bibliographyKeys, latexBibliographyStyle } from "./latex-bibliography.ts";
 
 const formats = {
   docx: { name: "manuscript.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -54,13 +56,32 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
   const version: number[] = JSON.parse(stdout)["pandoc-api-version"];
   if (version[0] !== 1 || version[1] < 23) throw new Error("Install Pandoc 3 or newer to export this manuscript.");
 
+  const references = snapshot.references.map(cslReference);
+  const style = profile.citationStyle ?? snapshot.citationStyle ?? "apa";
+  const customCsl = profile.cslFile && await profileFile(workspace, profile.cslFile, [".csl"]);
+
+  if (format === "latex") {
+    // The LaTeX bundle keeps live citations: \autocite or \citep commands that resolve against references.bib.
+    const mode = profile.latexCitations ?? "biblatex";
+    const keys = bibliographyKeys(references);
+    const { document, assets } = toPandoc(snapshot, version, false, (id) => keys.get(id) ?? id);
+    await stageFigures(workspace, directory, assets);
+    await writeFile(join(directory, "references.bib"), bibliographyFile(references, keys, mode));
+    const bibliographyStyle = profile.latexBibliographyStyle
+      ?? latexBibliographyStyle(mode, style, customCsl ? await readFile(customCsl, "utf8") : undefined);
+    const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
+    await run("pandoc", ["--from=json", "--standalone", `--${mode}`, "--bibliography=references.bib",
+      `--metadata=biblio-style:${bibliographyStyle}`, "--to=latex", "--output=main.tex",
+      ...(template ? [`--template=${template}`] : [])], directory, JSON.stringify(document));
+    const members = ["main.tex", "references.bib", ...assets.values()];
+    const files = await Promise.all(members.map(async (name) => [name, await readFile(join(directory, name))] as const));
+    return zipSync(Object.fromEntries(files), { level: 0 });
+  }
+
   const { document, assets } = toPandoc(snapshot, version, format === "docx");
   await stageFigures(workspace, directory, assets);
-
-  const bibliography = JSON.stringify(snapshot.references, null, 2);
-  await writeFile(join(directory, "references.json"), bibliography);
-  const style = profile.citationStyle ?? snapshot.citationStyle ?? "apa";
-  let csl = profile.cslFile && await profileFile(workspace, profile.cslFile, [".csl"]);
+  await writeFile(join(directory, "references.json"), JSON.stringify(references, null, 2));
+  let csl = customCsl;
   if (!csl) {
     const styles = plugins.config.get("@csl").styles;
     const definition = styles.has(style)
@@ -70,6 +91,7 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
     await writeFile(csl, definition);
   }
 
+  // Word and PDF render citations with the journal's CSL style; link-citations makes them clickable.
   const input = JSON.stringify(document);
   const flags = ["--from=json", "--standalone", "--citeproc", "--bibliography=references.json", `--csl=${csl}`];
   if (format === "docx") {
@@ -79,15 +101,10 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
   }
 
   const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
+  // Tectonic bundles no Biber, so the PDF keeps citeproc-rendered citations.
   await run("pandoc", [...flags, "--to=latex", "--output=main.tex", ...(template ? [`--template=${template}`] : [])], directory, input);
-  if (format === "pdf") {
-    await run("tectonic", ["--untrusted", "main.tex"], directory);
-    return readFile(join(directory, "main.pdf"));
-  }
-
-  const members = ["main.tex", "references.json", ...assets.values()];
-  const files = await Promise.all(members.map(async (name) => [name, await readFile(join(directory, name))] as const));
-  return zipSync(Object.fromEntries(files), { level: 0 });
+  await run("tectonic", ["--untrusted", "main.tex"], directory);
+  return readFile(join(directory, "main.pdf"));
 }
 
 export function exportRoute(workspace: string, origin: string) {

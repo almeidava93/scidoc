@@ -7,6 +7,32 @@ import { expect, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
 
+test("Save updates the linked project file after editing", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { showSaveFilePicker: async () => (await navigator.storage.getDirectory()).getFileHandle("paper.scidoc", { create: true }) });
+  });
+  await page.goto("/");
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Save project" }).click();
+  await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
+  const title = `Saved to disk ${Date.now()}`;
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
+  await page.reload();
+  const latestTitle = `Saved after reload ${Date.now()}`;
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill(latestTitle);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
+  const bytes = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const file = await (await root.getFileHandle("paper.scidoc")).getFile();
+    return Array.from(new Uint8Array(await file.arrayBuffer()));
+  });
+  const snapshot = JSON.parse(strFromU8(unzipSync(Uint8Array.from(bytes))["workspace/manuscript.json"]));
+  expect(snapshot.metadata.title).toBe(latestTitle);
+});
+
 test("saves and reopens a verified project without overwriting the old workspace", async ({ playwright }) => {
   test.setTimeout(60_000);
   const root = await mkdtemp(join(tmpdir(), "scidoc-project-test-"));

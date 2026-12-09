@@ -1,0 +1,41 @@
+const paths = {
+  undo: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />,
+  redo: <path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />,
+  bold: <path d="M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z" />,
+  italic: <path d="M10 4h9M5 20h9M14 4 10 20" />,
+  underline: <path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" />,
+  strike: <path d="M4 12h16M16.5 7.5C16 5.6 14.3 4.5 12 4.5c-2.8 0-4.5 1.5-4.5 3.5 0 1.4.8 2.4 2.5 3M7.5 16.5c.5 1.9 2.2 3 4.5 3 2.8 0 4.5-1.5 4.5-3.5 0-.7-.2-1.3-.5-1.8" />,
+  code: <path d="m9 8-4 4 4 4M15 8l4 4-4 4" />,
+  link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
+  quote: <path d="M5 11h4v6H4v-5c0-3 1.5-5 4-6M15 11h4v6h-5v-5c0-3 1.5-5 4-6" />,
+  bullets: <><path d="M9 6h12M9 12h12M9 18h12" /><path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" /></>,
+  numbered: <path d="M10 6h11M10 12h11M10 18h11M3 5l2-1v5M3 14c0-2 4-2 4 0 0 1-4 3-4 4h4" />,
+  outdent: <path d="M11 6h10M11 12h10M11 18h10M7 8l-4 4 4 4" />,
+  indent: <path d="M11 6h10M11 12h10M11 18h10M3 8l4 4-4 4" />,
+  clear: <path d="M6 4h12M12 4 8 20M15 14l6 6M21 14l-6 6" />,
+  equation: <path d="M5 5h9M9 3 5 21M3 17h10M16 10h6M19 7v6M16 18h6" />,
+  table: <><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 10h18M9 4v16M15 10v10" /></>,
+  figure: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 18 5-5 3 3 3-4 5 6" /></>,
+  crossReference: <path d="M4 7h9M4 12h6M4 17h9M16 9l4 3-4 3M20 12h-6" />,
+  references: <path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10M9 8h5" />,
+  outline: <path d="M4 6h16M8 12h12M8 18h12M4 12h.01M4 18h.01" />,
+  versions: <path d="M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3v4h4" />,
+  profile: <path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5" />,
+  live: <><circle cx="9" cy="9" r="3" /><circle cx="17" cy="11" r="2.5" /><path d="M3 20c.5-3 3-5 6-5s5.5 2 6 5M14 19c.5-2 2-3.5 4-3.5s3 1 3.5 3" /></>,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  check: <path d="m5 12 5 5L20 7" />,
+  minus: <path d="M5 12h14" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  logo: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h4" /></>,
+};
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {paths[name]}
+    </svg>
+  );
+}

@@ -18,7 +18,8 @@ export function wordAnchor(id: string) {
     ? anchor : `scidoc-target-${createHash("sha256").update(id).digest("hex").slice(0, 24)}`;
 }
 
-export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], numberCaptions: boolean) {
+export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], numberCaptions: boolean,
+  citationKey: (referenceId: string) => string = (referenceId) => referenceId) {
   const document = manuscriptDocument(snapshot.document);
   const targets = collectTargets(document);
   const referenceIds = new Set(snapshot.references.map(({ id }) => id));
@@ -35,11 +36,11 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         if (!referenceIds.has(referenceId)) throw new Error(`Add the missing citation "${referenceId}" or remove it before exporting.`);
         const locatorName = label === "page" || !label ? (/\d.*[-–].*\d/u.test(locator ?? "") ? "pp." : "p.") : label;
         return {
-          citationId: referenceId, citationMode: node("NormalCitation"), citationPrefix: [],
+          citationId: citationKey(referenceId), citationMode: node("NormalCitation"), citationPrefix: [],
           citationSuffix: locator ? [node("Str", ","), node("Space"), ...text(`${locatorName} ${locator}`)] : [],
           citationNoteNum: 0, citationHash: 0,
         };
-      }), text(items.map(({ referenceId }) => `@${referenceId}`).join("; "))])];
+      }), text(items.map(({ referenceId }) => `@${citationKey(referenceId)}`).join("; "))])];
     }
     if (child.type.name === "crossReference") {
       const target = targets.get(child.attrs.targetId);
@@ -124,6 +125,10 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     ...(abstract && { abstract: node("MetaBlocks", abstract.split(/\n\s*\n/u).map((part) => node("Para", text(part)))) }),
     lang: node("MetaString", "en-US"),
     "reference-section-title": node("MetaString", "References"),
+    "biblio-title": node("MetaString", "References"),
+    // Link each in-text citation to its bibliography entry, and DOIs and URLs to their sources.
+    "link-citations": node("MetaBool", true),
+    "link-bibliography": node("MetaBool", true),
   };
   return { document: { "pandoc-api-version": version, meta, blocks: mapChildren(document, block) }, assets };
 }

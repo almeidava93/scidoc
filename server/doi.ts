@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { cslReference } from "./csl-reference.ts";
 
 const format = "application/vnd.citationstyles.csl+json";
 const metadata = z.looseObject({ type: z.string().min(1), title: z.string().min(1), DOI: z.string().optional() });
@@ -28,7 +29,7 @@ export async function lookupDoi(doi: string, fetcher = fetch) {
     if (response.status === 404 || response.status === 406) continue;
     if (!response.ok) throw new Error(`DOI registry returned HTTP ${response.status}.`);
     const csl = metadata.parse(await response.json());
-    return { ...csl, id: `doi:${doi}`, DOI: doi };
+    return cslReference({ ...csl, id: `doi:${doi}`, DOI: doi });
   }
 }
 

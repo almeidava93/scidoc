@@ -131,9 +131,10 @@ test("shows saved versions and their differences in the editor", async ({ page }
     } });
     return route.fulfill({ json: { versions: created ? [version] : [] } });
   });
-  await page.route("**/api/manuscript", (route) => route.fulfill({ json: newManuscript(), headers: { ETag: '"empty"' } }));
+  await page.route("**/api/manuscript", (route) => route.fulfill({ json: newManuscript(), headers: { ETag: '"empty"', "X-SciDoc-Workspace-Id": "test-workspace" } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Version history" }).click();
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Version history" }).click();
   const dialog = page.getByRole("dialog", { name: "Version history" });
   await expect(dialog.getByText("No versions yet.")).toBeVisible();
   await dialog.getByLabel("Version name").fill(version.name);

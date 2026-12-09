@@ -9,8 +9,11 @@ test("normalizes DOI links and falls back to DataCite metadata", async () => {
     const host = new URL(input.toString()).hostname;
     hosts.push(host);
     return host === "api.crossref.org" ? new Response(null, { status: 404 })
-      : Response.json({ title: "Archive dataset", type: "dataset", issued: { "date-parts": [[2020]] } });
+      : Response.json({ title: "Archive dataset", type: "dataset", issued: { "date-parts": [[2020]] },
+        license: [{ URL: "https://example.org/license" }], reference: [{ key: "registry-only" }] });
   });
   expect(hosts).toEqual(["api.crossref.org", "data.crosscite.org"]);
   expect(result).toMatchObject({ id: "doi:10.5284/1015681", DOI: "10.5284/1015681", type: "dataset" });
+  expect(result).not.toHaveProperty("license");
+  expect(result).not.toHaveProperty("reference");
 });

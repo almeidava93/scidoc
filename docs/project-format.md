@@ -23,12 +23,12 @@ The archive contains only files referenced by the saved manuscript or any named 
 
 ## Save to disk
 
-1. The editor checks for unsaved local or live edits. The user saves them to `manuscript.json` first or explicitly chooses to package the last saved state.
+1. The editor saves current local or live edits to `manuscript.json` before packaging a project.
 2. The local server serializes the saved snapshot with other writes, validates referenced assets and profiles, creates a Git bundle, and stages a complete archive in a temporary location. It verifies member hashes before returning it.
-3. **Save project** offers `paper.scidoc` through the browser's file picker where a durable file handle is available. A later save may reuse that handle after permission is granted. Other browsers download a new `.scidoc` file; the UI says where to find it and does not claim to have overwritten an earlier file.
+3. **Save project** offers `paper.scidoc` through the browser's file picker where a durable file handle is available. SciDoc remembers the handle for the active workspace and later **Save** actions update the same file after permission is granted. Opening a `.scidoc` file through the browser's open picker also binds its handle to the imported workspace. Other browsers download a new `.scidoc` file on each save; the UI tells the user to replace the earlier copy.
 4. A failed package or write leaves the working workspace intact. The app reports whether the disk copy was updated.
 
-The manuscript's **Save** control continues to update the local working workspace. **Save project** produces or updates the portable file. The UI must show which state is saved locally and whether the `.scidoc` copy is current.
+The manuscript's **Save** control updates the local working workspace and any linked `.scidoc` file. **Save project** creates a file when none is linked, or updates the linked file. The UI reports disk write failures separately from local manuscript saves.
 
 ```mermaid
 stateDiagram-v2
