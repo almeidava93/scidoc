@@ -67,6 +67,39 @@ test("exports older DOI entries that include registry-only arrays", async ({ req
   expect(response.ok(), response.ok() ? undefined : await response.text()).toBe(true);
   const xml = strFromU8(unzipSync(await response.body())["word/document.xml"]);
   expect(xml).toContain("A study of digital care");
+
+  const latex = await request.post("/api/export?format=latex");
+  expect(latex.ok(), latex.ok() ? undefined : await latex.text()).toBe(true);
+  const bundle = unzipSync(await latex.body());
+  expect(strFromU8(bundle["main.tex"])).toContain("\\autocite{doi_10_1234_example}");
+  expect(strFromU8(bundle["references.bib"])).toMatch(/@article\{doi_10_1234_example,[\s\S]*A study of digital care/u);
+});
+
+test("links Word citations to the bibliography and uses natbib when the profile asks", async ({ request }) => {
+  test.skip(!pandocAvailable && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
+  const snapshot = manuscript(false);
+  snapshot.document.content = snapshot.document.content?.slice(0, 2);
+  await save(request, snapshot);
+  const word = await request.post("/api/export?format=docx");
+  expect(word.ok(), word.ok() ? undefined : await word.text()).toBe(true);
+  const xml = strFromU8(unzipSync(await word.body())["word/document.xml"]);
+  expect(xml).toContain('<w:hyperlink w:anchor="ref-chen2021">');
+  expect(xml).toContain('w:name="ref-chen2021"');
+
+  await writeFile(profile, JSON.stringify({ latexCitations: "natbib", latexBibliographyStyle: "unsrtnat" }));
+  try {
+    const latex = await request.post("/api/export?format=latex");
+    expect(latex.ok(), latex.ok() ? undefined : await latex.text()).toBe(true);
+    const bundle = unzipSync(await latex.body());
+    const source = strFromU8(bundle["main.tex"]);
+    expect(source).toMatch(/\\usepackage(\[\])?\{natbib\}/u);
+    expect(source).toContain("\\bibliographystyle{unsrtnat}");
+    expect(source).toMatch(/\\bibliography\{references(\.bib)?\}/u);
+    expect(source).toContain("\\citep{chen2021}");
+    expect(strFromU8(bundle["references.bib"])).toContain("@article{chen2021,");
+  } finally {
+    await rm(profile, { force: true });
+  }
 });
 
 test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ request }) => {
@@ -107,17 +140,22 @@ test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ r
       const latexResponse = await request.post("/api/export?format=latex");
       expect(latexResponse.ok(), latexResponse.ok() ? undefined : await latexResponse.text()).toBe(true);
       const latex = unzipSync(await latexResponse.body());
-      expect(Object.keys(latex)).toEqual(["main.tex", "references.json", "figures/image-1.png"]);
+      expect(Object.keys(latex)).toEqual(["main.tex", "references.bib", "figures/image-1.png"]);
       const source = strFromU8(latex["main.tex"]);
       expect(source).toContain(reordered ? "2.1 Calibration" : "1.1 Calibration");
       expect(source).toContain("scidoc-target-fig-observations");
       expect(source).toContain("scidoc-target-tbl-summary");
-      const references = source.toLowerCase();
-      const chen = references.indexOf("sampling strategies");
-      const silva = references.indexOf("comparing repeated measurements");
-      expect(chen).toBeGreaterThan(-1);
-      expect(silva).toBeGreaterThan(-1);
-      expect(chen < silva).toBe(!reordered);
+      // Citations stay live: biblatex commands keyed to references.bib, not citeproc-rendered text.
+      expect(source).toMatch(/\\usepackage\[style=numeric-comp,?\]\{biblatex\}/u);
+      expect(source).toContain("\\addbibresource{references.bib}");
+      expect(source).toContain("\\printbibliography");
+      expect(source).toContain("\\autocite{chen2021}");
+      expect(source).toMatch(/\\autocites\[[^\]]*12[^\]]*14\]\{silva2023\}\{chen2021\}/u);
+      expect(source).not.toContain("CSLReferences");
+      expect(source.indexOf("\\autocite{chen2021}") < source.indexOf("{silva2023}")).toBe(!reordered);
+      const bibliography = strFromU8(latex["references.bib"]).replace(/\{([^{},=]*)\}/gu, "$1");
+      expect(bibliography).toMatch(/@article\{chen2021,[\s\S]*Sampling Strategies for Bench Calibration/u);
+      expect(bibliography).toMatch(/@article\{silva2023,[\s\S]*Comparing Repeated Measurements Across Protocols/u);
 
       if (tectonicAvailable || process.env.SCIDOC_TEST_EXPORTS) {
         const pdfResponse = await request.post("/api/export?format=pdf", { timeout: 125_000 });
@@ -157,7 +195,10 @@ test("renders a title-first institutional report in APA and Vancouver exports", 
     expect(xml).not.toContain("CC BY-NC-SA 3.0 IGO");
     const latex = await request.post("/api/export?format=latex");
     expect(latex.ok(), await latex.text()).toBe(true);
-    const source = strFromU8(unzipSync(await latex.body())["main.tex"]).replace(/\s+/gu, " ");
+    const bundle = unzipSync(await latex.body());
+    expect(strFromU8(bundle["main.tex"])).toContain("\\autocite{who2022}");
+    // BibTeX protects capitalised words with braces, e.g. {WHO} {European} {Region}.
+    const source = strFromU8(bundle["references.bib"]).replace(/\s+/gu, " ").replace(/[{}]/gu, "");
     expect(source).toContain(title);
     expect(source).toContain("WHO Regional Office for Europe");
     expect(source).not.toContain("CC BY-NC-SA 3.0 IGO");
@@ -229,12 +270,15 @@ test("offers the download after saving", async ({ request, page }) => {
   }));
   await page.goto("/");
   await page.getByRole("textbox", { name: "Title", exact: true }).fill("Submission");
-  await page.getByText("File", { exact: true }).click();
-  const button = page.getByRole("button", { name: "Export", exact: true });
-  await expect(button).toBeDisabled();
+  const file = page.getByRole("menuitem", { name: "File", exact: true });
+  await file.click();
+  const latex = page.getByRole("menuitem", { name: "LaTeX (ZIP)" });
+  await expect(latex).toBeDisabled();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByLabel("Export format").selectOption("latex");
+  await expect(page.getByText("No unsaved changes", { exact: true })).toBeVisible();
+  await file.click();
   const download = page.waitForEvent("download");
-  await button.click();
+  await latex.click();
   expect((await download).suggestedFilename()).toBe("manuscript-latex.zip");
 });

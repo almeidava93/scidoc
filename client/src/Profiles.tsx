@@ -19,7 +19,7 @@ export function Profiles({ onClose }: { onClose: () => void }) {
   const selected = set?.profiles.find((profile) => profile.id === set.selected);
 
   useEffect(() => {
-    dialog.current?.showModal();
+    dialog.current?.show();
     fetch("/api/profiles").then(async (response) => {
       if (!response.ok) throw new Error("Could not load journal profiles.");
       setEtag(response.headers.get("ETag") ?? "");
@@ -67,7 +67,7 @@ export function Profiles({ onClose }: { onClose: () => void }) {
     } finally { setBusy(false); }
   }
 
-  return <dialog ref={dialog} className="figure-dialog" aria-labelledby="profiles-title" onClose={onClose}>
+  return <dialog ref={dialog} className="side-panel profiles-panel" aria-labelledby="profiles-title" onClose={onClose} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.close(); } }}>
     <h2 id="profiles-title">Journal profiles</h2>
     {set && selected && <>
       <label>Export profile<select value={set.selected} onChange={(event) => setSet({ ...set, selected: event.target.value })}>
@@ -81,6 +81,16 @@ export function Profiles({ onClose }: { onClose: () => void }) {
         <option value="">Use manuscript style</option>
         {citationStyleSchema.options.map((style) => <option key={style} value={style}>{style}</option>)}
       </select></label>
+      <label>LaTeX citations<select value={selected.settings.latexCitations ?? "biblatex"} onChange={(event) => setSet({ ...set,
+        profiles: set.profiles.map((profile) => profile.id === selected.id ? { ...profile, settings: { ...profile.settings,
+          latexCitations: event.target.value === "natbib" ? "natbib" : undefined } } : profile) })}>
+        <option value="biblatex">BibLaTeX and Biber</option>
+        <option value="natbib">natbib and BibTeX</option>
+      </select></label>
+      <label>LaTeX bibliography style<input placeholder="Matches the citation style" pattern="[A-Za-z0-9_\-]{1,60}"
+        value={selected.settings.latexBibliographyStyle ?? ""} onChange={(event) => setSet({ ...set, profiles: set.profiles.map((profile) =>
+          profile.id === selected.id ? { ...profile, settings: { ...profile.settings,
+            latexBibliographyStyle: event.target.value.trim() || undefined } } : profile) })} /></label>
       {files.map(({ field, label, accept }) => <label key={field}>{label}
         <input type="file" accept={accept} disabled={busy} onChange={(event) => void upload(field, event.target.files?.[0])} />
         {selected.settings[field] && <small>Selected: {selected.settings[field]} <button type="button" onClick={() => setSet({ ...set,

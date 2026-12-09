@@ -12,8 +12,8 @@ test("Save updates the linked project file after editing", async ({ page }) => {
     Object.assign(window, { showSaveFilePicker: async () => (await navigator.storage.getDirectory()).getFileHandle("paper.scidoc", { create: true }) });
   });
   await page.goto("/");
-  await page.getByText("File", { exact: true }).click();
-  await page.getByRole("button", { name: "Save project" }).click();
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Save project" }).click();
   await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
   const title = `Saved to disk ${Date.now()}`;
   await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);

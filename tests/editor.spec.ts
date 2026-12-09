@@ -69,14 +69,18 @@ test("inserts a link to the selected manuscript target", async ({ page }) => {
 test("saves a title and edits and reloads them", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Title").fill("Calibration notes");
-  await page.getByLabel("Authors (one per line)").fill("Mira Chen\nRafael Silva");
+  const author = page.getByRole("textbox", { name: "Add author" });
+  await author.fill("Mira Chen");
+  await author.press("Enter");
+  await author.fill("Rafael Silva");
+  await author.press("Enter");
   await page.getByLabel("Abstract").fill("A fictional calibration study.");
   await page.getByRole("textbox", { name: "Manuscript" }).fill("Record both protocols.");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("No unsaved changes", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Title")).toHaveValue("Calibration notes");
-  await expect(page.getByLabel("Authors (one per line)")).toHaveValue("Mira Chen\nRafael Silva");
+  await expect(page.getByRole("list", { name: "Authors" }).getByRole("listitem")).toHaveText(["Mira Chen", "Rafael Silva", ""]);
   await expect(page.getByLabel("Abstract")).toHaveValue("A fictional calibration study.");
   await expect(page.getByRole("textbox", { name: "Manuscript" })).toHaveText("Record both protocols.");
 });
@@ -532,4 +536,22 @@ test("fills webpage metadata from the URL without overwriting manual fields", as
   await expect(form.getByLabel("Website name")).toHaveValue("Other site");
   await expect(form.getByLabel("Author or organization (one per line)")).toHaveValue("");
   await expect(form.getByLabel("Page title")).toHaveValue("My title");
+});
+
+test("inserts links from the keyboard and shows a placeholder in an empty manuscript", async ({ page, request }) => {
+  const current = await request.get("/api/manuscript");
+  await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: newManuscript() });
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript", exact: true });
+  await expect(editor.locator("p[data-placeholder]")).toHaveAttribute("data-placeholder", /Start writing/u);
+  await editor.fill("See the protocol.");
+  await page.keyboard.press("Shift+Home");
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog", { name: "Insert link" });
+  await dialog.getByLabel("Web address").fill("javascript:alert(1)");
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("http://, https://, or mailto:");
+  await dialog.getByLabel("Web address").fill("example.org/protocol");
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(editor.getByRole("link", { name: "See the protocol." })).toHaveAttribute("href", "https://example.org/protocol");
 });

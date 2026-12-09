@@ -9,7 +9,8 @@ test("creates, selects, and restores a named journal profile", async ({ page, re
     const previous = await request.get("/api/manuscript");
     expect((await request.put("/api/manuscript", { headers: { "If-Match": previous.headers().etag }, data: newManuscript() })).ok()).toBe(true);
     await page.goto("/");
-    await page.getByRole("button", { name: "Journal profiles" }).click();
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Journal profiles" }).click();
     const dialog = page.getByRole("dialog", { name: "Journal profiles" });
     await dialog.getByLabel("New profile name").fill("Clinical journal");
     await dialog.getByRole("button", { name: "Create profile" }).click();
@@ -24,7 +25,8 @@ test("creates, selects, and restores a named journal profile", async ({ page, re
     await dialog.getByLabel("CSL style").setInputFiles("fixtures/export/numeric.csl");
     await expect(dialog.getByText(/Selected: profile-assets\/.*\.csl/u)).toBeVisible();
     await dialog.getByRole("button", { name: "Save profiles" }).click();
-    await page.getByRole("button", { name: "Journal profiles" }).click();
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Journal profiles" }).click();
     await expect(dialog.getByLabel("Export profile")).toHaveValue(/.+/u);
     await expect(dialog.getByLabel("Export citation style")).toHaveValue("vancouver");
     await expect(dialog.getByLabel("Export profile").locator("option:checked")).toHaveText("Clinical journal");

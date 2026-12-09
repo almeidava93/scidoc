@@ -8,6 +8,8 @@ export const profileSchema = z.strictObject({
   latexTemplate: z.string().min(1).optional(),
   citationStyle: citationStyleSchema.optional(),
   cslFile: z.string().min(1).optional(),
+  latexCitations: z.enum(["biblatex", "natbib"]).optional(),
+  latexBibliographyStyle: z.string().regex(/^[A-Za-z0-9_-]{1,60}$/u).optional(),
 });
 
 export const profileSetSchema = z.strictObject({

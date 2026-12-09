@@ -15,9 +15,9 @@ Open [http://127.0.0.1:4317](http://127.0.0.1:4317). The Node.js process serves 
 
 ## Test the editor
 
-With the dev server running, type `Methods` in the editor and select **Heading 1** from the style menu. Press Enter and try **Bold** and **Bullets** on the next line. Give the manuscript a title and click **Save**. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace. A stale draft cannot overwrite a version saved from another window.
+With the dev server running, type `Methods` in the editor and select **Heading 1** from the text style menu in the toolbar (or press Ctrl+Alt+1). Press Enter and try **Bold** and **Bullets** on the next line. Give the manuscript a title and click **Save** or press Ctrl+S. **Help → Keyboard shortcuts** (Ctrl+/) lists every shortcut. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace. A stale draft cannot overwrite a version saved from another window.
 
-Click a heading in **Outline** to jump to it. Use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
+Click a heading in the **Outline** panel to jump to it; the panel highlights the section you are editing. Hover a heading and use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
 
 Use **Figure** in the formatting toolbar to upload a PNG or JPEG (up to 10 MiB) and add alt text and a caption. SciDoc copies the image into the workspace's `figures` directory and keeps its path with the manuscript, Git versions, and exports.
 Select a figure in the manuscript and choose **Edit figure** to change its caption, alt text, or image while keeping cross-references to it. The dialog reports missing and unused image files relative to the last saved manuscript; it never deletes files automatically.
@@ -30,7 +30,7 @@ For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier 
 
 Choose **Webpage** from the **Source** menu in **References** and enter a public page URL. When you leave the URL field, SciDoc fills in the details the page publishes. **Retrieve details** retries the lookup. Review the title, website name, author, publication date, and access date before adding the webpage. You can fill in missing details manually.
 
-Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
+Use **Filter library** to find a saved entry by title, author, year, DOI, PMID, or citation key. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu in the toolbar, or **References → Citation style**, formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
 
 ## Edit in two windows
 
@@ -42,11 +42,13 @@ SciDoc starts the live draft from the saved manuscript and persists collaborativ
 
 Install [Pandoc 3](https://pandoc.org/installing.html) for all exports and [Tectonic](https://tectonic-typesetting.github.io/) for PDF, then start SciDoc with these programs on PATH. Tectonic may download TeX packages on its first PDF export.
 
-Save the manuscript, then open **File**, pick **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF**, and click **Export**. Figure paths must point to PNG or JPEG files inside the workspace. The LaTeX archive contains `main.tex`, its figures, and the CSL JSON references. Compile `main.tex` from the extracted directory. Exports include rendered citations and bibliography entries. Word exports use SEQ fields for section and caption numbers and REF fields for cross-references. Update all fields in Word after moving sections, figures, tables, or equations. Citation text remains fixed at export time.
+Save the manuscript, then open **File** and choose **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF** under **Export**. Figure paths must point to PNG or JPEG files inside the workspace. The LaTeX archive contains `main.tex`, `references.bib`, and its figures. Citations stay live in LaTeX: `main.tex` uses `\autocite` commands keyed to `references.bib` and prints the bibliography with BibLaTeX. Compile it from the extracted directory with Biber, for example `latexmk -pdf main.tex` or by uploading the archive to Overleaf. SciDoc turns reference IDs such as `doi:10.1234/abc` into BibTeX keys such as `doi_10_1234_abc`.
+
+Word and PDF exports render citations and the bibliography with the citation style, and each in-text citation links to its bibliography entry. Word exports use SEQ fields for section and caption numbers and REF fields for cross-references. Update all fields in Word after moving sections, figures, tables, or equations. Word citation text remains fixed at export time.
 
 The generic profile uses the manuscript's citation style and Pandoc's default templates. Optionally create `export-profile.json` in the workspace to configure a journal. Each field is optional. File paths are absolute or relative to the workspace. An explicit CSL file takes precedence over the profile style.
 
-Use **Journal profiles** in the editor to create named export profiles, select one, and set its citation style without editing JSON. SciDoc stores these choices in `profiles.json` and includes them in named Git versions. An existing `export-profile.json` loads as the default profile until named profiles are saved.
+Choose **File → Journal profiles** to create named export profiles, select one, and set its citation style without editing JSON. SciDoc stores these choices in `profiles.json` and includes them in named Git versions. An existing `export-profile.json` loads as the default profile until named profiles are saved.
 
 Open **File** and use **Save project** to write a portable `.scidoc` file. SciDoc saves current edits first. When the browser grants a file handle, later clicks on **Save** also update that `.scidoc` file. **Open project** checks the file's manifest and assets and opens it in a fresh local workspace while leaving the previous workspace on disk. Browsers without writable file handles download a new `.scidoc` copy on each save; replace the older file with that download before reopening it. The project contains the saved manuscript, referenced figures and profile files, and named Git history. SciDoc also keeps a temporary recovery copy in the local workspace while you edit. If the window closes before you save, reopen the workspace and choose **Restore draft**. Recovery copies are separate from portable `.scidoc` files. See [the project file format](docs/project-format.md).
 
@@ -55,15 +57,19 @@ Open **File** and use **Save project** to write a portable `.scidoc` file. SciDo
   "wordReference": "journal/reference.docx",
   "latexTemplate": "journal/submission.latex",
   "citationStyle": "ieee",
-  "cslFile": "journal/submission.csl"
+  "cslFile": "journal/submission.csl",
+  "latexCitations": "natbib",
+  "latexBibliographyStyle": "unsrtnat"
 }
 ```
+
+`latexCitations` chooses `biblatex` (the default) or `natbib` for the LaTeX archive. `latexBibliographyStyle` names the BibLaTeX style or BibTeX `.bst` file to use. Without it, SciDoc picks a style that matches the citation style, such as `vancouver`, `ieee`, `apa`, or `numeric-comp` for AMA. A custom CSL file maps to `numeric-comp` or `authoryear` (`unsrtnat` or `plainnat` with natbib).
 
 Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `apa`, `vancouver`, `american-medical-association`, `ieee`, `nature`, `american-chemical-society`, `elsevier-harvard`, `chicago-author-date`, and `modern-language-association`.
 
 ## Save and compare named versions
 
-Install Git and start SciDoc with it on PATH. Save the manuscript, open **Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
+Install Git and start SciDoc with it on PATH. Save the manuscript, choose **File → Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
 
 Choose **Compare** next to a version to see how it differs from the saved manuscript. The comparison lists added, removed, edited, and moved sections and shows when manuscript metadata, the reference library, or the citation style changed. Save any edits you want included in the comparison.
 

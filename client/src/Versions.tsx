@@ -16,7 +16,7 @@ export function Versions({ etag, canSave, onClose }: { etag: string; canSave: bo
   const [error, setError] = useState("");
 
   useEffect(() => {
-    dialog.current?.showModal();
+    dialog.current?.show();
     const controller = new AbortController();
     fetch("/api/versions", { signal: controller.signal })
       .then(readResponse<{ versions: VersionEntry[] }>)
@@ -73,7 +73,7 @@ export function Versions({ etag, canSave, onClose }: { etag: string; canSave: bo
   }
 
   return (
-    <dialog ref={dialog} className="version-dialog" aria-labelledby="versions-title" onClose={onClose}>
+    <dialog ref={dialog} className="side-panel version-dialog" aria-labelledby="versions-title" onClose={onClose} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.close(); } }}>
       <header>
         <h2 id="versions-title">Version history</h2>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
