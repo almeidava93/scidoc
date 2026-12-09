@@ -1,4 +1,5 @@
 import { type Editor, useEditorState } from "@tiptap/react";
+import { editInlineMath, insertFootnote } from "./scientific.tsx";
 import { type CitationStyle, citationStyleSchema } from "../../../shared/manuscript.ts";
 import { getTargets } from "../structure.ts";
 import { Icon, type IconName } from "./Icon.tsx";
@@ -52,6 +53,9 @@ export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, open
       underline: editor.isActive("underline"),
       strike: editor.isActive("strike"),
       code: editor.isActive("code"),
+      superscript: editor.isActive("superscript"),
+      subscript: editor.isActive("subscript"),
+      canFootnote: editor.can().insertContent({ type: "footnote" }) && !editor.isActive("footnote"),
       link: editor.isActive("link"),
       blockquote: editor.isActive("blockquote"),
       bulletList: editor.isActive("bulletList"),
@@ -89,6 +93,8 @@ export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, open
         <ToolButton icon="underline" label="Underline" shortcut={`${mod}U`} active={state.underline} onClick={() => run().toggleUnderline().run()} />
         <ToolButton icon="strike" label="Strikethrough" shortcut={`${mod}Shift+S`} active={state.strike} onClick={() => run().toggleStrike().run()} />
         <ToolButton icon="code" label="Inline code" shortcut={`${mod}E`} active={state.code} onClick={() => run().toggleCode().run()} />
+        <ToolButton icon="superscript" label="Superscript" shortcut={`${mod}.`} active={state.superscript} onClick={() => run().toggleMark("superscript").run()} />
+        <ToolButton icon="subscript" label="Subscript" shortcut={`${mod},`} active={state.subscript} onClick={() => run().toggleMark("subscript").run()} />
         <ToolButton icon="clear" label="Clear formatting" shortcut={`${mod}\\`} onClick={() => run().unsetAllMarks().run()} />
       </div>
       <div className="toolbar-group">
@@ -103,6 +109,8 @@ export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, open
       </div>
       <div className="toolbar-group">
         <ToolButton icon="equation" label="Equation" onClick={() => run().insertContent({ type: "equation" }).run()} />
+        <ToolButton icon="sigma" label="Inline math" onClick={() => editInlineMath()} />
+        <ToolButton icon="footnote" label="Footnote" shortcut={`${mod}Alt+F`} disabled={!state.canFootnote} onClick={() => insertFootnote(editor)} />
         <ToolButton icon="table" label="Table" onClick={() => run().insertTable({ rows: 2, cols: 2 }).run()} />
         <ToolButton icon="figure" label={state.figureSelected ? "Edit figure" : "Figure"} onClick={openFigure} />
         <select aria-label="Insert cross-reference" className="reference-select" value=""

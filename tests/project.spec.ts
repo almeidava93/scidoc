@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -94,6 +95,25 @@ test("saves and reopens a verified project without overwriting the old workspace
     expect(JSON.parse(await readFile(join(root, "workspace", "manuscript.json"), "utf8")).metadata.title).toBe("Working copy");
     const repeat = await api.post("/api/project?save=1");
     expect(repeat.ok()).toBe(true);
+
+    // A project saved before schema version 2 opens and is upgraded on load.
+    const v1Members = unzipSync(bytes);
+    const saved2 = JSON.parse(strFromU8(v1Members["workspace/manuscript.json"]));
+    const { language: _language, ...v1Metadata } = saved2.metadata;
+    const v1Manuscript = strToU8(`${JSON.stringify({ ...saved2, schemaVersion: 1, metadata: v1Metadata }, null, 2)}
+`);
+    const v1Manifest = JSON.parse(strFromU8(v1Members["manifest.json"]));
+    for (const entry of v1Manifest.entries) {
+      if (entry.path !== "workspace/manuscript.json") continue;
+      entry.size = v1Manuscript.length;
+      entry.sha256 = createHash("sha256").update(v1Manuscript).digest("hex");
+    }
+    const v1Project = zipSync({ ...v1Members, "workspace/manuscript.json": v1Manuscript, "manifest.json": strToU8(JSON.stringify(v1Manifest)) });
+    const openedV1 = await api.post("/api/project?open=1", { data: Buffer.from(v1Project) });
+    expect(openedV1.ok(), await openedV1.text()).toBe(true);
+    const upgraded = await (await api.get("/api/manuscript")).json();
+    expect(upgraded.schemaVersion).toBe(2);
+    expect(upgraded.metadata).toMatchObject({ title: "Portable paper", language: "en-US" });
   } finally {
     await api.dispose();
     server.kill();

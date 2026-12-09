@@ -1,4 +1,4 @@
-import { getSchema, type JSONContent, Node, Extension } from "@tiptap/core";
+import { getSchema, type JSONContent, Mark, Node, Extension } from "@tiptap/core";
 import { TableKit } from "@tiptap/extension-table";
 import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
@@ -15,6 +15,8 @@ const figureData = z.strictObject({
   asset: z.string().min(1),
   alt: z.string(),
   caption: z.string(),
+  /** Width as a percentage of the text column (schema v2). Omitted means full width. */
+  width: z.number().int().min(10).max(100).optional(),
 });
 const reference = z.looseObject({ id, type: z.string().min(1) });
 
@@ -138,11 +140,61 @@ const Figure = Node.create({
   },
   renderHTML({ node, HTMLAttributes }) {
     const data = figureData.parse(node.attrs.data);
+    const image: Record<string, string> = { class: "figure-asset", src: `/api/figures?path=${encodeURIComponent(data.asset)}`, alt: data.alt };
+    if (data.width) image.style = `width: ${data.width}%`;
     return ["figure", { ...HTMLAttributes, "data-figure": JSON.stringify(data) },
-      ["img", { class: "figure-asset", src: `/api/figures?path=${encodeURIComponent(data.asset)}`, alt: data.alt }],
+      ["img", image],
       ["figcaption", data.caption],
     ];
   },
+});
+
+/** Superscript and subscript exclude each other, like in Word. */
+export const Superscript = Mark.create({
+  name: "superscript",
+  excludes: "subscript",
+  parseHTML() { return [{ tag: "sup" }, { style: "vertical-align", getAttrs: (value) => value === "super" && null }]; },
+  renderHTML() { return ["sup", 0]; },
+});
+
+export const Subscript = Mark.create({
+  name: "subscript",
+  excludes: "superscript",
+  parseHTML() { return [{ tag: "sub" }, { style: "vertical-align", getAttrs: (value) => value === "sub" && null }]; },
+  renderHTML() { return ["sub", 0]; },
+});
+
+/** Inline LaTeX math, such as p < 0.05 written between dollar signs. The client renders it with KaTeX. */
+export const InlineMath = Node.create({
+  name: "inlineMath",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return { latex: {
+      default: "",
+      validate: "string",
+      parseHTML: (element) => element.getAttribute("data-inline-math") ?? element.textContent ?? "",
+      renderHTML: (attrs) => ({ "data-inline-math": attrs.latex }),
+    } };
+  },
+  parseHTML() { return [{ tag: "span[data-inline-math]" }]; },
+  renderHTML({ node, HTMLAttributes }) { return ["span", HTMLAttributes, node.attrs.latex]; },
+});
+
+/**
+ * A footnote anchored where it is inserted. Its text is edited in place and may hold citations,
+ * cross-references, and inline math, but not another footnote.
+ */
+export const Footnote = Node.create({
+  name: "footnote",
+  group: "inline",
+  inline: true,
+  content: "(text | citation | crossReference | inlineMath | hardBreak)*",
+  defining: true,
+  isolating: true,
+  parseHTML() { return [{ tag: "span[data-footnote]" }]; },
+  renderHTML() { return ["span", { "data-footnote": "", class: "footnote" }, 0]; },
 });
 
 const ScientificAttributes = Extension.create({
@@ -180,6 +232,10 @@ export const manuscriptExtensions = [
   CrossReference,
   Equation,
   Figure,
+  Superscript,
+  Subscript,
+  InlineMath,
+  Footnote,
 ];
 
 export const manuscriptSchema = getSchema(manuscriptExtensions);
@@ -193,14 +249,21 @@ export const citationStyleSchema = z.enum([
   "american-chemical-society", "elsevier-harvard", "chicago-author-date", "modern-language-association",
 ]);
 
+/** BCP 47 language tag, such as en-US or pt-BR. Drives spellcheck and the exported document language. */
+export const languageTag = z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
+export const defaultLanguage = "en-US";
+export const currentSchemaVersion = 2;
+
+const metadataV1 = z.strictObject({
+  title: z.string(),
+  authors: z.array(z.string().min(1)),
+  abstract: z.string(),
+});
+
 const snapshot = z.strictObject({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(currentSchemaVersion),
   citationStyle: citationStyleSchema.optional(),
-  metadata: z.strictObject({
-    title: z.string(),
-    authors: z.array(z.string().min(1)),
-    abstract: z.string(),
-  }),
+  metadata: metadataV1.extend({ language: languageTag }),
   document: z.custom<JSONContent>((value) => typeof value === "object" && value !== null),
   references: z.array(reference),
 });
@@ -210,15 +273,26 @@ export type CitationStyle = z.infer<typeof citationStyleSchema>;
 
 export function newManuscript(): ManuscriptSnapshot {
   return {
-    schemaVersion: 1,
-    metadata: { title: "", authors: [], abstract: "" },
+    schemaVersion: currentSchemaVersion,
+    metadata: { title: "", authors: [], abstract: "", language: defaultLanguage },
     document: { type: "doc", content: [{ type: "paragraph" }] },
     references: [],
   };
 }
 
+/**
+ * Upgrades an older snapshot to the current schema. Version 2 only adds content, so a version 1
+ * document is already valid; its metadata gains the default document language.
+ */
+export function migrateManuscript(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || (value as { schemaVersion?: unknown }).schemaVersion !== 1) return value;
+  // A window opened before an upgrade may still label its snapshot version 1 while sending a language.
+  const metadata = metadataV1.extend({ language: languageTag.optional() }).parse((value as { metadata?: unknown }).metadata);
+  return { ...value, schemaVersion: 2, metadata: { ...metadata, language: metadata.language ?? defaultLanguage } };
+}
+
 export function readManuscript(value: unknown): ManuscriptSnapshot {
-  const parsed = snapshot.parse(value);
+  const parsed = snapshot.parse(migrateManuscript(value));
   const document = manuscriptDocument(parsed.document);
   if (document.type !== manuscriptSchema.topNodeType) {
     throw new Error("A manuscript document must start with a doc node.");

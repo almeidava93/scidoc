@@ -45,6 +45,7 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
         settings.set("abstract", snapshot.metadata.abstract);
         settings.set("authors", snapshot.metadata.authors.join("\n"));
         settings.set("citationStyle", snapshot.citationStyle ?? "apa");
+        settings.set("language", snapshot.metadata.language);
         settings.set("savedVersion", etag);
         for (const reference of snapshot.references) references.set(reference.id, reference);
         const state = encodeStateAsUpdate(document);

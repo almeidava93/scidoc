@@ -3,6 +3,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
+import { editInlineMath, insertFootnote } from "./scientific.tsx";
 
 type Range = { from: number; to: number };
 type Storage = { onKeyDown: ((event: KeyboardEvent) => boolean) | null; dismissed: number | null };
@@ -58,6 +59,10 @@ export const slashCommands: Command[] = [
     run: (editor, range, actions) => { deleted(editor, range).run(); actions.openReferences(); } },
   { title: "Equation", description: "Numbered display equation", icon: "equation", keywords: "equation math latex formula",
     run: (editor, range) => deleted(editor, range).insertContent({ type: "equation" }).run() },
+  { title: "Inline math", description: "Formula inside a sentence", icon: "sigma", keywords: "math inline formula latex katex",
+    run: (editor, range) => { deleted(editor, range).run(); editInlineMath(); } },
+  { title: "Footnote", description: "Note at the bottom of the page", icon: "footnote", keywords: "footnote note",
+    run: (editor, range) => { deleted(editor, range).run(); insertFootnote(editor); } },
   { title: "Table", description: "Numbered table with a caption", icon: "table", keywords: "table grid",
     run: (editor, range) => deleted(editor, range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { title: "Figure", description: "Upload an image with a caption", icon: "figure", keywords: "figure image picture photo",

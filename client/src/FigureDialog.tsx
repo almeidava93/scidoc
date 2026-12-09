@@ -4,10 +4,11 @@ import type { Editor } from "@tiptap/react";
 export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const selected = editor.isActive("figure") ? editor.getAttributes("figure") : null;
-  const original = selected?.data as { asset: string; alt: string; caption: string } | undefined;
+  const original = selected?.data as { asset: string; alt: string; caption: string; width?: number } | undefined;
   const [file, setFile] = useState<File>();
   const [alt, setAlt] = useState(original?.alt ?? "");
   const [caption, setCaption] = useState(original?.caption ?? "");
+  const [width, setWidth] = useState(original?.width ?? 100);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [inventory, setInventory] = useState<{ missing: string[]; unused: string[] }>();
@@ -30,7 +31,7 @@ export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () 
         if (!response.ok) throw new Error(result.error ?? "Could not upload the figure.");
         asset = result.asset;
       }
-      const data = { asset, alt: alt.trim(), caption: caption.trim() };
+      const data = { asset, alt: alt.trim(), caption: caption.trim(), ...(width < 100 && { width }) };
       const applied = original ? editor.chain().focus().updateAttributes("figure", { data }).run()
         : editor.chain().focus().insertContent({ type: "figure", attrs: { id: crypto.randomUUID(), data } }).run();
       if (!applied) throw new Error("Place the cursor in the manuscript and try again.");
@@ -47,6 +48,10 @@ export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () 
     <label>PNG or JPEG<input type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" onChange={(event) => setFile(event.target.files?.[0])} /></label>
     <label>Alt text<input value={alt} onChange={(event) => setAlt(event.target.value)} placeholder="Describe the image for readers who cannot see it" /></label>
     <label>Caption<input value={caption} onChange={(event) => setCaption(event.target.value)} /></label>
+    <label>Width<select value={width} onChange={(event) => setWidth(Number(event.target.value))}>
+      {[100, 75, 50, 25].map((value) => <option key={value} value={value}>{value === 100 ? "Full width" : `${value}% of the text width`}</option>)}
+      {![100, 75, 50, 25].includes(width) && <option value={width}>{width}% of the text width</option>}
+    </select></label>
     {inventory && (inventory.missing.length > 0 || inventory.unused.length > 0) && <aside className="figure-inventory">
       <h3>Saved manuscript assets</h3>
       {inventory.missing.length > 0 && <p role="alert">Missing: {inventory.missing.join(", ")}</p>}

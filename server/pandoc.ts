@@ -48,6 +48,8 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
       return [node("Link", [attr(), text(target.label), [`#${numberCaptions ? wordAnchor(target.id) : targetAnchor(target.id)}`, ""]])];
     }
     if (child.type.name === "hardBreak") return [node("LineBreak")];
+    if (child.type.name === "inlineMath") return [node("Math", [node("InlineMath"), child.attrs.latex])];
+    if (child.type.name === "footnote") return [node("Note", [node("Para", inlines(child))])];
     if (!child.isText) throw new Error(`Unsupported inline content: ${child.type.name}.`);
 
     let content = text(child.text ?? "");
@@ -57,6 +59,8 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         case "italic": content = [node("Emph", content)]; break;
         case "strike": content = [node("Strikeout", content)]; break;
         case "underline": content = [node("Underline", content)]; break;
+        case "superscript": content = [node("Superscript", content)]; break;
+        case "subscript": content = [node("Subscript", content)]; break;
         case "code": content = [node("Code", [attr(), child.text])]; break;
         case "link": content = [node("Link", [attr(), content, [mark.attrs.href, mark.attrs.title ?? ""]])]; break;
       }
@@ -104,13 +108,13 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         node("Para", [node("Math", [node("DisplayMath"), child.textContent])]),
       ]]);
       case "figure": {
-        const { asset, alt, caption: title } = child.attrs.data;
+        const { asset, alt, caption: title, width } = child.attrs.data;
         const extension = /\.(png|jpe?g)$/iu.exec(asset)?.[0].toLowerCase();
         if (!extension) throw new Error(`Use a PNG or JPEG for figure "${asset}".`);
         const path = assets.get(asset) ?? `figures/image-${assets.size + 1}${extension}`;
         assets.set(asset, path);
         return node("Figure", [attr(anchor), caption([label, title || alt].filter(Boolean).join(". ")),
-          [node("Plain", [node("Image", [attr(), text(alt), [path, ""]])])],
+          [node("Plain", [node("Image", [["", [], width ? [["width", `${width}%`]] : []], text(alt), [path, ""]])])],
         ]);
       }
       case "table": return table(child, anchor, label);
@@ -123,7 +127,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     ...(title && { title: node("MetaInlines", text(title)) }),
     ...(authors.length && { author: node("MetaList", authors.map((name) => node("MetaInlines", text(name)))) }),
     ...(abstract && { abstract: node("MetaBlocks", abstract.split(/\n\s*\n/u).map((part) => node("Para", text(part)))) }),
-    lang: node("MetaString", "en-US"),
+    lang: node("MetaString", snapshot.metadata.language),
     "reference-section-title": node("MetaString", "References"),
     "biblio-title": node("MetaString", "References"),
     // Link each in-text citation to its bibliography entry, and DOIs and URLs to their sources.
