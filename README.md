@@ -81,7 +81,9 @@ API keys and header values are kept in the operating system's credential store (
 When a check finishes, its notice says how many tokens it used and about what it cost. **Tools → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
 
 - **Log.** Every request, including failed ones and retries, is logged in `ai-usage.json` beside the manuscript and saved in the project file. The log keeps token counts, model, connection, time, and cost, never any text.
-- **Prices.** SciDoc knows Anthropic's list prices (as of November 2026). For other hosted providers, enter the model's price per million input and output tokens on the connection under **Tools → AI connections**; until you do, SciDoc logs the tokens but not the cost. A price on the connection overrides the list price. Models on this computer count as free.
+- **Prices.** SciDoc estimates costs from [LiteLLM](https://github.com/BerriAI/litellm)'s community price list (MIT licence), which covers thousands of text models from OpenAI, Anthropic, Google, and many gateways, including cheaper rates for cached input. A copy ships with SciDoc, so prices work offline. **Tools → AI connections → Update prices** downloads the latest list from GitHub; that is the only request SciDoc makes for prices, and it sends nothing about you or your documents.
+- **Your own price.** For a model the list doesn't know, or a negotiated rate, enter the price per million input and output tokens on the connection. It takes precedence over the list. Without either, SciDoc logs the tokens but not the cost. Models on this computer count as free.
+- **Refreshing the bundled copy.** Run `npm run prices` before a release.
 - **Estimates.** Each cost uses the price set when the request was made, so later price changes don't rewrite the log. Your provider's bill is the final word.
 
 On Anthropic's own API, checks with Claude Fable 5.2, Fable 5.1, Opus 5.5, Opus 5, or Sonnet 5.5 use server-side fallbacks: if the model declines a request, Anthropic retries it on another model.

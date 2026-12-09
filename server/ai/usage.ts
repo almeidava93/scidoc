@@ -24,7 +24,7 @@ export async function logUsage(workspace: string, enqueue: ReturnType<typeof cre
   kind: string; connection: SavedConnection; usage: TokenUsage; characters: number; ok: boolean;
 }): Promise<UsageEntry> {
   const { connection, usage } = details;
-  const price = priceFor(connection, usage.model);
+  const price = await priceFor(connection, usage.model);
   const entry: UsageEntry = {
     id: randomUUID(),
     at: new Date().toISOString(),
@@ -39,7 +39,7 @@ export async function logUsage(workspace: string, enqueue: ReturnType<typeof cre
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cachedInputTokens: usage.cachedInputTokens,
-    cost: costOf(price, usage.inputTokens, usage.outputTokens),
+    cost: costOf(price, usage),
     priceSource: price?.source ?? null,
     ok: details.ok,
   };

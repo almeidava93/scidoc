@@ -62,8 +62,22 @@ export function AIConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Connection | "new" | null>(null);
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [prices, setPrices] = useState<PriceListInfo | null>(null);
+  const [pricesStatus, setPricesStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => { call<PriceListInfo>("/api/ai/prices").then(setPrices, () => {}); }, []);
+
+  async function updatePrices() {
+    setPricesStatus({ ok: true, message: "Downloading the latest prices…" });
+    try {
+      const next = await call<PriceListInfo>("/api/ai/prices", { body: {} });
+      setPrices(next);
+      setPricesStatus({ ok: true, message: `Updated: prices for ${next.models.toLocaleString()} model${next.models === 1 ? "" : "s"}.` });
+    } catch (failure) {
+      setPricesStatus({ ok: false, message: (failure as Error).message });
+    }
+  }
   useEffect(() => {
     call<Listing>("/api/ai/connections").then(setListing, (failure: Error) => setError(failure.message));
   }, []);
@@ -132,6 +146,15 @@ export function AIConnectionsDialog({ onClose }: { onClose: () => void }) {
               </li>
             ))}
           </ul>
+          <div className="ai-prices-info">
+            <p className="ai-note">
+              Costs are estimated from <a href="https://github.com/BerriAI/litellm" target="_blank" rel="noreferrer">LiteLLM</a>'s
+              community price list{prices && `, ${prices.source === "bundled" ? "included with SciDoc" : "downloaded"} on ${dateOnly.format(new Date(prices.updated))}`}.
+              A price set on a connection takes precedence.
+            </p>
+            <button type="button" onClick={updatePrices} disabled={pricesStatus?.message.endsWith("…")}>Update prices</button>
+            {pricesStatus && <p role={pricesStatus.ok ? "status" : "alert"} className={pricesStatus.ok ? "ai-result" : "ai-result field-error"}>{pricesStatus.message}</p>}
+          </div>
           <div className="dialog-actions">
             <button type="button" className="primary-button" onClick={() => setEditing("new")}>Add connection</button>
           </div>
@@ -151,6 +174,10 @@ function inputOf(connection: Connection) {
 }
 
 const hidden = "••••";
+const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
+type PriceListInfo = { source: "bundled" | "downloaded"; updated: string; models: number };
+type ListPrice = { name: string; input: number; output: number; cachedInput: number | null };
 
 /** Both prices or neither: the server ignores a price with only one half. */
 function parsePrices(inputPrice: string, outputPrice: string) {
@@ -188,12 +215,18 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
   const [organization, setOrganization] = useState(existing?.organization ?? "");
   const [inputPrice, setInputPrice] = useState(existing?.inputPrice?.toString() ?? "");
   const [outputPrice, setOutputPrice] = useState(existing?.outputPrice?.toString() ?? "");
-  const [listPrices, setListPrices] = useState<Record<string, { input: number; output: number }>>({});
-  useEffect(() => {
-    call<{ anthropic: Record<string, { input: number; output: number }> }>("/api/ai/prices").then(({ anthropic }) => setListPrices(anthropic), () => {});
-  }, []);
+  const [listPrice, setListPrice] = useState<ListPrice | null>(null);
   const [headers, setHeaders] = useState(existing?.headers.map((header) => `${header}: ${hidden}`).join("\n") ?? "");
   const [model, setModel] = useState(existing?.model ?? providerOf("anthropic").model);
+  // The price list's price for the model, shown as the price fields' placeholders.
+  useEffect(() => {
+    setListPrice(null);
+    if (!model || provider === "ollama") return;
+    const timer = window.setTimeout(() => {
+      call<{ price: ListPrice | null }>(`/api/ai/prices?${new URLSearchParams({ provider, model })}`).then(({ price }) => setListPrice(price), () => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [provider, model]);
   const [models, setModels] = useState<Model[]>([]);
   /** Whether the user is typing a model name instead of choosing one from the provider's list. */
   const [typing, setTyping] = useState(false);
@@ -202,7 +235,6 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const info = providerOf(provider);
-  const listPrice = provider === "anthropic" ? listPrices[model] : undefined;
   const local = /^https?:\/\/(localhost|127\.|\[::1\])/u.test(baseUrl || info.baseUrl);
   const savedKey = existing?.provider === provider ? existing.key : null;
 
@@ -338,7 +370,7 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
           <label>Output<input type="number" min="0" step="any" inputMode="decimal" value={outputPrice}
             placeholder={listPrice ? String(listPrice.output) : "Unknown"} onChange={(event) => setOutputPrice(event.target.value)} /></label>
           <p className="ai-key-state">
-            {listPrice ? "Empty uses Anthropic's list price for this model (as of November 2026)."
+            {listPrice ? `Empty uses the price list's price for ${listPrice.name}.`
               : local ? "Empty counts this connection as free, because it runs on this computer."
                 : "Without a price, SciDoc logs the tokens but not the cost. Use your provider's price list."}
           </p>

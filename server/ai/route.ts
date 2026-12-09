@@ -7,7 +7,7 @@ import {
   addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
   removeConnection, resolve, secretStoreName,
 } from "./connections.ts";
-import { anthropicListPrices } from "./pricing.ts";
+import { currentPriceList, listPrice, updatePriceList } from "./price-list.ts";
 import { ProviderError, listModels, newUsage, testConnection } from "./providers.ts";
 import { loadUsage, logUsage } from "./usage.ts";
 
@@ -18,7 +18,8 @@ import { loadUsage, logUsage } from "./usage.ts";
  * /api/ai/models, /api/ai/test      POST a draft from the dialog (with connectionId when editing).
  * /api/ai/check                     POST paragraphs to check with a connection (the default unless named).
  * /api/ai/usage                     GET the document's request log and its totals per provider and model.
- * /api/ai/prices                    GET the list prices SciDoc knows.
+ * /api/ai/prices                    GET the price list's date and size, or with ?provider=&model= one model's price;
+ *                                   POST to download the latest list (the only request SciDoc makes for prices).
  *
  * Keys only ever travel from the browser to this server. Every request must come from SciDoc's own
  * page, and writes must be JSON, so another website cannot add, change, or use a connection.
@@ -110,7 +111,24 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         const { file } = await loadUsage(getWorkspace());
         return send(200, { ...summarizeUsage(file), entries: file.entries.slice(-200).reverse() });
       }
-      if (path === "/api/ai/prices" && request.method === "GET") return send(200, { anthropic: anthropicListPrices });
+      if (path === "/api/ai/prices") {
+        if (request.method === "POST") {
+          await body();
+          try {
+            await updatePriceList();
+          } catch (error) {
+            throw new ProviderError(`SciDoc could not update the prices: ${(error as Error).message}`);
+          }
+        } else if (request.method !== "GET") {
+          return send(405, { error: "Use GET or POST." });
+        }
+        const query = new URL(request.url ?? "", "http://scidoc").searchParams;
+        if (request.method === "GET" && query.has("model")) {
+          return send(200, { price: await listPrice(query.get("provider") ?? "", query.get("model") ?? "") });
+        }
+        const { list, source } = await currentPriceList();
+        return send(200, { source, updated: list.updated, models: Object.keys(list.models).length });
+      }
       return send(404, { error: "Unknown AI route." });
     } catch (error) {
       if (error instanceof NotFound) return send(404, { error: error.message });

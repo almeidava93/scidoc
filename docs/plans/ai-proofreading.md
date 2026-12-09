@@ -1,6 +1,6 @@
 # Plan: AI proofreading with any provider
 
-Status: phase 1 (connections) and phase 2 (checking a selection or section) are built, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **Tools → AI usage in this document**). Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
+Status: phase 1 (connections) and phase 2 (checking a selection or section) are built, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **Tools → AI usage in this document**), priced from a bundled copy of LiteLLM's price list that **Update prices** can refresh. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
 
 ## Goal
 

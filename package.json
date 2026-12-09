@@ -10,6 +10,7 @@
     "dev": "tsx server/dev.ts",
     "postinstall": "tsx scripts/install-tools.ts",
     "tools": "tsx scripts/install-tools.ts",
+    "prices": "tsx scripts/update-prices.ts",
     "lint": "biome lint --error-on-warnings client server shared scripts tests vite.config.ts playwright.config.ts",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",

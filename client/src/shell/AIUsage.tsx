@@ -98,8 +98,8 @@ export function AIUsageDialog({ onClose }: { onClose: () => void }) {
             ))}
           </ol>
           <p className="ai-note">
-            Costs are estimates from the tokens each provider reported and the prices set when the request was made: Anthropic's list
-            prices, or the price on the connection. Your provider's bill is the final word. The log is saved with this document.
+            Costs are estimates from the tokens each provider reported and the prices when the request was made: the price on the
+            connection, or else LiteLLM's community price list. Your provider's bill is the final word. The log is saved with this document.
           </p>
         </>
       )}
