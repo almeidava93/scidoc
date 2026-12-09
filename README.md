@@ -31,6 +31,12 @@ Type authors under the title and press Enter after each. Click an author to add 
 
 Click a heading in the **Outline** panel to jump to it; the panel highlights the section you are editing. Hover a heading and use the arrows to move a section among its siblings, including its content and subsections. From a body paragraph, use **Cross-reference** to insert a link to a section, equation, figure, or table. Moving sections with the outline preserves link targets and recalculates the visible numbers. Removing a target leaves a visible missing reference.
 
+### Appendix
+
+Choose **Insert → Appendix**, or type `/appendix`, to start the appendix after the paragraph holding the cursor. Everything after it belongs to the appendix: sections are lettered (A, A.1, B), and figures, tables, and equations are numbered within each appendix (Figure A1, Table B2). Cross-references follow, such as Appendix A or Table A1. Click the appendix's title, "Appendix" at first, to rename it, for example to "Supplementary material". A manuscript has one appendix; choosing **Insert → Appendix** again goes to it, and deleting it returns its content to the body. In the outline, sections move within the body or within the appendix, not between them.
+
+Exports put the references before the appendix, then start the appendix on a new page under its title. In Word, appendix letters and A1-style numbers are fields like the rest. In LaTeX, the bibliography is printed before the appendix, and each appendix figure and table sets its counter so LaTeX numbers it the same way.
+
 Use **Figure** in the formatting toolbar to upload a PNG or JPEG (up to 10 MiB) and add alt text and a caption. SciDoc copies the image into the workspace's `figures` directory and keeps its path with the manuscript, Git versions, and exports.
 Select a figure in the manuscript and choose **Edit figure** to change its caption, alt text, or image while keeping cross-references to it. The dialog reports missing and unused image files relative to the last saved manuscript; it never deletes files automatically.
 

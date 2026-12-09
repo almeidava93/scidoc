@@ -1,6 +1,6 @@
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, Selection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { collectTargets, targetAnchor, targetHref, type Target } from "../../shared/structure.ts";
@@ -57,9 +57,37 @@ export function getTargets(editor: Editor) {
 
 type Direction = -1 | 1;
 
+/** Where the appendix starts, or -1 without one. It can only sit at the top level. */
+export function appendixPosition(doc: DocumentNode) {
+  let position = -1;
+  doc.forEach((node, offset) => { if (node.type.name === "appendix") position = offset; });
+  return position;
+}
+
+/**
+ * Starts the appendix after the block holding the cursor, with an empty first appendix heading to type in.
+ * A manuscript has one appendix, so with one already there this selects it instead.
+ */
+export function insertAppendix(editor: Editor) {
+  const { doc, schema, selection } = editor.state;
+  const existing = appendixPosition(doc);
+  if (existing >= 0) {
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(doc, existing)).scrollIntoView());
+    editor.view.focus();
+    return;
+  }
+  const position = selection.$from.depth === 0 ? selection.from : selection.$from.after(1);
+  const tr = editor.state.tr.insert(position, [schema.nodes.appendix.create(), schema.nodes.heading.create({ level: 1 })]);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(position + 2))).scrollIntoView();
+  editor.view.dispatch(tr);
+  editor.view.focus();
+}
+
 function sibling(headings: Target[], index: number, direction: Direction) {
   const level = headings[index].level;
   for (let candidate = index + direction; headings[candidate]; candidate += direction) {
+    // Sections move within the body or within the appendix, not across the start of the appendix.
+    if (headings[candidate].appendix !== headings[index].appendix) return -1;
     const candidateLevel = headings[candidate].level;
     if (candidateLevel < level) return -1;
     if (candidateLevel === level) return candidate;
@@ -85,7 +113,9 @@ export function moveSection(editor: Editor, id: string, direction: Direction) {
 
   const first = headings[Math.min(index, neighbor)];
   const second = headings[Math.max(index, neighbor)];
-  const end = headings.find(({ pos, level }) => pos > second.pos && level <= second.level)?.pos ?? doc.content.size;
+  const appendix = appendixPosition(doc);
+  const end = headings.find(({ pos, level }) => pos > second.pos && level <= second.level)?.pos
+    ?? (appendix > second.pos ? appendix : doc.content.size);
   const firstSection = doc.slice(first.pos, second.pos).content;
   const secondSection = doc.slice(second.pos, end).content;
   tr.replaceWith(first.pos, end, secondSection.append(firstSection));

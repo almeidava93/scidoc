@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { newManuscript } from "../shared/manuscript.ts";
+import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
@@ -89,7 +89,7 @@ test.describe("on the shared test workspace", () => {
       ["Mira Chen", "Cite the 2019 and 2021 drift studies here."], ["Mira Chen", "Added it to the references."],
     ]);
     const saved = await (await request.get("/api/manuscript")).json();
-    expect(saved.schemaVersion).toBe(4);
+    expect(saved.schemaVersion).toBe(currentSchemaVersion);
     expect(commentMarks(saved)).toEqual([file.threads[0].id]);
 
     if (pandocAvailable) {

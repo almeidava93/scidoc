@@ -40,7 +40,7 @@ function manuscript(reordered: boolean): ManuscriptSnapshot {
     ] },
   ];
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     citationStyle: "vancouver",
     metadata: { title: "Comparing Two Measurement Protocols", authors: [
       { name: "Mira Chen", degrees: "MD, PhD", email: "mira.chen@example.org", orcid: "0000-0002-1825-0097",

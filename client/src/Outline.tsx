@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { targetHref } from "../../shared/structure.ts";
 import { currentSection } from "./shell/StatusBar.tsx";
@@ -17,8 +18,9 @@ export function Outline({ editor, disabled }: { editor: Editor; disabled: boolea
       <h2>Outline</h2>
       {sections.length === 0 ? <p>Headings you add appear here.</p> : (
         <ul>
-          {sections.map(({ id, title, level, number }) => (
-            <li key={id} data-level={level} className={id === current ? "current" : undefined}>
+          {sections.map(({ id, title, level, number, appendix }, index) => (<Fragment key={id}>
+            {appendix && !sections[index - 1]?.appendix && <li className="outline-appendix">Appendix</li>}
+            <li data-level={level} className={id === current ? "current" : undefined}>
               <a href={targetHref(id)} aria-current={id === current ? "location" : undefined}>
                 <span className="outline-number">{number}</span> {title}
               </a>
@@ -27,7 +29,7 @@ export function Outline({ editor, disabled }: { editor: Editor; disabled: boolea
                 <button type="button" aria-label={`Move ${title} down`} disabled={disabled || !moves.get(id)?.down} onClick={() => moveSection(editor, id, 1)}>↓</button>
               </div>
             </li>
-          ))}
+          </Fragment>))}
         </ul>
       )}
     </nav>

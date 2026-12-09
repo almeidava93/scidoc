@@ -5,6 +5,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import { proofingSegments } from "./proofing.ts";
+import { appendixPosition } from "../structure.ts";
 import { currentSection } from "./StatusBar.tsx";
 
 /**
@@ -207,12 +208,20 @@ export function sectionAround(editor: Editor, position: number) {
     from = section.pos;
     level = doc.nodeAt(section.pos)?.attrs.level ?? 1;
   }
+  // The start of the appendix ends a section, and text between it and the first appendix heading is its own part.
+  const appendix = appendixPosition(doc);
+  if (appendix >= 0 && position > appendix && from < appendix) {
+    from = appendix + 1;
+    level = 0;
+  }
   let to = doc.content.size;
   doc.forEach((node, offset) => {
-    if (offset <= from || to !== doc.content.size || node.type.name !== "heading") return;
-    if (!section || (node.attrs.level as number) <= level) to = offset;
+    if (offset <= from || to !== doc.content.size) return;
+    if (node.type.name === "appendix") to = offset;
+    else if (node.type.name === "heading" && (level === 0 || (node.attrs.level as number) <= level)) to = offset;
   });
-  return { from, to, what: section ? `“${section.title}”` : "the text before the first heading" };
+  const what = level ? `“${section?.title}”` : from > 0 ? "the start of the appendix" : "the text before the first heading";
+  return { from, to, what };
 }
 
 /** About 1,500 words of English per request. */

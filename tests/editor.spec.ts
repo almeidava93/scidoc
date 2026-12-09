@@ -134,7 +134,7 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   expect(reloaded.headers().etag).toBe(saved.headers().etag);
   // A schema version 1 snapshot is migrated on save to the current version, which adds the document language
   // and turns author names into authors with details.
-  const migrated = { ...manuscript, schemaVersion: 4, metadata: { ...manuscript.metadata, language: "en-US",
+  const migrated = { ...manuscript, schemaVersion: 5, metadata: { ...manuscript.metadata, language: "en-US",
     authors: manuscript.metadata.authors.map((name) => ({ name, affiliations: [] })) } };
   expect(await reloaded.json()).toMatchObject(migrated);
   const onDisk = await readFile(".scidoc/test-workspace/manuscript.json", "utf8");
@@ -147,7 +147,7 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   expect(stale.status()).toBe(412);
   const invalid = await request.put("/api/manuscript", {
     headers: { "If-Match": saved.headers().etag },
-    data: { ...migrated, schemaVersion: 5 },
+    data: { ...migrated, schemaVersion: 6 },
   });
   expect(invalid.status()).toBe(422);
   const invalidEquation = await request.put("/api/manuscript", {

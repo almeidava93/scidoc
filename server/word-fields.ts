@@ -16,6 +16,16 @@ const field = (instruction: string, cached: string) => [
 ].join("");
 
 function numberedField(target: Target, parent?: Target) {
+  if (target.appendix && target.kind === "heading" && target.level === 1) {
+    // Appendices count A, B, C in a sequence of their own, apart from the body's sections.
+    return field("SEQ Appendix \\* ALPHABETIC", target.number);
+  }
+  if (target.appendix && target.kind !== "heading") {
+    // Figure A2: the appendix letter, then a count kept for each appendix, such as SEQ FigureA.
+    const letter = /^[A-Z]+/u.exec(target.number)?.[0] ?? "A";
+    const sequence = `${target.kind[0].toUpperCase()}${target.kind.slice(1)}${letter}`;
+    return `<w:r><w:t>${letter}</w:t></w:r>${field(`SEQ ${sequence}`, target.number.slice(letter.length))}`;
+  }
   const sequence = target.kind === "heading" ? `Section${target.level}` : target.kind[0].toUpperCase() + target.kind.slice(1);
   const local = target.number.split(".").at(-1) ?? target.number;
   const implicit = target.kind === "heading" && target.level > 1 ? target.number.split(".").slice(0, -1).join(".") : "";
@@ -64,7 +74,10 @@ export function updateableWordFields(docx: Buffer, snapshot: ManuscriptSnapshot)
     const style = target.kind === "heading" ? `Heading${target.level}`
       : target.kind === "figure" ? "ImageCaption" : target.kind === "table" ? "TableCaption" : "BodyText";
     const paragraphs = [...region.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/gu)];
-    const paragraph = paragraphs.find(([text]) => text.includes(`w:pStyle w:val="${style}"`) && (target.kind !== "equation" || text.includes("Equation ")));
+    // An equation's label is body text, styled First Paragraph when it follows a heading.
+    const styles = target.kind === "equation" ? [style, "FirstParagraph"] : [style];
+    const paragraph = paragraphs.find(([text]) => styles.some((name) => text.includes(`w:pStyle w:val="${name}"`))
+      && (target.kind !== "equation" || text.includes("Equation ")));
     if (!paragraph || paragraph.index === undefined) throw new Error(`Word export lost the ${target.kind} paragraph for ${target.id}.`);
     const updated = replaceNumber(paragraph[0], target, wrapper);
     region = region.slice(0, paragraph.index) + updated + region.slice(paragraph.index + paragraph[0].length);
@@ -77,8 +90,9 @@ export function updateableWordFields(docx: Buffer, snapshot: ManuscriptSnapshot)
   for (const target of targets) {
     const anchor = escapeXml(wordAnchor(target.id));
     const pattern = new RegExp(`<w:hyperlink w:anchor="${escapeRegex(anchor)}">[\\s\\S]*?<\\/w:hyperlink>`, "gu");
-    const kind = target.kind === "heading" ? "Section" : target.kind[0].toUpperCase() + target.kind.slice(1);
-    const display = `${kind} ${target.number}`;
+    // "Section", "Appendix", "Figure" and so on: the label without its number.
+    const kind = target.label.slice(0, -target.number.length).trim();
+    const display = target.label;
     document = document.replace(pattern, `<w:hyperlink w:anchor="${anchor}"><w:r><w:rPr><w:rStyle w:val="Hyperlink" /></w:rPr><w:t xml:space="preserve">${kind} </w:t></w:r>${field(`REF ${numberBookmark(target.id)} \\h`, target.number)}</w:hyperlink>`);
     if (document.includes(`<w:hyperlink w:anchor="${anchor}">`) && !document.includes(`REF ${numberBookmark(target.id)}`)) {
       throw new Error(`Word export could not create the cross-reference ${display}.`);

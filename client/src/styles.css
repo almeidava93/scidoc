@@ -483,6 +483,14 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .paper :where([data-cross-reference]) a { color: inherit; }
 .paper .missing-reference { color: var(--danger); text-decoration: underline dotted; }
 .paper [data-target-id] { scroll-margin-block-start: 1rem; }
+.paper .appendix-break { display: grid; gap: 0.2rem; margin-block: 2.5rem 1rem; padding-top: 1.25rem; border-top: 2px solid var(--border-strong); }
+.paper .appendix-title { width: 100%; margin-left: -0.25rem; padding: 0.1rem 0.25rem; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text); font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 1.55rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; }
+.paper .appendix-title:where(:hover:not(:read-only)) { border-color: var(--border); }
+.paper .appendix-title:where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.paper .appendix-note { color: var(--muted); font: 0.8rem/1.4 "Segoe UI", system-ui, sans-serif; }
+.paper .appendix-break.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+.outline .outline-appendix { display: block; margin-top: 0.6rem; padding: 0.35rem 0.4rem 0.2rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.outline .outline-appendix:where(:hover) { background: none; }
 
 .bibliography { padding: 1rem 0 0; border-top: 1px solid var(--hairline); overflow-wrap: anywhere; font-family: Georgia, serif; }
 .bibliography h2 { font: 700 1.25rem/1.3 Inter, "Segoe UI", system-ui, sans-serif; }

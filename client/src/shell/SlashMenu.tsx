@@ -3,6 +3,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
+import { insertAppendix } from "../structure.ts";
 import { editInlineMath, insertFootnote } from "./scientific.tsx";
 
 type Range = { from: number; to: number };
@@ -75,6 +76,8 @@ export const slashCommands: Command[] = [
     run: (editor, range) => deleted(editor, range).setCodeBlock().run() },
   { title: "Horizontal line", description: "Separator", icon: "minus", keywords: "divider rule line hr separator",
     run: (editor, range) => deleted(editor, range).setHorizontalRule().run() },
+  { title: "Appendix", description: "Lettered sections after the references", icon: "outline", keywords: "appendix supplementary supplement annex",
+    run: (editor, range) => { deleted(editor, range).run(); insertAppendix(editor); } },
 ];
 
 export function filterSlashCommands(query: string) {

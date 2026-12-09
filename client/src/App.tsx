@@ -15,7 +15,7 @@ import { CitationPreview, getBibliography, updateCitationPreview } from "./citat
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { duplicateReference } from "./references.ts";
-import { ManuscriptStructure } from "./structure.ts";
+import { appendixPosition, insertAppendix, ManuscriptStructure } from "./structure.ts";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
 import { Versions } from "./Versions.tsx";
 import { FigureDialog } from "./FigureDialog.tsx";
@@ -747,6 +747,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }), []);
   const run = () => editor?.chain().focus();
   const block = editor ? blockStyle(editor) : "paragraph";
+  const hasAppendix = editor ? appendixPosition(editor.state.doc) >= 0 : false;
   const menus: Menu[] = [
     { label: "File", items: [
       { label: live ? "Save manuscript" : "Save", shortcut: `${mod}S`, disabled: !canSave, onSelect: () => void save() },
@@ -807,6 +808,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { separator: true },
       { label: "Code block", onSelect: () => run()?.setCodeBlock().run() },
       { label: "Horizontal line", onSelect: () => run()?.setHorizontalRule().run() },
+      { separator: true },
+      { label: "Appendix", description: hasAppendix ? "Already in this manuscript: go to it" : "Lettered sections after the references",
+        onSelect: () => editor && insertAppendix(editor) },
     ] },
     { label: "Format", items: [
       { label: "Body text", shortcut: `${mod}Alt+0`, checked: block === "paragraph", onSelect: () => editor && setBlockStyle(editor, "paragraph") },

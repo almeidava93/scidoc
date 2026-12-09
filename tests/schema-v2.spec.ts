@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
-import { newManuscript } from "../shared/manuscript.ts";
+import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
@@ -35,7 +35,7 @@ test("opens a manuscript saved with schema version 1 and upgrades it on save", a
   await page.keyboard.type(" Edited later.");
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   const saved = JSON.parse(await readFile(`${workspace}/manuscript.json`, "utf8"));
-  expect(saved.schemaVersion).toBe(4);
+  expect(saved.schemaVersion).toBe(currentSchemaVersion);
   expect(saved.metadata).toEqual({ title: "An older manuscript", authors: [{ name: "Mira Chen", affiliations: [] }], abstract: "", language: "en-US" });
 });
 

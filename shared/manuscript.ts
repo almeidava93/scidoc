@@ -1,6 +1,7 @@
 import { getSchema, type JSONContent, Mark, Node, Extension } from "@tiptap/core";
 import { TableKit } from "@tiptap/extension-table";
 import { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import Document from "@tiptap/extension-document";
 import StarterKit from "@tiptap/starter-kit";
 import { z } from "zod";
 
@@ -148,6 +149,78 @@ const Figure = Node.create({
     ];
   },
 });
+
+export const defaultAppendixTitle = "Appendix";
+
+/**
+ * Starts the appendix (schema v5). Sections after it are lettered A, B, C, their figures, tables and equations
+ * are numbered A1, A2, and exports put the references before it. The document allows one, at the top level.
+ */
+export const Appendix = Node.create({
+  name: "appendix",
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { title: {
+      default: defaultAppendixTitle,
+      validate: validateWith(z.string().trim().min(1).max(120)),
+      parseHTML: (element) => element.getAttribute("data-appendix")?.trim() || defaultAppendixTitle,
+      renderHTML: (attrs) => ({ "data-appendix": attrs.title }),
+    } };
+  },
+  parseHTML() { return [{ tag: "div[data-appendix]" }]; },
+  renderHTML({ node, HTMLAttributes }) {
+    return ["div", HTMLAttributes, node.attrs.title];
+  },
+  addNodeView() {
+    return ({ node: initial, getPos, editor }) => {
+      let node = initial;
+      const dom = document.createElement("div");
+      dom.className = "appendix-break";
+      dom.contentEditable = "false";
+      const title = document.createElement("input");
+      title.className = "appendix-title";
+      title.setAttribute("aria-label", "Appendix title");
+      title.maxLength = 120;
+      title.value = node.attrs.title;
+      title.readOnly = !editor.isEditable;
+      const note = document.createElement("small");
+      note.className = "appendix-note";
+      note.textContent = "Sections below are lettered A, B, C. Exports put the references before the appendix.";
+      dom.append(title, note);
+      title.addEventListener("change", () => {
+        const position = getPos();
+        const value = title.value.trim().slice(0, 120) || defaultAppendixTitle;
+        title.value = value;
+        if (typeof position !== "number" || value === node.attrs.title || !editor.isEditable) return;
+        editor.view.dispatch(editor.state.tr.setNodeAttribute(position, "title", value));
+      });
+      title.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === "Escape") {
+          event.preventDefault();
+          if (event.key === "Escape") title.value = node.attrs.title;
+          title.blur();
+          editor.commands.focus();
+        }
+      });
+      return {
+        dom,
+        update(next) {
+          if (next.type !== node.type) return false;
+          node = next;
+          if (globalThis.document.activeElement !== title) title.value = next.attrs.title;
+          title.readOnly = !editor.isEditable;
+          return true;
+        },
+        stopEvent: (event) => event.target === title,
+        ignoreMutation: () => true,
+      };
+    };
+  },
+});
+
+/** The body, then optionally the appendix and what follows it. */
+const ManuscriptDocument = Document.extend({ content: "block+ (appendix block*)?" });
 
 /** Superscript and subscript exclude each other, like in Word. */
 export const Superscript = Mark.create({
@@ -320,7 +393,9 @@ const ScientificAttributes = Extension.create({
 });
 
 export const manuscriptExtensions = [
-  StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+  StarterKit.configure({ document: false, heading: { levels: [1, 2, 3] } }),
+  ManuscriptDocument,
+  Appendix,
   TableKit,
   ScientificAttributes,
   Citation,
@@ -351,7 +426,7 @@ export const citationStyleSchema = z.enum([
 /** BCP 47 language tag, such as en-US or pt-BR. Drives spellcheck and the exported document language. */
 export const languageTag = z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
 export const defaultLanguage = "en-US";
-export const currentSchemaVersion = 4;
+export const currentSchemaVersion = 5;
 
 const metadataV1 = z.strictObject({
   title: z.string(),
@@ -432,6 +507,7 @@ export function newManuscript(): ManuscriptSnapshot {
  * - 1 → 2 only adds content; the metadata gains the default document language.
  * - 2 → 3 only adds the comment anchor mark, so a version 2 document is already valid.
  * - 3 → 4 adds text colour, font size, and highlight marks, and turns author names into authors with details.
+ * - 4 → 5 only adds the appendix, so a version 4 document is already valid.
  */
 export function migrateManuscript(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
@@ -451,6 +527,7 @@ export function migrateManuscript(value: unknown): unknown {
       : metadata?.authors;
     current = { ...current, schemaVersion: 4, metadata: { ...metadata, authors } };
   }
+  if (current.schemaVersion === 4) current = { ...current, schemaVersion: 5 };
   return current;
 }
 
