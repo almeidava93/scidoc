@@ -13,6 +13,11 @@ const caption = (value: string) => [null, value ? [node("Plain", text(value))] :
 const mapChildren = <T>(parent: ManuscriptNode, convert: (child: ManuscriptNode) => T) =>
   Array.from({ length: parent.childCount }, (_, index) => convert(parent.child(index)));
 
+const referencesTitle = "References";
+
+/** Where the LaTeX bundle prints its bibliography when the manuscript has an appendix. */
+export const latexBibliographyMarker = "%% scidoc: bibliography before the appendix";
+
 export function wordAnchor(id: string) {
   const anchor = targetAnchor(id);
   return anchor.length <= 40 && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(anchor)
@@ -52,7 +57,9 @@ function styleRun(content: PandocNode[], look: RunLook, format: "latex" | "docx"
 export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], numberCaptions: boolean,
   citationKey: (referenceId: string) => string = (referenceId) => referenceId, format: "latex" | "docx" = numberCaptions ? "docx" : "latex",
   /** Use SciDoc's house style, for LaTeX when the profile has no template of its own. */
-  house = false) {
+  house = false,
+  /** Pandoc's citeproc renders the references; otherwise BibLaTeX or natbib print them from references.bib. */
+  citeproc = true) {
   const document = manuscriptDocument(snapshot.document);
   /** Word character styles used by coloured, resized, or highlighted text. */
   const runStyles = new Map<string, RunLook>();
@@ -60,6 +67,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
   const targets = collectTargets(document);
   const referenceIds = new Set(snapshot.references.map(({ id }) => id));
   const assets = new Map<string, string>();
+  const rawBlock = (latex: string) => node("RawBlock", ["latex", latex]);
 
   function inlines(parent: ManuscriptNode) {
     return mapChildren(parent, inline).flat();
@@ -150,22 +158,54 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         ...(target ? [node("Para", text(target.label))] : []),
         node("Para", [node("Math", [node("DisplayMath"), child.textContent])]),
       ]]);
-      case "figure": {
-        const { asset, alt, caption: title, width } = child.attrs.data;
-        const extension = /\.(png|jpe?g)$/iu.exec(asset)?.[0].toLowerCase();
-        if (!extension) throw new Error(`Use a PNG or JPEG for figure "${asset}".`);
-        const path = assets.get(asset) ?? `figures/image-${assets.size + 1}${extension}`;
-        assets.set(asset, path);
-        return node("Figure", [attr(anchor), caption([label, title || alt].filter(Boolean).join(". ")),
-          [node("Plain", [node("Image", [["", [], width ? [["width", `${width}%`]] : []], text(alt), [path, ""]])])],
-        ]);
-      }
-      case "table": return table(child, anchor, label);
+      case "figure": return appendixCounter(child, target, figure(child, anchor, label));
+      case "table": return appendixCounter(child, target, table(child, anchor, label));
       default: throw new Error(`Unsupported manuscript content: ${child.type.name}.`);
     }
   }
 
-  const blocks = mapChildren(document, block);
+  /**
+   * LaTeX numbers figures and tables itself, so each one in the appendix sets its counter to match SciDoc's
+   * number, such as A2. \theH… keeps hyperref's link targets apart from the body's Figure 2.
+   */
+  function appendixCounter(child: ManuscriptNode, target: ReturnType<typeof targets.get>, content: PandocNode) {
+    if (format !== "latex" || !target?.appendix) return content;
+    const counter = child.type.name;
+    const letter = /^[A-Z]+/u.exec(target.number)?.[0] ?? "A";
+    const count = Number(target.number.slice(letter.length));
+    return node("Div", [attr(), [rawBlock([
+      `\\setcounter{${counter}}{${count - 1}}`,
+      `\\renewcommand{\\the${counter}}{${letter}\\arabic{${counter}}}`,
+      `\\def\\theH${counter}{appendix.${letter}.\\arabic{${counter}}}`,
+    ].join("")), content]]);
+  }
+
+  function figure(child: ManuscriptNode, anchor: string, label?: string) {
+    const { asset, alt, caption: title, width } = child.attrs.data;
+    const extension = /\.(png|jpe?g)$/iu.exec(asset)?.[0].toLowerCase();
+    if (!extension) throw new Error(`Use a PNG or JPEG for figure "${asset}".`);
+    const path = assets.get(asset) ?? `figures/image-${assets.size + 1}${extension}`;
+    assets.set(asset, path);
+    return node("Figure", [attr(anchor), caption([label, title || alt].filter(Boolean).join(". ")),
+      [node("Plain", [node("Image", [["", [], width ? [["width", `${width}%`]] : []], text(alt), [path, ""]])])],
+    ]);
+  }
+
+  /** The references, then the appendix on a new page under its own unnumbered heading. */
+  function appendixStart(child: ManuscriptNode): PandocNode[] {
+    let cites = false;
+    document.descendants((node) => { cites ||= node.type.name === "citation"; return !cites; });
+    return [
+      // Citeproc fills the refs div but titles only a bibliography at the end, so this one gets its heading here.
+      // The LaTeX bundle moves \printbibliography or \bibliography, which carry their own title, to the marker.
+      ...(citeproc && cites ? [node("Header", [1, ["scidoc-references", ["unnumbered"], []], text(referencesTitle)])] : []),
+      citeproc ? node("Div", [["refs", [], []], []]) : rawBlock(latexBibliographyMarker),
+      format === "docx" ? node("RawBlock", ["openxml", '<w:p><w:r><w:br w:type="page" /></w:r></w:p>']) : rawBlock("\\clearpage"),
+      node("Header", [1, ["scidoc-appendix", ["unnumbered"], []], text(child.attrs.title)]),
+    ];
+  }
+
+  const blocks = mapChildren(document, (child) => child.type.name === "appendix" ? appendixStart(child) : [block(child)]).flat();
   const { title, authors, abstract } = snapshot.metadata;
   const affiliations = numberAffiliations(authors);
   const marksOf = (author: (typeof authors)[number]) =>
@@ -200,7 +240,6 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
   });
   // The house style sets its own journal-style title block at the start of the document.
   const latexHouse = format === "latex" && house;
-  const rawBlock = (latex: string) => node("RawBlock", ["latex", latex]);
   const titleBlock = latexHouse ? [
     ...(title ? [node("Plain", [raw("\\scidoctitle{"), ...text(title), raw("}")])] : []),
     ...(authors.length ? [rawBlock("\\begin{scidocauthors}"), node("Plain", authors.flatMap((author, index) => {
@@ -250,8 +289,8 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
       ].join("\n"))])]),
     }),
     lang: node("MetaString", snapshot.metadata.language),
-    "reference-section-title": node("MetaString", "References"),
-    "biblio-title": node("MetaString", "References"),
+    "reference-section-title": node("MetaString", referencesTitle),
+    "biblio-title": node("MetaString", referencesTitle),
     // Link each in-text citation to its bibliography entry, and DOIs and URLs to their sources.
     "link-citations": node("MetaBool", true),
     "link-bibliography": node("MetaBool", true),

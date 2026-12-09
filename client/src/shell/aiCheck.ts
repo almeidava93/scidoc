@@ -5,6 +5,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import { proofingSegments } from "./proofing.ts";
+import { appendixPosition } from "../structure.ts";
 import { currentSection } from "./StatusBar.tsx";
 
 /**
@@ -23,14 +24,30 @@ export type AISuggestion = {
   explanation: string;
   /** The connection's name and model, shown with the suggestion. */
   source: string;
+  /** For an edit an AI comment proposed: its thread and comment. */
+  threadId?: string;
+  commentId?: string;
 };
+
+type Decision = (suggestion: AISuggestion, status: "accepted" | "ignored") => void;
+let decided: Decision | null = null;
+
+/** Hears when the author accepts or ignores a suggestion that came from an AI comment, to record it there. */
+export function onCommentEditDecided(listener: Decision | null) {
+  decided = listener;
+}
+
+function decide(suggestion: AISuggestion, status: "accepted" | "ignored") {
+  if (suggestion.commentId) decided?.(suggestion, status);
+}
 
 export type AIConnectionSummary = {
   id: string; name: string; provider: string; model: string; host: string; local: boolean;
   inputPrice?: number | null; outputPrice?: number | null;
 };
 
-const placeholder = "￼";
+/** Stands for a citation, cross-reference, maths or other inline atom in suggestion text. */
+export const placeholder = "￼";
 export const aiSuggestionsKey = new PluginKey<DecorationSet>("aiSuggestions");
 /** Tells apart the pieces of one suggestion (split around a citation, say) from separate suggestions. */
 let nextId = 1;
@@ -39,7 +56,7 @@ type Meta = { add?: AISuggestion[]; remove?: AISuggestion; clear?: true };
 const isCode = (node: DocumentNode) => node.marks.some((mark) => mark.type.name === "code");
 
 /** The text of a range as the check saw it: atoms such as citations and maths are one placeholder each. */
-function rangeText(doc: DocumentNode, from: number, to: number) {
+export function rangeText(doc: DocumentNode, from: number, to: number) {
   let text = "";
   doc.nodesBetween(from, to, (node, position) => {
     if (node.isText && !isCode(node)) {
@@ -117,7 +134,13 @@ function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
 
 export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
   removeSuggestion(editor, suggestion);
-  editor.commands.focus();
+  decide(suggestion, "ignored");
+  editor.commands.focus(null, { scrollIntoView: false });
+}
+
+/** Shows suggestions, such as edits AI comments propose. */
+export function addAISuggestions(editor: Editor, suggestions: AISuggestion[]) {
+  if (suggestions.length && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { add: suggestions }));
 }
 
 /**
@@ -126,9 +149,12 @@ export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
  */
 export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
   const tr = editor.state.tr;
-  if (!applySuggestion(tr, suggestion)) return;
-  editor.view.dispatch(tr.scrollIntoView());
-  editor.commands.focus();
+  if (!applySuggestion(tr, suggestion)) return false;
+  // Accepting from a comment or the panel keeps the page where it is: the cursor may be far from the edit.
+  editor.view.dispatch(tr);
+  decide(suggestion, "accepted");
+  editor.commands.focus(null, { scrollIntoView: false });
+  return true;
 }
 
 /**
@@ -139,15 +165,18 @@ export function acceptAllAISuggestions(editor: Editor) {
   const tr = editor.state.tr;
   let applied = 0;
   let limit = Number.POSITIVE_INFINITY;
+  const accepted: AISuggestion[] = [];
   // From the end backwards, so each change leaves the positions before it untouched.
   for (const suggestion of listAISuggestions(editor.state).reverse()) {
     if (suggestion.to > limit) continue;
     if (applySuggestion(tr, suggestion)) {
       applied++;
       limit = suggestion.from;
+      accepted.push(suggestion);
     }
   }
   if (applied) editor.view.dispatch(tr);
+  for (const suggestion of accepted) decide(suggestion, "accepted");
   return applied;
 }
 
@@ -207,12 +236,20 @@ export function sectionAround(editor: Editor, position: number) {
     from = section.pos;
     level = doc.nodeAt(section.pos)?.attrs.level ?? 1;
   }
+  // The start of the appendix ends a section, and text between it and the first appendix heading is its own part.
+  const appendix = appendixPosition(doc);
+  if (appendix >= 0 && position > appendix && from < appendix) {
+    from = appendix + 1;
+    level = 0;
+  }
   let to = doc.content.size;
   doc.forEach((node, offset) => {
-    if (offset <= from || to !== doc.content.size || node.type.name !== "heading") return;
-    if (!section || (node.attrs.level as number) <= level) to = offset;
+    if (offset <= from || to !== doc.content.size) return;
+    if (node.type.name === "appendix") to = offset;
+    else if (node.type.name === "heading" && (level === 0 || (node.attrs.level as number) <= level)) to = offset;
   });
-  return { from, to, what: section ? `“${section.title}”` : "the text before the first heading" };
+  const what = level ? `“${section?.title}”` : from > 0 ? "the start of the appendix" : "the text before the first heading";
+  return { from, to, what };
 }
 
 /** About 1,500 words of English per request. */

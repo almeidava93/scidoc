@@ -9,7 +9,7 @@ import "@citation-js/plugin-csl";
 import { zipSync } from "fflate";
 import { loadManuscript } from "./manuscript.ts";
 import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
-import { toPandoc } from "./pandoc.ts";
+import { latexBibliographyMarker, toPandoc } from "./pandoc.ts";
 import { updateableWordFields } from "./word-fields.ts";
 import { styleWordDocument } from "./house-style.ts";
 import { toolCommand, toolEnvironment } from "./tools.ts";
@@ -56,6 +56,20 @@ async function stageFigures(workspace: string, staging: string, assets: Map<stri
   }
 }
 
+/**
+ * Pandoc's template prints the BibLaTeX or natbib bibliography at the end of the document. With an appendix,
+ * move it to the marker before the appendix, as citeproc does for Word and PDF.
+ */
+export function bibliographyBeforeAppendix(latex: string) {
+  const marker = latex.indexOf(latexBibliographyMarker);
+  if (marker < 0) return latex;
+  const after = latex.slice(marker + latexBibliographyMarker.length);
+  const commands = /^[ \t]*(?:\\printbibliography\b.*|\\bibliography\{.*\}|\\renewcommand\\(?:bib|ref)name\{.*\})[ \t]*\r?\n/gmu;
+  const moved = after.match(commands) ?? [];
+  if (!moved.length) return latex;
+  return `${latex.slice(0, marker)}${moved.map((line) => line.trim()).join("\n")}${after.replace(commands, "")}`;
+}
+
 export async function exportManuscript(workspace: string, directory: string, format: Format) {
   const { snapshot } = await loadManuscript(workspace);
   const profile = await loadExportProfile(workspace);
@@ -72,7 +86,7 @@ export async function exportManuscript(workspace: string, directory: string, for
     const mode = profile.latexCitations ?? "biblatex";
     const keys = bibliographyKeys(references);
     const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
-    const { document, assets } = toPandoc(snapshot, version, false, (id) => keys.get(id) ?? id, "latex", !template);
+    const { document, assets } = toPandoc(snapshot, version, false, (id) => keys.get(id) ?? id, "latex", !template, false);
     await stageFigures(workspace, directory, assets);
     await writeFile(join(directory, "references.bib"), bibliographyFile(references, keys, mode));
     const bibliographyStyle = profile.latexBibliographyStyle
@@ -80,6 +94,7 @@ export async function exportManuscript(workspace: string, directory: string, for
     await run("pandoc", ["--from=json", "--standalone", `--${mode}`, "--bibliography=references.bib",
       `--metadata=biblio-style:${bibliographyStyle}`, "--to=latex", "--output=main.tex",
       ...(template ? [`--template=${template}`] : [])], directory, JSON.stringify(document));
+    await writeFile(join(directory, "main.tex"), bibliographyBeforeAppendix(await readFile(join(directory, "main.tex"), "utf8")));
     const members = ["main.tex", "references.bib", ...assets.values()];
     const files = await Promise.all(members.map(async (name) => [name, await readFile(join(directory, name))] as const));
     return zipSync(Object.fromEntries(files), { level: 0 });

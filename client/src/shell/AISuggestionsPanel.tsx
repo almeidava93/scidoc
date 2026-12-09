@@ -11,7 +11,7 @@ import {
  */
 
 const categories: Record<string, string> = {
-  spelling: "Spelling", grammar: "Grammar", punctuation: "Punctuation", "word choice": "Word choice", clarity: "Clarity", consistency: "Consistency",
+  review: "From a comment", spelling: "Spelling", grammar: "Grammar", punctuation: "Punctuation", "word choice": "Word choice", clarity: "Clarity", consistency: "Consistency",
 };
 const shown = (text: string) => text.replaceAll("￼", "…");
 
@@ -29,11 +29,13 @@ function same(a: ListedSuggestion[] | null, b: ListedSuggestion[] | null) {
     && a.every((suggestion, index) => suggestion.id === b[index].id && suggestion.from === b[index].from && suggestion.to === b[index].to));
 }
 
-export function AISuggestionsPanel({ editor, progress, onStop, onClose }: {
+export function AISuggestionsPanel({ editor, progress, onStop, onClose, onOpenComment }: {
   editor: Editor;
   progress: AICheckProgress | null;
   onStop: () => void;
   onClose: () => void;
+  /** Opens the comment thread an edit came from. */
+  onOpenComment: (threadId: string) => void;
 }) {
   const suggestions = useEditorState({ editor, selector: ({ editor }) => listAISuggestions(editor.state), equalityFn: same });
 
@@ -89,6 +91,7 @@ export function AISuggestionsPanel({ editor, progress, onStop, onClose }: {
               <div className="ai-suggestion-buttons">
                 <button type="button" onClick={() => acceptAISuggestion(editor, suggestion)}>Accept</button>
                 <button type="button" onClick={() => ignoreAISuggestion(editor, suggestion)}>Ignore</button>
+                {suggestion.threadId && <button type="button" className="link-button" onClick={() => onOpenComment(suggestion.threadId as string)}>Open comment</button>}
                 <span className="ai-suggestion-source">{suggestion.source}</span>
               </div>
             </li>

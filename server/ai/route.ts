@@ -127,7 +127,7 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         const input = replyRequest.parse(raw);
         const { result, entry } = await run(input.context.text.length + length(input.thread.map(({ body }) => body)),
           () => reply(resolve(saved), input, usage));
-        return send(200, { connection, reply: result, usage: entry });
+        return send(200, { connection, reply: result.reply, edit: result.edit, usage: entry });
       }
       if (path === "/api/ai/usage" && request.method === "GET") {
         const { file } = await loadUsage(getWorkspace());

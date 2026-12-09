@@ -18,7 +18,17 @@ const aiAuthor = z.strictObject({ connectionId: z.string().min(1).max(40), model
  */
 const aiThread = aiAuthor.extend({ autoReply: z.boolean(), context: z.enum(["section", "manuscript"]) });
 
-const comment = z.strictObject({ id: commentId, author, body, createdAt: timestamp, editedAt: timestamp.optional(), ai: aiAuthor.optional() });
+/**
+ * A change an AI comment proposes: replace `original`, the text as the AI read it (citations as their labels,
+ * such as (Silva, 2021)), with `replacement`. The editor shows it as an AI suggestion linked to the comment;
+ * accepting or ignoring it there or in the comment is recorded here.
+ */
+const proposal = z.strictObject({ original: z.string().min(1).max(5000), replacement: z.string().max(5000) });
+const proposedEdit = proposal.extend({ status: z.enum(["proposed", "accepted", "ignored"]) });
+
+const comment = z.strictObject({
+  id: commentId, author, body, createdAt: timestamp, editedAt: timestamp.optional(), ai: aiAuthor.optional(), edit: proposedEdit.optional(),
+});
 const thread = z.strictObject({
   id: commentThreadId,
   /** The commented text when the thread started, shown if the text is later deleted. */
@@ -34,16 +44,18 @@ export type CommentThread = z.infer<typeof thread>;
 export type AIAuthor = z.infer<typeof aiAuthor>;
 export type AIThread = z.infer<typeof aiThread>;
 export type ThreadComment = z.infer<typeof comment>;
+export type ProposedEdit = z.infer<typeof proposedEdit>;
+export type EditProposal = z.infer<typeof proposal>;
 export type CommentsFile = z.infer<typeof commentsFile>;
 
+/** Posted comments are kept as written: a thread can be resolved or deleted, but not its single comments. */
 export const commentAction = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("create"), threadId: commentThreadId, commentId, quote: z.string().max(500), author, body, ai: aiThread.optional() }),
-  z.strictObject({ action: z.literal("reply"), threadId: commentThreadId, commentId, author, body, ai: aiAuthor.optional() }),
+  z.strictObject({ action: z.literal("create"), threadId: commentThreadId, commentId, quote: z.string().max(500), author, body, ai: aiThread.optional(), edit: proposal.optional() }),
+  z.strictObject({ action: z.literal("reply"), threadId: commentThreadId, commentId, author, body, ai: aiAuthor.optional(), edit: proposal.optional() }),
+  z.strictObject({ action: z.literal("decideEdit"), threadId: commentThreadId, commentId, status: z.enum(["accepted", "ignored"]) }),
   z.strictObject({ action: z.literal("setAI"), threadId: commentThreadId, autoReply: z.boolean().optional(), context: z.enum(["section", "manuscript"]).optional() }),
-  z.strictObject({ action: z.literal("edit"), threadId: commentThreadId, commentId, body }),
   z.strictObject({ action: z.literal("resolve"), threadId: commentThreadId }),
   z.strictObject({ action: z.literal("reopen"), threadId: commentThreadId }),
-  z.strictObject({ action: z.literal("deleteComment"), threadId: commentThreadId, commentId }),
   z.strictObject({ action: z.literal("deleteThread"), threadId: commentThreadId }),
 ]);
 export type CommentAction = z.infer<typeof commentAction>;
@@ -61,7 +73,8 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
     if (target) throw new Error("This comment thread already exists.");
     const ai = action.ai && { connectionId: action.ai.connectionId, model: action.ai.model };
     threads.push({ id: action.threadId, quote: action.quote, createdAt: now, resolved: false,
-      comments: [{ id: action.commentId, author: action.author, body: action.body, createdAt: now, ...(ai && { ai }) }],
+      comments: [{ id: action.commentId, author: action.author, body: action.body, createdAt: now, ...(ai && { ai }),
+        ...(action.edit && { edit: { ...action.edit, status: "proposed" as const } }) }],
       ...(action.ai && { ai: action.ai }) });
     return { version: 1, threads };
   }
@@ -69,26 +82,22 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
   switch (action.action) {
     case "reply":
       if (target.comments.some(({ id }) => id === action.commentId)) throw new Error("This reply already exists.");
-      target.comments.push({ id: action.commentId, author: action.author, body: action.body, createdAt: now, ...(action.ai && { ai: action.ai }) });
+      target.comments.push({ id: action.commentId, author: action.author, body: action.body, createdAt: now, ...(action.ai && { ai: action.ai }),
+        ...(action.edit && { edit: { ...action.edit, status: "proposed" as const } }) });
       target.resolved = false;
       break;
     case "setAI":
       if (!target.ai) throw new Error("Only threads an AI review started have AI settings.");
       target.ai = { ...target.ai, ...(action.autoReply !== undefined && { autoReply: action.autoReply }), ...(action.context && { context: action.context }) };
       break;
-    case "edit": {
+    case "decideEdit": {
       const entry = target.comments.find(({ id }) => id === action.commentId);
-      if (!entry) throw new Error("This comment was deleted.");
-      entry.body = action.body;
-      entry.editedAt = now;
+      if (!entry?.edit) throw new Error("This comment proposes no edit.");
+      entry.edit = { ...entry.edit, status: action.status };
       break;
     }
     case "resolve": target.resolved = true; break;
     case "reopen": target.resolved = false; break;
-    case "deleteComment":
-      target.comments = target.comments.filter(({ id }) => id !== action.commentId);
-      if (!target.comments.length) threads.splice(index, 1);
-      break;
     case "deleteThread": threads.splice(index, 1); break;
   }
   return { version: 1, threads };

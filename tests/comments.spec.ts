@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { newManuscript } from "../shared/manuscript.ts";
+import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
@@ -42,7 +42,7 @@ test.describe("on the shared test workspace", () => {
   });
   test.afterAll(async () => { await rm(`${workspace}/comments.json`, { force: true }); });
 
-  test("comments on text, replies, edits, resolves, reopens, and deletes a thread", async ({ page, request }) => {
+  test("comments on text, replies, resolves, reopens, and deletes a thread", async ({ page, request }) => {
     await page.goto("/");
     await selectSentence(page);
     await page.keyboard.press("ControlOrMeta+Alt+m");
@@ -66,11 +66,17 @@ test.describe("on the shared test workspace", () => {
     // The name is remembered for later comments.
     await expect(thread.getByLabel("Your name")).toHaveCount(0);
 
-    await thread.getByRole("button", { name: "Edit" }).first().click();
-    await thread.getByRole("textbox", { name: "Edit comment" }).fill("Cite the 2019 and 2021 drift studies here.");
-    await thread.getByRole("button", { name: "Save" }).click();
-    await expect(thread).toContainText("Cite the 2019 and 2021 drift studies here.");
-    await expect(thread).toContainText("(edited)");
+    // Posted comments are kept as written: only the whole thread can be deleted.
+    await expect(thread.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await expect(thread.getByRole("button", { name: /^Delete comment/u })).toHaveCount(0);
+    const firstComment = JSON.parse(await readFile(`${workspace}/comments.json`, "utf8")).threads[0];
+    for (const action of [
+      { action: "edit", threadId: firstComment.id, commentId: firstComment.comments[0].id, body: "Changed." },
+      { action: "deleteComment", threadId: firstComment.id, commentId: firstComment.comments[0].id },
+    ]) {
+      const refused = await request.post("/api/comments", { data: action });
+      expect(refused.ok()).toBe(false);
+    }
 
     await thread.getByRole("button", { name: "Resolve" }).click();
     await expect(panel.getByRole("button", { name: "Open (0)" })).toBeVisible();
@@ -86,10 +92,10 @@ test.describe("on the shared test workspace", () => {
     expect(file.threads).toHaveLength(1);
     expect(file.threads[0]).toMatchObject({ quote: sentence, resolved: false });
     expect(file.threads[0].comments.map((entry: { author: string; body: string }) => [entry.author, entry.body])).toEqual([
-      ["Mira Chen", "Cite the 2019 and 2021 drift studies here."], ["Mira Chen", "Added it to the references."],
+      ["Mira Chen", "Cite the 2019 drift study here."], ["Mira Chen", "Added it to the references."],
     ]);
     const saved = await (await request.get("/api/manuscript")).json();
-    expect(saved.schemaVersion).toBe(4);
+    expect(saved.schemaVersion).toBe(currentSchemaVersion);
     expect(commentMarks(saved)).toEqual([file.threads[0].id]);
 
     if (pandocAvailable) {
