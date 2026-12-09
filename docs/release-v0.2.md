@@ -2,7 +2,7 @@
 
 ## Setup
 
-- Install Node 22.13+ (or 24+), Git, Pandoc 3, and Tectonic. Put all three command-line tools on `PATH` before starting SciDoc.
+- Install Node 22.13+ (or 24+) and Git. `npm ci` downloads SciDoc's own Pandoc and Tectonic into `.tools/` and prepares PDF export; `npm run tools` repairs that installation.
 - From a clean checkout, run `npm ci`, then `npm run dev` and open the local address printed by the server. `SCIDOC_WORKSPACE` can point to a different local workspace.
 - Run `npm run lint`, `npm run build`, and `npm test`. The CI export job additionally installs Pandoc, Tectonic, and Chromium and runs the combined submission test.
 

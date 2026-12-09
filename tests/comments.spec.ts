@@ -9,9 +9,10 @@ import { spawnSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
-const pandocAvailable = spawnSync("pandoc", ["--version"]).status === 0;
+const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0;
 const sentence = "Calibration drift is a persistent source of systematic error.";
 
 function manuscriptWith(text: string) {

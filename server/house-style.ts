@@ -54,6 +54,11 @@ export const latexHousePreamble = String.raw`
 \usepackage{fancyhdr}
 \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\sffamily\footnotesize\color{scidocmuted}\thepage}\renewcommand{\headrulewidth}{0pt}}
 \pagestyle{plain}
+% Let figures and tables sit near their text rather than alone on a float page.
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}\renewcommand{\textfraction}{0.07}\renewcommand{\floatpagefraction}{0.8}
+% References read better ragged-right than stretched to the margin.
+\providecommand{\csllabelwidth}{3em}
+\def\CSLRightInline#1{\parbox[t]{\linewidth - \csllabelwidth}{\raggedright\strut#1\strut}}
 \newcommand{\scidoctitle}[1]{{\raggedright\sffamily\bfseries\LARGE\color{scidocink}#1\par}\vspace{0.9em}}
 \newcommand{\scidocorcid}[1]{\href{https://orcid.org/#1}{\textcolor[HTML]{${houseColors.orcid}}{\sffamily\bfseries\scriptsize iD}}}
 \newenvironment{scidocauthors}{\par\raggedright\large}{\par\vspace{0.5em}}

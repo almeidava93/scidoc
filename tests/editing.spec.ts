@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
 
 test.beforeEach(async ({ request }) => {
   const response = await request.get("/api/manuscript");
@@ -218,7 +219,7 @@ test("never matches or replaces text inside a citation", async ({ page, request 
 });
 
 test("keeps table edits made in the toolbar in the export", async ({ page, request }) => {
-  test.skip(spawnSync("pandoc", ["--version"]).status !== 0 && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
+  test.skip(spawnSync(toolCommand("pandoc"), ["--version"]).status !== 0 && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
   const editor = await openEditor(page, "Offsets");
   await editor.press("End");
   await page.getByRole("button", { name: "Table", exact: true }).click();
