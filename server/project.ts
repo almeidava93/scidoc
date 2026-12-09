@@ -10,6 +10,7 @@ import { z } from "zod";
 import { manuscriptDocument, readManuscript } from "../shared/manuscript.ts";
 import { loadManuscript } from "./manuscript.ts";
 import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
+import { commentsName, loadComments } from "./comments.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
 const command = promisify(execFile);
@@ -78,6 +79,8 @@ async function packageProject(workspace: string) {
       await add("workspace/export-profile.json", strToU8(`${JSON.stringify(profile, null, 2)}\n`));
     }
   }
+  const comments = await loadComments(workspace);
+  if (comments.exists) await add(`workspace/${commentsName}`, strToU8(comments.body));
   const repository = join(workspace, "versions.git");
   if (await stat(join(repository, "HEAD")).catch(() => null)) {
     const staging = await mkdtemp(join(tmpdir(), "scidoc-bundle-"));
@@ -167,6 +170,10 @@ async function unpackProject(data: Buffer, destination: string) {
         expected.add(`workspace/${relative(root, await realpath(local)).split(sep).join("/")}`);
       }
     }
+  }
+  if (listed.has(`workspace/${commentsName}`)) {
+    expected.add(`workspace/${commentsName}`);
+    await loadComments(destination);
   }
   if (expected.size !== listed.size || [...listed].some((path) => !expected.has(path))) throw new Error("The project archive contains unreferenced files.");
   if (bundle) {

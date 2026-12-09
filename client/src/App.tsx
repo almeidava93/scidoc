@@ -31,6 +31,9 @@ import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
+import { anchorSelection, CommentAnchorMark, liveCommentsSignal, newCommentId, removeAnchor, setAnchorState, useComments } from "./shell/comments.ts";
+import { CommentRail, CommentsPanel, NewThreadCard, type PendingThread, railFits } from "./shell/CommentsUI.tsx";
+import type { CommentThread } from "../../shared/comments.ts";
 import { EquationPreview } from "./shell/equations.ts";
 import { FindReplace } from "./shell/find.ts";
 import { FindBar } from "./shell/FindBar.tsx";
@@ -42,6 +45,7 @@ import { TableToolbar } from "./shell/TableToolbar.tsx";
 // The shared schema has no browser code; the editor swaps in versions with shortcuts and KaTeX views.
 const clientVersions = new Map<string, AnyExtension>([
   ["superscript", SuperscriptMark], ["subscript", SubscriptMark], ["inlineMath", InlineMathNode], ["footnote", FootnoteNode],
+  ["comment", CommentAnchorMark],
 ]);
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation).map((extension) =>
@@ -87,7 +91,7 @@ function Bibliography({ editor }: { editor: Editor }) {
   </section>;
 }
 
-type Panel = "versions" | "profiles";
+type Panel = "versions" | "profiles" | "comments";
 
 function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedManuscript; live?: LiveSession; workspaceStatus: string }) {
   const [etag, setEtag] = useState(initial.etag);
@@ -131,6 +135,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const projectHandle = useRef<ProjectFileHandle | null>(null);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
+  const comments = useComments(document);
+  const [pendingThread, setPendingThread] = useState<PendingThread | null>(null);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [commentNotice, setCommentNotice] = useState("");
 
   const markDirty = useCallback(() => {
     revision.current += 1;
@@ -216,7 +224,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     if (!document) return;
     const { settings, references } = liveDraft(document);
     function updateSettings(event?: YMapEvent<string>) {
-      if (event?.keysChanged.size === 1 && event.keysChanged.has("savedVersion")) return;
+      // Saving and comment changes are signals, not edits to the manuscript details.
+      if (event && [...event.keysChanged].every((key) => key === "savedVersion" || key === liveCommentsSignal)) return;
       const title = settings.get("title");
       const abstract = settings.get("abstract");
       const authors = settings.get("authors");
@@ -536,6 +545,53 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     return () => window.removeEventListener("beforeunload", warn);
   }, [live, dirty]);
 
+  // Highlight anchors of open threads (and the one being written), and keep the clicked thread in view.
+  useEffect(() => {
+    if (!editor) return;
+    const open = new Set(comments.threads.filter((thread) => !thread.resolved).map(({ id }) => id));
+    if (pendingThread) open.add(pendingThread.threadId);
+    setAnchorState(editor, { open, active: activeThread });
+  }, [editor, comments.threads, pendingThread, activeThread]);
+
+  const startComment = useCallback(() => {
+    if (!editor || pendingThread) return;
+    const anchor = anchorSelection(editor);
+    if (!anchor) { setCommentNotice("Select the text you want to comment on."); return; }
+    setCommentNotice("");
+    setPendingThread(anchor);
+    setActiveThread(anchor.threadId);
+    if (!canvas || !railFits(canvas)) { setReferenceDialog(null); setPanel("comments"); }
+  }, [editor, pendingThread, canvas]);
+
+  function cancelComment() {
+    if (editor && pendingThread) removeAnchor(editor, pendingThread.threadId);
+    setPendingThread(null);
+    setActiveThread(null);
+  }
+
+  async function createComment(body: string, author: string) {
+    if (!pendingThread) return false;
+    const created = await comments.act({ action: "create", threadId: pendingThread.threadId, commentId: newCommentId(),
+      quote: pendingThread.quote, author, body });
+    if (created) setPendingThread(null);
+    return created;
+  }
+
+  function deleteThread(thread: CommentThread) {
+    if (!window.confirm("Delete this comment thread and all of its replies?")) return;
+    void comments.act({ action: "deleteThread", threadId: thread.id }).then((deleted) => {
+      if (deleted && editor) removeAnchor(editor, thread.id);
+    });
+  }
+
+  useEffect(() => {
+    if (!editor) return;
+    const storage = editor.storage.comment;
+    storage.onAdd = startComment;
+    storage.onActivate = setActiveThread;
+    return () => { storage.onAdd = null; storage.onActivate = null; };
+  }, [editor, startComment]);
+
   function openPanel(next: Panel | "references") {
     if (next === "references") { setPanel(null); setReferenceDialog("insert"); return; }
     setReferenceDialog(null);
@@ -579,6 +635,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     ] },
     { label: "View", items: [
       { label: "Outline", checked: view.outline, onSelect: () => updateView({ outline: !view.outline }) },
+      { label: "Comments", checked: panel === "comments", onSelect: () => panel === "comments" ? setPanel(null) : openPanel("comments") },
       { separator: true },
       { label: "Page layout", checked: !view.pageless, onSelect: () => updateView({ pageless: false }) },
       { label: "Pageless", checked: view.pageless, onSelect: () => updateView({ pageless: true }) },
@@ -589,6 +646,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     ] },
     { label: "Insert", items: [
       { label: "Citation…", onSelect: () => openPanel("references") },
+      { label: "Comment", shortcut: `${mod}Alt+M`, onSelect: startComment },
       { label: "Link…", shortcut: `${mod}K`, onSelect: () => setShowLink(true) },
       { separator: true },
       { label: "Equation", onSelect: () => run()?.insertContent({ type: "equation" }).run() },
@@ -670,9 +728,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       </header>
       {editor && <Toolbar editor={editor} disabled={saving && !autosave} citationStyle={citationStyle}
         onCitationStyle={(style) => updateField("citationStyle", style)} openReferences={() => openPanel("references")}
-        openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)} />}
+        openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
+        openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
       {editor && <TableToolbar editor={editor} />}
-      {(saveError || exportError || projectError || projectStatus || recovery || exporting || conflict) && <div className="notices">
+      {(saveError || exportError || projectError || projectStatus || commentNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
         {conflict && <div className="notice error conflict-banner" role="alert">
           <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
           <button type="button" onClick={reloadSavedVersion}>Discard my edits and reload</button>
@@ -682,6 +741,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         {exportError && <p role="alert" className="notice error">{exportError}</p>}
         {projectError && <p role="alert" className="notice error">{projectError}</p>}
         {projectStatus && <p role="status" className="notice">{projectStatus}</p>}
+        {commentNotice && <p role="status" className="notice">{commentNotice}</p>}
+        {comments.error && panel !== "comments" && <p role="alert" className="notice error">{comments.error}</p>}
         {exporting && <p role="status" className="notice">Exporting…</p>}
         {recovery && <div className="notice recovery-banner" role="status">
           <span>A recovery copy from {new Date(recovery.savedAt).toLocaleString()} is available.</span>
@@ -715,6 +776,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             </CitationEdit.Provider>
             {editor && <Bibliography editor={editor} />}
           </article>
+          {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
+            pending={pendingThread} active={activeThread} act={comments.act} onActivate={setActiveThread} onDelete={deleteThread}
+            newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
         </main>
       </div>
       {editor && <StatusBar editor={editor} abstract={abstract} view={view} onView={updateView} zoomBy={zoomBy} />}
@@ -726,13 +790,17 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {panel === "versions" && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}
+      {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
+        pending={pendingThread} act={comments.act} active={activeThread} onActivate={setActiveThread} onDelete={deleteThread}
+        newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
+        onClose={() => setPanel(null)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {editor && <InlineMathDialog editor={editor} />}
       {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
       {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}
-        openReferences={() => openPanel("references")} />}
+        openReferences={() => openPanel("references")} addComment={startComment} />}
       {editor && canvas && <LinkCard editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)} />}
       {editor && <SlashMenu editor={editor} actions={slashActions} />}
     </div>

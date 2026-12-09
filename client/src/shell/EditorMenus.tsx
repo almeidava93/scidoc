@@ -18,8 +18,8 @@ function MenuButton({ icon, label, shortcut, active, onClick }: {
 }
 
 /** Notion- and Docs-style formatting menu that floats above selected text. */
-export function SelectionMenu({ editor, scrollTarget, openLink, openReferences }: {
-  editor: Editor; scrollTarget: HTMLElement; openLink: () => void; openReferences: () => void;
+export function SelectionMenu({ editor, scrollTarget, openLink, openReferences, addComment }: {
+  editor: Editor; scrollTarget: HTMLElement; openLink: () => void; openReferences: () => void; addComment: () => void;
 }) {
   const state = useEditorState({
     editor,
@@ -53,6 +53,7 @@ export function SelectionMenu({ editor, scrollTarget, openLink, openReferences }
         editor.commands.setTextSelection(editor.state.selection.to);
         openReferences();
       }} />
+      <MenuButton icon="comment" label="Comment" shortcut={`${mod}Alt+M`} onClick={addComment} />
       <MenuButton icon="clear" label="Clear formatting" onClick={() => run().unsetAllMarks().run()} />
     </BubbleMenu>
   );

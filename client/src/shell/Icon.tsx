@@ -15,6 +15,7 @@ const paths = {
   clear: <path d="M6 4h12M12 4 8 20M15 14l6 6M21 14l-6 6" />,
   equation: <path d="M5 5h9M9 3 5 21M3 17h10M16 10h6M19 7v6M16 18h6" />,
   sigma: <path d="M18 5H6l6 7-6 7h12" />,
+  comment: <path d="M5 5h14v10H10l-4 4v-4H5z" />,
   superscript: <path d="m4 8 8 10M12 8 4 18M15 4h3.5a1.5 1.5 0 0 1 0 3L15 10h5" />,
   subscript: <path d="m4 6 8 10M12 6 4 16M15 15h3.5a1.5 1.5 0 0 1 0 3L15 21h5" />,
   footnote: <path d="M4 6h11M4 11h11M4 16h6M18 4v6M16 6l2-2" />,

@@ -40,9 +40,9 @@ function ToolButton({ icon, label, shortcut, active, disabled, onClick }: {
   );
 }
 
-export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, openReferences, openFigure, openLink }: {
+export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, openReferences, openFigure, openLink, openComments, commentCount }: {
   editor: Editor; disabled: boolean; citationStyle: CitationStyle; onCitationStyle: (style: string) => void;
-  openReferences: () => void; openFigure: () => void; openLink: () => void;
+  openReferences: () => void; openFigure: () => void; openLink: () => void; openComments: () => void; commentCount: number;
 }) {
   const state = useEditorState({
     editor,
@@ -133,6 +133,10 @@ export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, open
           onChange={(event) => onCitationStyle(event.target.value)}>
           {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
         </select>
+        <button type="button" className="text-button" aria-haspopup="dialog" onClick={openComments}
+          aria-label={`Comments (${commentCount} open)`} title="Comments">
+          <Icon name="comment" /><span>{commentCount || ""}</span>
+        </button>
       </div>
     </fieldset>
   );

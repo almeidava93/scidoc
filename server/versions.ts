@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { manuscriptDocument, type ManuscriptSnapshot, readManuscript } from "../shared/manuscript.ts";
 import { compareManuscripts } from "./compare.ts";
 import { loadManuscript, serialize } from "./manuscript.ts";
+import { commentsName, loadComments } from "./comments.ts";
 import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
@@ -73,6 +74,9 @@ async function snapshotFiles(workspace: string, snapshot: ManuscriptSnapshot) {
     }
     files.set("export-profile.json", jsonFile(profile));
   }
+  // Comment threads belong to the version, so restoring it brings back the discussion with the text.
+  const comments = await loadComments(workspace);
+  if (comments.exists) files.set(commentsName, jsonFile(comments.file));
   return files;
 }
 
@@ -207,7 +211,9 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
             }
             const profile = JSON.parse(files.get("export-profile.json")?.toString("utf8") ?? "{}");
             const set = files.has("profiles.json") ? await loadProfiles(staging) : null;
-            const targets = new Set<string>([join(workspace, versionFile), join(workspace, "export-profile.json"), join(workspace, "profiles.json")]);
+            if (files.has(commentsName)) await loadComments(staging);
+            const targets = new Set<string>([join(workspace, versionFile), join(workspace, "export-profile.json"), join(workspace, "profiles.json"),
+              join(workspace, commentsName)]);
             for (const field of ["wordReference", "latexTemplate", "cslFile"]) {
               if (!profile[field]) continue;
               const path = profile[field];
@@ -263,7 +269,7 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
               await mkdir(join(target, ".."), { recursive: true });
               await rename(join(staging, name), target);
             }
-            for (const name of ["export-profile.json", "profiles.json"]) {
+            for (const name of ["export-profile.json", "profiles.json", commentsName]) {
               const target = join(workspace, name);
               if (files.has(name)) await rename(join(staging, name), target);
               else await rm(target, { force: true });
