@@ -975,3 +975,20 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .reference-row:where(:hover, :focus-within) .reference-delete { opacity: 1; }
 .reference-remove { padding: 0.55rem; background: var(--danger-soft); }
 .reference-remove > span { flex: 1; min-width: 0; }
+
+/* Spelling and grammar issues: red for spelling, blue for grammar, as in Word and Google Docs. */
+.proofing-spelling,
+.proofing-grammar {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+.proofing-spelling { text-decoration-color: #d32f2f; }
+.proofing-grammar { text-decoration-color: #1a73e8; }
+[data-theme="dark"] .proofing-spelling { text-decoration-color: #ff7a7a; }
+[data-theme="dark"] .proofing-grammar { text-decoration-color: #7ab4ff; }
+.focus-mode .proofing-spelling,
+.focus-mode .proofing-grammar { text-decoration-line: none; }
+.menu-note { max-width: 20rem; padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }

@@ -26,7 +26,8 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      # The export jobs below install and test the bundled export tools; this job skips them.
+      # The job below installs and tests the bundled tools; this job skips them, so it also covers
+      # spelling and grammar checking with Harper alone.
       - run: npm ci --no-audit --fetch-retries=1 --fetch-timeout=30000
         env:
           SCIDOC_SKIP_TOOLS: '1'
@@ -58,6 +59,6 @@ jobs:
           echo "$GITHUB_WORKSPACE/.tools/tectonic-0.17.0" >> "$GITHUB_PATH"
       - run: python3 -B -m unittest discover -s fixtures/export
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/export.spec.ts tests/release.spec.ts tests/schema-v2.spec.ts tests/comments.spec.ts --grep-invert "saves pending edits before exporting"
+      - run: npx playwright test tests/export.spec.ts tests/release.spec.ts tests/schema-v2.spec.ts tests/comments.spec.ts tests/proofing.spec.ts --grep-invert "saves pending edits before exporting"
         env:
           SCIDOC_TEST_EXPORTS: '1'

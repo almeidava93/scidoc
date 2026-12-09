@@ -44,6 +44,17 @@ Choose **Webpage** from the **Source** menu in **References** and enter a public
 
 Use **Filter library** to find a saved entry by title, author, year, journal, DOI, PMID, or citation key; punctuation and "et al." are ignored, so `Silva et al. (2023)` works. The bin button removes an entry from the library; if it is cited, SciDoc says how often and removes it from those citations too. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu in the toolbar, or **References → Citation style**, formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
 
+## Check spelling and grammar
+
+SciDoc checks spelling and grammar as you type, on this computer only: the text never leaves it, and checking works offline. Spelling mistakes get a red wavy underline and grammar issues a blue one; right-click one for suggestions, **Ignore**, or **Add to dictionary**.
+
+- [LanguageTool](https://languagetool.org) 6.6 (LGPL-2.1) does the checking. `npm ci` installs it with a Java runtime ([Eclipse Temurin](https://adoptium.net) 21), and SciDoc's server starts it on the first check, which takes a few seconds. It checks about 30 languages, including English, Portuguese, Spanish, French, German, Italian, and Dutch.
+- [Harper](https://writewithharper.com) (Apache-2.0) runs in the browser and checks English while LanguageTool starts, or when it is not installed. Set `SCIDOC_SKIP_LANGUAGETOOL=1` before `npm ci` to skip LanguageTool and use Harper alone.
+- `SCIDOC_LANGUAGETOOL_URL` points SciDoc at a LanguageTool server you already run, such as `http://localhost:8081`, instead of the bundled one.
+- The checker follows **Tools → Document language**. For a language neither checker covers, the browser's own spellcheck stays on.
+- Citations, cross-references, maths, code, and figure files are not checked. Acronyms, codes with digits (HbA1c, SGLT2), initials, and names and words from the reference library and author details are accepted.
+- The personal dictionary and the on/off setting (**Tools → Check spelling and grammar**) belong to this browser. Underlines are never saved, shared, or exported.
+
 ## Edit in two windows
 
 Save the manuscript, then choose **Open live draft**. Open the same live draft URL in a second browser window. The header shows the number of connected editors, and both windows share edits to the manuscript, metadata, citation style, and reference library.
@@ -52,7 +63,7 @@ SciDoc starts the live draft from the saved manuscript and persists collaborativ
 
 ## Export a manuscript
 
-SciDoc brings its own export tools. `npm ci` (or `npm install`) downloads [Pandoc](https://pandoc.org/) 3.9.0.2 and [Tectonic](https://tectonic-typesetting.github.io/) 0.17.0 for Windows (x64), macOS (Apple silicon and Intel), or Linux (x64 and arm64) from their official GitHub releases. It checks each one against a pinned SHA-256 and keeps them in `.tools/`, without changing anything else on the computer. It then exports a sample manuscript once, so Tectonic fetches the TeX packages PDF export uses; after that, exports work offline. This takes about 60 MB for the programs plus the TeX packages, and a few minutes the first time.
+SciDoc brings its own export tools. `npm ci` (or `npm install`) downloads [Pandoc](https://pandoc.org/) 3.9.0.2 and [Tectonic](https://tectonic-typesetting.github.io/) 0.17.0 for Windows (x64), macOS (Apple silicon and Intel), or Linux (x64 and arm64) from their official GitHub releases. It checks each one against a pinned SHA-256 and keeps them in `.tools/`, without changing anything else on the computer. It then exports a sample manuscript once, so Tectonic fetches the TeX packages PDF export uses; after that, exports work offline. It also installs LanguageTool and a Java runtime for spelling and grammar checking (see below). The first install downloads about 360 MB, uses about 860 MB of disk, and takes a few minutes; later runs of `npm ci` reuse what is installed.
 
 If the download fails, the editor still works; run `npm run tools` to try again. Set `SCIDOC_SKIP_TOOLS=1` before `npm ci` to skip the download and use Pandoc and Tectonic from PATH instead; SciDoc also falls back to PATH when `.tools/` has no copy, as on other platforms. A manuscript in a language other than English may need a few more TeX packages on its first PDF export, which Tectonic downloads then.
 

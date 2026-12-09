@@ -76,3 +76,51 @@ export function toolCommand(name: ToolName) {
 export function toolEnvironment(name: ToolName): NodeJS.ProcessEnv {
   return name === "tectonic" ? { ...process.env, TECTONIC_CACHE_DIR: tectonicCacheDirectory } : process.env;
 }
+
+/**
+ * LanguageTool (https://languagetool.org, LGPL-2.1) checks spelling and grammar in about 30 languages.
+ * It runs on Java, so SciDoc also bundles Eclipse Temurin's Java runtime (GPLv2 with the Classpath
+ * Exception). Both are whole folders rather than one program.
+ */
+export type FolderArchive = { url: string; sha256: string; size: number; root: string };
+
+const javaVersion = "21.0.13.1+2";
+const temurin = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2";
+const javaRoot = `jdk-${javaVersion}-jre`;
+export const languageToolVersion = "6.6";
+
+/** LanguageTool publishes no checksum; this is the SHA-256 of the 6.6 download, pinned on 2026-12-09. */
+export const languageToolArchive: FolderArchive = {
+  url: `https://languagetool.org/download/LanguageTool-${languageToolVersion}.zip`, size: 251998221,
+  sha256: "53600506b399bb5ffe1e4c8dec794fd378212f14aaf38ccef9b6f89314d11631", root: `LanguageTool-${languageToolVersion}`,
+};
+
+/** Temurin Java 21 runtimes, with Adoptium's published SHA-256 digests, and where `java` is inside each. */
+export const javaArchives: Record<string, FolderArchive & { java: string }> = {
+  "win32-x64": { url: `${temurin}/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip`, size: 49108427,
+    sha256: "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1", root: javaRoot, java: "bin/java.exe" },
+  "darwin-arm64": { url: `${temurin}/OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz`, size: 47946379,
+    sha256: "848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260", root: javaRoot, java: "Contents/Home/bin/java" },
+  "darwin-x64": { url: `${temurin}/OpenJDK21U-jre_x64_mac_hotspot_21.0.13.1_2.tar.gz`, size: 41907486,
+    sha256: "10cee6ba4cd83fd4613a3f0bb3ef9dddd68c68d5f3ccfcc7e456707c9e1eafe0", root: javaRoot, java: "Contents/Home/bin/java" },
+  "linux-x64": { url: `${temurin}/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz`, size: 52190567,
+    sha256: "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0", root: javaRoot, java: "bin/java" },
+  "linux-arm64": { url: `${temurin}/OpenJDK21U-jre_aarch64_linux_hotspot_21.0.13.1_2.tar.gz`, size: 51283573,
+    sha256: "52bc58323d9266538a6361a3cf8365fc1186dd9510d7f33f623681c4aabb7e72", root: javaRoot, java: "bin/java" },
+};
+
+export const javaDirectory = join(toolsDirectory, `java-${javaVersion}`);
+export const languageToolDirectory = join(toolsDirectory, `languagetool-${languageToolVersion}`);
+
+/** The bundled Java runtime, or null when it is not installed. */
+export function bundledJava() {
+  const archive = javaArchives[platformKey];
+  const path = archive && join(javaDirectory, archive.root, archive.java);
+  return path && existsSync(path) ? path : null;
+}
+
+/** The bundled LanguageTool server, or null when it is not installed. */
+export function bundledLanguageTool() {
+  const path = join(languageToolDirectory, languageToolArchive.root, "languagetool-server.jar");
+  return existsSync(path) ? path : null;
+}

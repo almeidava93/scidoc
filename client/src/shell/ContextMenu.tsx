@@ -1,9 +1,10 @@
 import type { Editor } from "@tiptap/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type MenuItem, mod } from "./MenuBar.tsx";
+import { addToDictionary, applySuggestion, ignoreIssue, type Issue, issueAt } from "./proofing.ts";
 
 type Actions = { openLink: () => void; addComment: () => void; openReferences: () => void; onNotice: (message: string) => void };
-type Position = { x: number; y: number };
+type Position = { x: number; y: number; issue?: Issue };
 
 function inTable(editor: Editor) {
   const { $from } = editor.state.selection;
@@ -27,14 +28,23 @@ async function paste(editor: Editor, onNotice: (message: string) => void) {
 }
 
 /** The menu items for the cursor or selection, like Word's and Google Docs' right-click menu. */
-function itemsFor(editor: Editor, actions: Actions): MenuItem[] {
+function itemsFor(editor: Editor, actions: Actions, issue?: Issue): MenuItem[] {
   const empty = editor.state.selection.empty;
   const chain = () => editor.chain().focus();
   const clipboard = (command: "cut" | "copy") => () => {
     editor.view.focus();
     if (!document.execCommand(command)) actions.onNotice(`Press ${mod}${command === "cut" ? "X" : "C"} to ${command}.`);
   };
-  const items: MenuItem[] = [
+  const items: MenuItem[] = issue ? [
+    // Suggestions come first, as in Word and Google Docs.
+    { heading: issue.message, note: true },
+    ...issue.suggestions.map((replacement) => ({ label: replacement || `Remove “${issue.problem}”`, onSelect: () => applySuggestion(editor, issue, replacement) })),
+    ...(issue.suggestions.length ? [] : [{ label: "No suggestions", disabled: true, onSelect: () => {} }]),
+    { label: "Ignore", onSelect: () => ignoreIssue(editor, issue) },
+    ...(issue.kind === "spelling" ? [{ label: `Add “${issue.problem}” to dictionary`, onSelect: () => addToDictionary(editor, issue.problem) }] : []),
+    { separator: true },
+  ] : [];
+  items.push(
     { label: "Cut", shortcut: `${mod}X`, disabled: empty, onSelect: clipboard("cut") },
     { label: "Copy", shortcut: `${mod}C`, disabled: empty, onSelect: clipboard("copy") },
     { label: "Paste", shortcut: `${mod}V`, onSelect: () => void paste(editor, actions.onNotice) },
@@ -42,7 +52,7 @@ function itemsFor(editor: Editor, actions: Actions): MenuItem[] {
     { label: editor.isActive("link") ? "Edit link…" : "Link…", shortcut: `${mod}K`, onSelect: actions.openLink },
     { label: "Comment", shortcut: `${mod}Alt+M`, disabled: empty, onSelect: actions.addComment },
     { label: "Cite…", onSelect: () => { editor.commands.setTextSelection(editor.state.selection.to); actions.openReferences(); } },
-  ];
+  );
   if (inTable(editor)) {
     const can = editor.can();
     items.push({ separator: true }, { heading: "Table" },
@@ -60,7 +70,7 @@ function itemsFor(editor: Editor, actions: Actions): MenuItem[] {
 
 /**
  * A right-click menu in the manuscript. Right-clicking outside the selection moves the cursor there first.
- * Shift+right-click opens the browser's own menu, which has spelling suggestions.
+ * On a spelling or grammar issue it starts with the suggestions. Shift+right-click opens the browser's own menu.
  */
 export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & Actions) {
   const [position, setPosition] = useState<Position | null>(null);
@@ -76,7 +86,8 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
       const target = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
       const { from, to } = editor.state.selection;
       if (target && (target.pos < from || target.pos > to)) editor.commands.setTextSelection(target.pos);
-      setPosition({ x: event.clientX, y: event.clientY });
+      const issue = target ? issueAt(editor.state, target.pos) : undefined;
+      setPosition({ x: event.clientX, y: event.clientY, issue });
     }
     dom.addEventListener("contextmenu", open);
     return () => dom.removeEventListener("contextmenu", open);
@@ -108,7 +119,7 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
   }, [position]);
 
   if (!position) return null;
-  const items = itemsFor(editor, actionsRef.current);
+  const items = itemsFor(editor, actionsRef.current, position.issue);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const enabled = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
@@ -119,12 +130,13 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
   }
 
   return (
-    <div ref={menu} className="menu-popup context-menu" role="menu" aria-label="Editing actions" style={{ left: position.x, top: position.y }}
+    <div ref={menu} className="menu-popup context-menu" role="menu"
+      aria-label={position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"} style={{ left: position.x, top: position.y }}
       onKeyDown={onKeyDown} onContextMenu={(event) => event.preventDefault()}>
       {items.map((item, position) => {
         const previous = items[position - 1];
         if ("separator" in item) return <hr key={`after-${previous && "label" in previous ? previous.label : "start"}`} className="menu-separator" />;
-        if ("heading" in item) return <div key={item.heading} className="menu-heading" aria-hidden="true">{item.heading}</div>;
+        if ("heading" in item) return <div key={item.heading} className={`menu-heading${item.note ? " menu-note" : ""}`} aria-hidden="true">{item.heading}</div>;
         return (
           <button key={item.label} type="button" tabIndex={-1} role="menuitem" aria-disabled={item.disabled || undefined}
             // Keep the editor's selection while clicking, so Cut and Copy act on it.
@@ -140,7 +152,7 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
           </button>
         );
       })}
-      <div className="menu-heading context-menu-hint" aria-hidden="true">Shift+right-click for spelling</div>
+      <div className="menu-heading context-menu-hint" aria-hidden="true">Shift+right-click for the browser menu</div>
     </div>
   );
 }
