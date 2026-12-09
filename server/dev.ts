@@ -56,7 +56,7 @@ const handleProject = projectRoute(() => workspacePath, dirname(defaultWorkspace
 const handleRecovery = recoveryRoute(() => workspacePath, `http://${address}`, enqueue);
 const handleComments = commentsRoute(() => workspacePath, `http://${address}`, enqueue);
 const handleProofing = proofingRoute(`http://${address}`);
-const handleAI = aiRoute(`http://${address}`);
+const handleAI = aiRoute(`http://${address}`, () => workspacePath, enqueue);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });

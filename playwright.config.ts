@@ -18,6 +18,8 @@ export default defineConfig({
       // AI connections: their own settings folder, and keys in memory rather than the real credential store.
       SCIDOC_AI_CONFIG_DIR: resolve(".scidoc/test-ai-config"),
       SCIDOC_AI_SECRET_STORE: "memory",
+      // tests/ai-prices.spec.ts serves a fake price list here.
+      SCIDOC_PRICE_LIST_URL: "http://127.0.0.1:4397/litellm.json",
     },
   },
 });

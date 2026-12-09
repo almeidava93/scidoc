@@ -1,10 +1,15 @@
 import type { Editor } from "@tiptap/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type MenuItem, mod } from "./MenuBar.tsx";
+import { acceptAISuggestion, type AISuggestion, aiSuggestionAt, ignoreAISuggestion } from "./aiCheck.ts";
 import { addToDictionary, applySuggestion, ignoreIssue, type Issue, issueAt } from "./proofing.ts";
 
-type Actions = { openLink: () => void; addComment: () => void; openReferences: () => void; onNotice: (message: string) => void };
-type Position = { x: number; y: number; issue?: Issue };
+type Actions = {
+  openLink: () => void; addComment: () => void; openReferences: () => void; onNotice: (message: string) => void;
+  /** Absent while a check runs. */
+  checkWithAI?: () => void;
+};
+type Position = { x: number; y: number; issue?: Issue; suggestion?: AISuggestion };
 
 function inTable(editor: Editor) {
   const { $from } = editor.state.selection;
@@ -28,14 +33,21 @@ async function paste(editor: Editor, onNotice: (message: string) => void) {
 }
 
 /** The menu items for the cursor or selection, like Word's and Google Docs' right-click menu. */
-function itemsFor(editor: Editor, actions: Actions, issue?: Issue): MenuItem[] {
+function itemsFor(editor: Editor, actions: Actions, issue?: Issue, suggestion?: AISuggestion): MenuItem[] {
   const empty = editor.state.selection.empty;
   const chain = () => editor.chain().focus();
   const clipboard = (command: "cut" | "copy") => () => {
     editor.view.focus();
     if (!document.execCommand(command)) actions.onNotice(`Press ${mod}${command === "cut" ? "X" : "C"} to ${command}.`);
   };
-  const items: MenuItem[] = issue ? [
+  const items: MenuItem[] = suggestion ? [
+    { heading: suggestion.explanation, note: true },
+    { label: suggestion.replacement.replaceAll("\uFFFC", "…") ? `Change to “${suggestion.replacement.replaceAll("\uFFFC", "…")}”` : `Remove “${suggestion.original}”`,
+      onSelect: () => acceptAISuggestion(editor, suggestion) },
+    { label: "Ignore", onSelect: () => ignoreAISuggestion(editor, suggestion) },
+    { heading: `Suggested by ${suggestion.source}`, note: true },
+    { separator: true },
+  ] : issue ? [
     // Suggestions come first, as in Word and Google Docs.
     { heading: issue.message, note: true },
     ...issue.suggestions.map((replacement) => ({ label: replacement || `Remove “${issue.problem}”`, onSelect: () => applySuggestion(editor, issue, replacement) })),
@@ -53,6 +65,7 @@ function itemsFor(editor: Editor, actions: Actions, issue?: Issue): MenuItem[] {
     { label: "Comment", shortcut: `${mod}Alt+M`, disabled: empty, onSelect: actions.addComment },
     { label: "Cite…", onSelect: () => { editor.commands.setTextSelection(editor.state.selection.to); actions.openReferences(); } },
   );
+  if (!empty && actions.checkWithAI) items.push({ label: "Check with AI", onSelect: actions.checkWithAI });
   if (inTable(editor)) {
     const can = editor.can();
     items.push({ separator: true }, { heading: "Table" },
@@ -86,8 +99,10 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
       const target = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
       const { from, to } = editor.state.selection;
       if (target && (target.pos < from || target.pos > to)) editor.commands.setTextSelection(target.pos);
-      const issue = target ? issueAt(editor.state, target.pos) : undefined;
-      setPosition({ x: event.clientX, y: event.clientY, issue });
+      // An AI suggestion takes the menu over a spelling or grammar issue at the same place.
+      const suggestion = target ? aiSuggestionAt(editor.state, target.pos) : undefined;
+      const issue = target && !suggestion ? issueAt(editor.state, target.pos) : undefined;
+      setPosition({ x: event.clientX, y: event.clientY, issue, suggestion });
     }
     dom.addEventListener("contextmenu", open);
     return () => dom.removeEventListener("contextmenu", open);
@@ -119,7 +134,7 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
   }, [position]);
 
   if (!position) return null;
-  const items = itemsFor(editor, actionsRef.current, position.issue);
+  const items = itemsFor(editor, actionsRef.current, position.issue, position.suggestion);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const enabled = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
@@ -130,8 +145,10 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
   }
 
   return (
-    <div ref={menu} className="menu-popup context-menu" role="menu"
-      aria-label={position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"} style={{ left: position.x, top: position.y }}
+    // A menu about a suggestion or an issue has a fixed width, so long explanations and replacements wrap.
+    <div ref={menu} className={`menu-popup context-menu${position.suggestion || position.issue ? " has-note" : ""}`} role="menu"
+      aria-label={position.suggestion ? `AI suggestion: ${position.suggestion.explanation}`
+        : position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"} style={{ left: position.x, top: position.y }}
       onKeyDown={onKeyDown} onContextMenu={(event) => event.preventDefault()}>
       {items.map((item, position) => {
         const previous = items[position - 1];

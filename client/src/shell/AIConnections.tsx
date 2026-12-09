@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * Tools → AI connections…: the providers, endpoints, and models SciDoc may send text to when the
@@ -15,6 +15,8 @@ interface Connection {
   baseUrl: string;
   model: string;
   organization: string;
+  inputPrice: number | null;
+  outputPrice: number | null;
   headers: string[];
   host: string;
   local: boolean;
@@ -60,8 +62,22 @@ export function AIConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Connection | "new" | null>(null);
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [prices, setPrices] = useState<PriceListInfo | null>(null);
+  const [pricesStatus, setPricesStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => { call<PriceListInfo>("/api/ai/prices").then(setPrices, () => {}); }, []);
+
+  async function updatePrices() {
+    setPricesStatus({ ok: true, message: "Downloading the latest prices…" });
+    try {
+      const next = await call<PriceListInfo>("/api/ai/prices", { body: {} });
+      setPrices(next);
+      setPricesStatus({ ok: true, message: `Updated: prices for ${next.models.toLocaleString()} model${next.models === 1 ? "" : "s"}.` });
+    } catch (failure) {
+      setPricesStatus({ ok: false, message: (failure as Error).message });
+    }
+  }
   useEffect(() => {
     call<Listing>("/api/ai/connections").then(setListing, (failure: Error) => setError(failure.message));
   }, []);
@@ -130,6 +146,15 @@ export function AIConnectionsDialog({ onClose }: { onClose: () => void }) {
               </li>
             ))}
           </ul>
+          <div className="ai-prices-info">
+            <p className="ai-note">
+              Costs are estimated from <a href="https://github.com/BerriAI/litellm" target="_blank" rel="noreferrer">LiteLLM</a>'s
+              community price list{prices && `, ${prices.source === "bundled" ? "included with SciDoc" : "downloaded"} on ${dateOnly.format(new Date(prices.updated))}`}.
+              A price set on a connection takes precedence.
+            </p>
+            <button type="button" onClick={updatePrices} disabled={pricesStatus?.message.endsWith("…")}>Update prices</button>
+            {pricesStatus && <p role={pricesStatus.ok ? "status" : "alert"} className={pricesStatus.ok ? "ai-result" : "ai-result field-error"}>{pricesStatus.message}</p>}
+          </div>
           <div className="dialog-actions">
             <button type="button" className="primary-button" onClick={() => setEditing("new")}>Add connection</button>
           </div>
@@ -144,10 +169,26 @@ function inputOf(connection: Connection) {
   return {
     name: connection.name, provider: connection.provider, baseUrl: connection.baseUrl, model: connection.model,
     organization: connection.organization, headers: connection.headers.map((name) => ({ name, value: null })),
+    inputPrice: connection.inputPrice, outputPrice: connection.outputPrice,
   };
 }
 
 const hidden = "••••";
+const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
+type PriceListInfo = { source: "bundled" | "downloaded"; updated: string; models: number };
+type ListPrice = { name: string; input: number; output: number; cachedInput: number | null };
+
+/** Both prices or neither: the server ignores a price with only one half. */
+function parsePrices(inputPrice: string, outputPrice: string) {
+  const input = inputPrice.trim() === "" ? null : Number(inputPrice);
+  const output = outputPrice.trim() === "" ? null : Number(outputPrice);
+  if ((input === null) !== (output === null)) throw new Error("Enter both the input and the output price, or neither.");
+  if ([input, output].some((value) => value !== null && !(value >= 0))) throw new Error("Prices must be zero or more.");
+  return { inputPrice: input, outputPrice: output };
+}
+/** The dropdown's choice for typing a model name the provider does not list. */
+const other = "\u0000other";
 
 /** Parses "Name: value" lines; a value left as •••• keeps the saved one. */
 function parseHeaders(text: string) {
@@ -165,7 +206,6 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
   onCancel: () => void;
   onSaved: (listing: Listing) => void;
 }) {
-  const id = useId();
   const [provider, setProvider] = useState<Provider>(existing?.provider ?? "anthropic");
   const [name, setName] = useState(existing?.name ?? providerLabel("anthropic"));
   const [named, setNamed] = useState(Boolean(existing));
@@ -173,22 +213,40 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
   const [apiKey, setApiKey] = useState("");
   const [removeKey, setRemoveKey] = useState(false);
   const [organization, setOrganization] = useState(existing?.organization ?? "");
+  const [inputPrice, setInputPrice] = useState(existing?.inputPrice?.toString() ?? "");
+  const [outputPrice, setOutputPrice] = useState(existing?.outputPrice?.toString() ?? "");
+  const [listPrice, setListPrice] = useState<ListPrice | null>(null);
   const [headers, setHeaders] = useState(existing?.headers.map((header) => `${header}: ${hidden}`).join("\n") ?? "");
   const [model, setModel] = useState(existing?.model ?? providerOf("anthropic").model);
+  // The price list's price for the model, shown as the price fields' placeholders.
+  useEffect(() => {
+    setListPrice(null);
+    if (!model || provider === "ollama") return;
+    const timer = window.setTimeout(() => {
+      call<{ price: ListPrice | null }>(`/api/ai/prices?${new URLSearchParams({ provider, model })}`).then(({ price }) => setListPrice(price), () => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [provider, model]);
   const [models, setModels] = useState<Model[]>([]);
+  /** Whether the user is typing a model name instead of choosing one from the provider's list. */
+  const [typing, setTyping] = useState(false);
+  const modelInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (typing) modelInput.current?.focus(); }, [typing]);
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const info = providerOf(provider);
+  const local = /^https?:\/\/(localhost|127\.|\[::1\])/u.test(baseUrl || info.baseUrl);
   const savedKey = existing?.provider === provider ? existing.key : null;
 
   const body = useCallback(() => ({
     connectionId: existing?.id,
     connection: {
       name, provider, baseUrl, model, organization, removeKey,
+      ...parsePrices(inputPrice, outputPrice),
       ...(apiKey.trim() && { apiKey: apiKey.trim() }),
       headers: provider === "openai-compatible" ? parseHeaders(headers) : [],
     },
-  }), [existing, name, provider, baseUrl, model, organization, removeKey, apiKey, headers]);
+  }), [existing, name, provider, baseUrl, model, organization, removeKey, apiKey, headers, inputPrice, outputPrice]);
 
   const loadModels = useCallback(async (quiet = false) => {
     if (!quiet) setStatus({ ok: true, message: "Loading models…" });
@@ -212,6 +270,7 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
   function chooseProvider(next: Provider) {
     setProvider(next);
     setModels([]);
+    setTyping(false);
     setStatus(null);
     setBaseUrl(existing?.provider === next ? existing.baseUrl : "");
     setModel(existing?.provider === next ? existing.model : providerOf(next).model);
@@ -278,14 +337,45 @@ function ConnectionForm({ existing, store, onCancel, onSaved }: {
         </label>
       )}
       <div className="ai-model">
-        <label>Model
-          <input list={`${id}-models`} value={model} spellCheck={false} required
-            placeholder={models.length ? "Choose or type a model" : "Load the list or type a model"}
-            onChange={(event) => setModel(event.target.value)} />
-        </label>
-        <datalist id={`${id}-models`}>{models.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</datalist>
-        <button type="button" onClick={() => loadModels()}>Load models</button>
+        {models.length && !typing ? (
+          <label>Model
+            <select value={model} required onChange={(event) => {
+              if (event.target.value === other) setTyping(true);
+              else setModel(event.target.value);
+            }}>
+              {!model && <option value="">Choose a model</option>}
+              {model && !models.some((option) => option.id === model) && <option value={model}>{model} (not in the provider's list)</option>}
+              {models.map((option) => (
+                <option key={option.id} value={option.id}>{option.name === option.id ? option.id : `${option.name} (${option.id})`}</option>
+              ))}
+              <option value={other}>Other: type a model name…</option>
+            </select>
+          </label>
+        ) : (
+          <label>Model
+            <input value={model} spellCheck={false} required ref={modelInput}
+              placeholder={models.length ? "Type the model's name" : "Load models, or type the model's name"}
+              onChange={(event) => setModel(event.target.value)} />
+          </label>
+        )}
+        {typing && models.length
+          ? <button type="button" onClick={() => setTyping(false)}>Choose from list</button>
+          : <button type="button" onClick={() => loadModels()}>Load models</button>}
       </div>
+      {provider !== "ollama" && (
+        <fieldset className="ai-prices">
+          <legend>Price, to estimate costs (US$ per million tokens)</legend>
+          <label>Input<input type="number" min="0" step="any" inputMode="decimal" value={inputPrice}
+            placeholder={listPrice ? String(listPrice.input) : "Unknown"} onChange={(event) => setInputPrice(event.target.value)} /></label>
+          <label>Output<input type="number" min="0" step="any" inputMode="decimal" value={outputPrice}
+            placeholder={listPrice ? String(listPrice.output) : "Unknown"} onChange={(event) => setOutputPrice(event.target.value)} /></label>
+          <p className="ai-key-state">
+            {listPrice ? `Empty uses the price list's price for ${listPrice.name}.`
+              : local ? "Empty counts this connection as free, because it runs on this computer."
+                : "Without a price, SciDoc logs the tokens but not the cost. Use your provider's price list."}
+          </p>
+        </fieldset>
+      )}
       {status && <p role={status.ok ? "status" : "alert"} className={status.ok ? "ai-result" : "ai-result field-error"}>{status.message}</p>}
       <div className="dialog-actions">
         <button type="button" disabled={busy} onClick={() => run("test")}>Test connection</button>

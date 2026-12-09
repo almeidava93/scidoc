@@ -1,6 +1,6 @@
 # Plan: AI proofreading with any provider
 
-Status: phase 1 (connections) is built. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
+Status: phase 1 (connections) and phase 2 (checking a selection or section) are built, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **Tools → AI usage in this document**), priced from a bundled copy of LiteLLM's price list that **Update prices** can refresh. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
 
 ## Goal
 
@@ -94,6 +94,38 @@ Browser (editor)                     SciDoc server (127.0.0.1)                  
 - **When the text changes.** Suggestions follow edits. A suggestion disappears when the text it quotes changes, and it is never saved, shared with collaborators or exported.
 - **Before a whole-manuscript check,** SciDoc shows the connection, the model, the number of words and batches, and for hosted providers a rough token count, then asks to continue.
 
+## AI review comments
+
+Beyond copy editing, the user can ask the model to review the content: for example "Critique the methods for rigour and reproducibility" or "Does the discussion follow from the results?". The model answers with **comments** anchored to the passages they are about, in the same comment threads people use, so the user can work through them, reply, resolve, or delete them.
+
+- **Asking.** Tools → **Review with AI…** opens a small dialog with:
+  - the request, in the user's own words, with a few examples to start from;
+  - what to review: the selection, the current section, or the whole manuscript;
+  - which connection to use.
+
+  As with every AI request, it names the connection and its host before sending.
+- **What is sent.** The request and the text to review. Placeholders become readable labels, such as the citation's first author and year, or "Figure 2", so the model can follow the argument. For a selection or section, the outline (headings) and the abstract are sent too, for context. References, other comments and author details are never sent.
+- **The answer.** A JSON list of `{ quote, comment }`:
+  - `quote` must be an exact passage from the text, found the same way as copy-edit suggestions;
+  - a comment whose quote is not in the text is attached to the start of the section, with the quote shown.
+
+  At most about 15 comments come back per request, so the review stays readable.
+- **How AI comments look.** They are normal threads, with three differences:
+  - the author is the connection and model, such as "Claude (claude-opus-5-5)";
+  - a mark and an "AI" badge show they came from a model;
+  - each records `ai: { connectionId, model }`.
+
+  They are saved and shared like any comment, and never exported.
+- **Conversation.** Replying in a thread the model started gets a reply from the same connection, unless the user has turned that off. The user can also ask the model in any thread with **Ask AI**. Each reply request sends:
+  - the thread so far;
+  - the commented passage as it is **now**;
+  - the current text of its section, or the whole manuscript if the user chooses.
+
+  So the model sees edits made since its comment. Replies are labelled while they are being written, and the user can stop them.
+- **Collaboration.** Only the person who asks sends text. In a shared live session, other people see the AI comments and replies as they are added, and the AI never acts on its own.
+- **Limits.** AI comments never change the manuscript text: suggested rewrites appear in the comment, for the user to apply.
+- **Schema.** Threads and comments gain an optional `ai` field. Existing `comments.json` files stay valid.
+
 ## Settings UI
 
 Tools → **AI connections…** opens a dialog:
@@ -127,8 +159,15 @@ Each phase is its own PR:
 1. **Connections:** provider adapters, credential store, the settings dialog and **Test connection**.
 2. **Checking:** checking a selection or section, underlines, and the right-click menu.
 3. **Whole manuscript:** the suggestions panel, whole-manuscript checks with the estimate, cancel and progress.
+4. **Review comments:** **Review with AI…**, AI-authored comment threads, and replies in those threads that see the current document.
 
 ## Decisions for you
+
+For review comments:
+
+- Whether replying in an AI thread asks the model automatically (proposed: yes, with a per-thread switch), or only when the user chooses **Ask AI**.
+- How much of the document a reply sends by default: the passage's section (proposed), or the whole manuscript.
+
 
 1. **Library:** the Vercel AI SDK (recommended) or hand-written adapters.
 2. **What the AI may suggest by default:** grammar and spelling only (recommended), or clarity too.

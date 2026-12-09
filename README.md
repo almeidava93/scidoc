@@ -57,7 +57,7 @@ SciDoc checks spelling and grammar as you type, on this computer only: the text 
 
 ## Connect an AI model
 
-The coming AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **Tools → AI connections…** to add one:
+The AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **Tools → AI connections…** to add one:
 
 - **Anthropic**, **OpenAI**, or **Google Gemini** with an API key. A base URL is optional, for a gateway or proxy.
 - **OpenAI-compatible endpoint**: any server that speaks the OpenAI API, such as Mistral, OpenRouter, Azure OpenAI, vLLM, or LM Studio. Give its base URL, a key if it needs one, and any extra headers it requires.
@@ -66,6 +66,27 @@ The coming AI check sends text to a model you choose. Connections only say where
 **Load models** lists the models the provider offers, and **Test connection** checks the key, address, and model without sending any text: it lists the models instead, or sends one tiny request to endpoints that list none.
 
 API keys and header values are kept in the operating system's credential store (Windows Credential Manager, macOS Keychain, or the Secret Service on Linux) and are never shown again or sent back to the page. The other settings are stored in `ai-connections.json` in `%APPDATA%\SciDoc`, `~/Library/Application Support/SciDoc`, or `~/.config/scidoc`, outside every project, so they never enter a project, its history, or an export. Environment variables override saved keys, for computers without a credential store: `SCIDOC_ANTHROPIC_API_KEY`, `SCIDOC_OPENAI_API_KEY`, `SCIDOC_GEMINI_API_KEY`, or `SCIDOC_AI_<CONNECTION>_API_KEY` for one connection; the dialog shows each connection's variable. `SCIDOC_AI_CONFIG_DIR` moves the settings file.
+
+## Check with AI
+
+**Tools → Check with AI** sends the selected paragraphs, or the section around the cursor, to your default AI connection for a copy edit. **Check with AI, including clarity** also suggests clearer wording for awkward or ambiguous sentences. You can also select text and choose **Check with AI** from the right-click menu. While a check runs, the notice names the connection, the model, and where the text is going; **Tools → Stop AI check** stops it.
+
+- **What is sent.** Only the paragraphs being checked and the document language. Citations, cross-references, maths, footnote markers, and inline code are replaced by numbered placeholders. References, comments, author details, and other sections are never sent.
+- **Suggestions.** Each one gets a purple dotted underline. Right-click it to see the model's explanation, then **Change to …** or **Ignore**. A suggestion disappears when its text changes. **Tools → Clear AI suggestions** removes them all.
+- **Safe changes only.** SciDoc keeps a suggestion only if it quotes the paragraph exactly and keeps every citation and equation, so accepting one never removes or moves them.
+- **Not saved.** Suggestions are never saved, shared with collaborators, or exported.
+
+### What AI checks cost
+
+When a check finishes, its notice says how many tokens it used and about what it cost. **Tools → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
+
+- **Log.** Every request, including failed ones and retries, is logged in `ai-usage.json` beside the manuscript and saved in the project file. The log keeps token counts, model, connection, time, and cost, never any text.
+- **Prices.** SciDoc estimates costs from [LiteLLM](https://github.com/BerriAI/litellm)'s community price list (MIT licence), which covers thousands of text models from OpenAI, Anthropic, Google, and many gateways, including cheaper rates for cached input. A copy ships with SciDoc, so prices work offline. **Tools → AI connections → Update prices** downloads the latest list from GitHub; that is the only request SciDoc makes for prices, and it sends nothing about you or your documents.
+- **Your own price.** For a model the list doesn't know, or a negotiated rate, enter the price per million input and output tokens on the connection. It takes precedence over the list. Without either, SciDoc logs the tokens but not the cost. Models on this computer count as free.
+- **Refreshing the bundled copy.** Run `npm run prices` before a release.
+- **Estimates.** Each cost uses the price set when the request was made, so later price changes don't rewrite the log. Your provider's bill is the final word.
+
+On Anthropic's own API, checks with Claude Fable 5.2, Fable 5.1, Opus 5.5, Opus 5, or Sonnet 5.5 use server-side fallbacks: if the model declines a request, Anthropic retries it on another model.
 
 ## Edit in two windows
 

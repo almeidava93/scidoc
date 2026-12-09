@@ -11,6 +11,7 @@ import { manuscriptDocument, newManuscript, readManuscript } from "../shared/man
 import { loadManuscript, serialize } from "./manuscript.ts";
 import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { commentsName, loadComments } from "./comments.ts";
+import { loadUsage, usageName } from "./ai/usage.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
 const command = promisify(execFile);
@@ -81,6 +82,9 @@ async function packageProject(workspace: string) {
   }
   const comments = await loadComments(workspace);
   if (comments.exists) await add(`workspace/${commentsName}`, strToU8(comments.body));
+  // The AI request log travels with the document, so its costs stay with it.
+  const usage = await loadUsage(workspace);
+  if (usage.exists) await add(`workspace/${usageName}`, strToU8(usage.body));
   const repository = join(workspace, "versions.git");
   if (await stat(join(repository, "HEAD")).catch(() => null)) {
     const staging = await mkdtemp(join(tmpdir(), "scidoc-bundle-"));
@@ -174,6 +178,10 @@ async function unpackProject(data: Buffer, destination: string) {
   if (listed.has(`workspace/${commentsName}`)) {
     expected.add(`workspace/${commentsName}`);
     await loadComments(destination);
+  }
+  if (listed.has(`workspace/${usageName}`)) {
+    expected.add(`workspace/${usageName}`);
+    await loadUsage(destination);
   }
   if (expected.size !== listed.size || [...listed].some((path) => !expected.has(path))) throw new Error("The project archive contains unreferenced files.");
   if (bundle) {

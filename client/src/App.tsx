@@ -35,6 +35,8 @@ import { BlockHandle } from "./shell/BlockHandle.tsx";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
+import { AIUsageDialog } from "./shell/AIUsage.tsx";
+import { AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
@@ -71,6 +73,7 @@ const extensions = [
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
   ManuscriptStructure,
   Proofing,
+  AISuggestions,
   CitationPreview,
   SlashCommands,
   FindReplace,
@@ -130,12 +133,22 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showAIConnections, setShowAIConnections] = useState(false);
+  const [showAIUsage, setShowAIUsage] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   const [showPalette, setShowPalette] = useState(false);
   const [showRecent, setShowRecent] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [editorNotice, setEditorNotice] = useState("");
+  const noticeTimer = useRef(0);
+  /** Shows a short message under the toolbar; without a duration it stays until the next one. */
+  const showNotice = useCallback((message: string, duration = 6000) => {
+    window.clearTimeout(noticeTimer.current);
+    setEditorNotice(message);
+    if (duration) noticeTimer.current = window.setTimeout(() => setEditorNotice(""), duration);
+  }, []);
+  const aiCheck = useRef<AbortController | null>(null);
+  const [aiChecking, setAIChecking] = useState(false);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
@@ -645,6 +658,34 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setPanel(next);
   }
 
+  /** Sends the selection, or the section around the cursor, to the default AI connection. */
+  async function checkWithAI(level: "grammar" | "clarity") {
+    if (!editor) return;
+    if (aiCheck.current) {
+      aiCheck.current.abort();
+      return;
+    }
+    const controller = new AbortController();
+    aiCheck.current = controller;
+    setAIChecking(true);
+    try {
+      const { count, what, source, where, usage } = await runAICheck(editor, { language, level, signal: controller.signal,
+        onProgress: (message) => showNotice(message, 0) });
+      showNotice(`${count
+        ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline to accept or ignore it.`
+        : `${source} ${where} found nothing to change in ${what}.`} ${describeUsage(usage)}`, 12_000);
+    } catch (error) {
+      if (controller.signal.aborted) showNotice("AI check stopped.");
+      else {
+        showNotice(error instanceof Error ? error.message : "The AI check failed.", 12_000);
+        if (error instanceof AICheckError && error.needsConnection) setShowAIConnections(true);
+      }
+    } finally {
+      aiCheck.current = null;
+      setAIChecking(false);
+    }
+  }
+
   const slashActions = useMemo(() => ({
     openFigure: () => setShowFigure(true),
     openReferences: () => { setPanel(null); setReferenceDialog("insert"); },
@@ -746,6 +787,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     { label: "Tools", items: [
       { label: proofingAvailable(language) ? "Check spelling and grammar" : "Check spelling and grammar (not for this language)",
         checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }) },
+      { label: aiChecking ? "Stop AI check" : "Check with AI", onSelect: () => void checkWithAI("grammar") },
+      ...(aiChecking ? [] : [{ label: "Check with AI, including clarity", onSelect: () => void checkWithAI("clarity") }]),
+      { label: "Clear AI suggestions", onSelect: () => editor && clearAISuggestions(editor) },
       { separator: true },
       { heading: "Document language" },
       ...documentLanguages(language).map(([tag, name]) => ({ label: name, checked: language === tag,
@@ -753,6 +797,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "AI connections…", onSelect: () => setShowAIConnections(true) },
+      { label: "AI usage in this document…", onSelect: () => setShowAIUsage(true) },
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
@@ -865,6 +910,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}
+      {showAIUsage && <AIUsageDialog onClose={() => setShowAIUsage(false)} />}
       {editor && <InlineMathDialog editor={editor} />}
       {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
       {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}
@@ -872,10 +918,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && canvas && <LinkCard editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)} />}
       {editor && <SlashMenu editor={editor} actions={slashActions} />}
       {editor && <EditorContextMenu editor={editor} openLink={() => setShowLink(true)} addComment={startComment}
-        openReferences={() => openPanel("references")} onNotice={(message) => {
-          setEditorNotice(message);
-          window.setTimeout(() => setEditorNotice(""), 6000);
-        }} />}
+        openReferences={() => openPanel("references")} onNotice={(message) => showNotice(message)}
+        checkWithAI={aiChecking ? undefined : () => void checkWithAI("grammar")} />}
       {showPalette && <CommandPalette menus={menus} onClose={() => { setShowPalette(false); }} />}
       {showRecent && <RecentProjects onClose={() => setShowRecent(false)} />}
     </div>
