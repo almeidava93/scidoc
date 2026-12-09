@@ -74,6 +74,43 @@ test("records author degrees, email, ORCID, affiliations, and the corresponding 
   await expect(page.getByRole("tooltip", { name: "Rafael Silva's details" })).not.toContainText("Corresponding author");
 });
 
+test("reorders authors by dragging, or with Alt and the arrow keys", async ({ page, request }) => {
+  const snapshot = newManuscript();
+  snapshot.metadata.authors = [
+    { name: "Ana Ruiz", affiliations: ["Lab A"] },
+    { name: "Ben Ito", affiliations: [] },
+    { name: "Cara Diaz", affiliations: ["Lab C"] },
+  ];
+  await reset(request, snapshot);
+  await page.goto("/");
+  const list = page.getByRole("list", { name: "Authors" });
+  const chips = list.locator(".author-chip");
+  const affiliations = page.getByRole("list", { name: "Affiliations" }).getByRole("listitem");
+  await expect(chips).toHaveText(["Ana Ruiz1", "Ben Ito", "Cara Diaz2"]);
+
+  // Dropping on the left half of a chip puts the author before it; affiliations are renumbered.
+  await chips.nth(2).dragTo(chips.nth(0), { targetPosition: { x: 4, y: 8 } });
+  await expect(chips).toHaveText(["Cara Diaz1", "Ana Ruiz2", "Ben Ito"]);
+  await expect(affiliations).toHaveText(["Lab C", "Lab A"]);
+
+  // Dropping on the right half puts it after.
+  const last = await chips.nth(2).boundingBox();
+  await chips.nth(0).dragTo(chips.nth(2), { targetPosition: { x: (last?.width ?? 40) - 4, y: 8 } });
+  await expect(chips).toHaveText(["Ana Ruiz1", "Ben Ito", "Cara Diaz2"]);
+
+  // From the keyboard, Alt+← and Alt+→ move the focused author, which keeps the focus.
+  await page.getByRole("button", { name: "Edit Ben Ito's details" }).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(chips).toHaveText(["Ben Ito", "Ana Ruiz1", "Cara Diaz2"]);
+  await expect(page.getByRole("button", { name: "Edit Ben Ito's details" })).toBeFocused();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(chips).toHaveText(["Ben Ito", "Ana Ruiz1", "Cara Diaz2"]);
+
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  expect((await savedManuscript()).metadata.authors.map(({ name }) => name)).toEqual(["Ben Ito", "Ana Ruiz", "Cara Diaz"]);
+});
+
 test("filters the library by author and year and removes a cited reference", async ({ page, request }) => {
   const snapshot = newManuscript();
   snapshot.references = [

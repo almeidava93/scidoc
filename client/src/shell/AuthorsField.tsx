@@ -1,5 +1,5 @@
 import { autoUpdate, flip, FloatingPortal, offset, safePolygon, shift, useDismiss, useFloating, useFocus, useHover, useInteractions, useRole } from "@floating-ui/react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type DragEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { affiliationMarks, type Author, authorSchema, numberAffiliations, orcidId, parseAuthors } from "../../../shared/manuscript.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -113,10 +113,28 @@ function AuthorDialog({ author, index, count, knownAffiliations, onSave, onMove,
 }
 
 /** A chip that shows the author's details in a card on hover or focus, like a citation; click to edit. */
-function AuthorChip({ author, marks, numbers, disabled, open, setOpen, onEdit, onRemove }: {
+/** Drag and drop for one chip; the chip says which half of it a dragged author is over. */
+type ChipDrag = {
+  dragging: boolean;
+  dropSide: "before" | "after" | null;
+  onDragStart: (event: DragEvent<HTMLLIElement>) => void;
+  onDragOver: (event: DragEvent<HTMLLIElement>, side: "before" | "after") => void;
+  onDrop: (event: DragEvent<HTMLLIElement>, side: "before" | "after") => void;
+  onDragEnd: () => void;
+  /** Alt+← and Alt+→ move the author one place. */
+  onMove: (step: -1 | 1) => void;
+};
+
+/** Which half of the chip the pointer is over: dropping there puts the author before or after it. */
+const sideOf = (event: DragEvent<HTMLElement>) => {
+  const box = event.currentTarget.getBoundingClientRect();
+  return event.clientX < box.left + box.width / 2 ? "before" : "after";
+};
+
+function AuthorChip({ author, marks, numbers, disabled, open, setOpen, onEdit, onRemove, drag }: {
   author: Author; marks: string; numbers: Map<string, number>; disabled?: boolean;
   /** Whether this chip's card is the one open: moving to another author closes the previous card. */
-  open: boolean; setOpen: (open: boolean) => void; onEdit: () => void; onRemove: () => void;
+  open: boolean; setOpen: (open: boolean) => void; onEdit: () => void; onRemove: () => void; drag: ChipDrag;
 }) {
   const { refs, floatingStyles, context } = useFloating({
     open, onOpenChange: setOpen, strategy: "fixed", placement: "bottom-start",
@@ -130,9 +148,18 @@ function AuthorChip({ author, marks, numbers, disabled, open, setOpen, onEdit, o
   const empty = !author.degrees && !author.email && !author.orcid && !author.affiliations.length;
 
   return (
-    <li className="author-chip">
+    <li className={`author-chip${drag.dragging ? " is-dragging" : ""}${drag.dropSide ? ` drop-${drag.dropSide}` : ""}`}
+      draggable={!disabled} title={disabled ? undefined : "Drag to reorder, or press Alt+← or Alt+→"}
+      onDragStart={(event) => { setOpen(false); drag.onDragStart(event); }}
+      onDragOver={(event) => drag.onDragOver(event, sideOf(event))}
+      onDrop={(event) => drag.onDrop(event, sideOf(event))} onDragEnd={drag.onDragEnd}>
       <button type="button" ref={refs.setReference} className="author-name" disabled={disabled} aria-label={`Edit ${author.name}'s details`}
-        {...getReferenceProps({ onClick: edit })}>
+        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+        {...getReferenceProps({ onClick: edit, onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+          event.preventDefault();
+          drag.onMove(event.key === "ArrowLeft" ? -1 : 1);
+        } })}>
         {authorLabel(author)}
         {(marks || author.corresponding) && <sup>{marks}{author.corresponding ? "*" : ""}</sup>}
       </button>
@@ -169,7 +196,54 @@ export function AuthorsField({ value, onChange, disabled }: { value: string; onC
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [card, setCard] = useState<number | null>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [drop, setDrop] = useState<{ index: number; side: "before" | "after" } | null>(null);
+  const chips = useRef<HTMLUListElement>(null);
   const numbers = numberAffiliations(authors);
+
+  /** Moves an author so it ends up before the author now at `to` (or last when `to` is the count). */
+  function move(from: number, to: number) {
+    const target = to > from ? to - 1 : to;
+    if (target === from) return from;
+    const reordered = [...authors];
+    const [author] = reordered.splice(from, 1);
+    reordered.splice(target, 0, author);
+    onChange(serialize(reordered));
+    return target;
+  }
+
+  const dragType = "application/x-scidoc-author";
+  const chipDrag = (index: number): ChipDrag => ({
+    dragging: dragged === index,
+    dropSide: drop?.index === index && dragged !== null && dragged !== index ? drop.side : null,
+    onDragStart: (event) => {
+      setDragged(index);
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(dragType, String(index));
+      event.dataTransfer.setData("text/plain", authors[index].name);
+    },
+    onDragOver: (event, side) => {
+      if (dragged === null) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      if (drop?.index !== index || drop.side !== side) setDrop({ index, side });
+    },
+    onDrop: (event, side) => {
+      if (dragged === null) return;
+      event.preventDefault();
+      move(dragged, side === "before" ? index : index + 1);
+      setDragged(null);
+      setDrop(null);
+    },
+    onDragEnd: () => { setDragged(null); setDrop(null); },
+    onMove: (step) => {
+      const target = index + step;
+      if (target < 0 || target >= authors.length) return;
+      move(index, step < 0 ? target : target + 1);
+      // Keep the keyboard on the author that moved.
+      requestAnimationFrame(() => chips.current?.querySelectorAll<HTMLElement>(".author-name")[target]?.focus());
+    },
+  });
 
   function commit(text = draft) {
     const added = text.split(/[\n;]/u).map((name) => name.trim()).filter(Boolean).map((name) => ({ name, affiliations: [] }));
@@ -192,12 +266,12 @@ export function AuthorsField({ value, onChange, disabled }: { value: string; onC
   return (
     <fieldset className="authors-field">
       <legend className="field-label">Authors</legend>
-      <ul className="author-chips" aria-label="Authors">
+      <ul ref={chips} className="author-chips" aria-label="Authors">
         {authors.map((author, index) => (
           <AuthorChip key={`${author.name}#${authors.slice(0, index).filter((other) => other.name === author.name).length}`}
             author={author} marks={affiliationMarks(author, numbers)} numbers={numbers} disabled={disabled}
             open={card === index} setOpen={(open) => setCard((current) => open ? index : current === index ? null : current)}
-            onEdit={() => setEditing(index)}
+            onEdit={() => setEditing(index)} drag={chipDrag(index)}
             onRemove={() => onChange(serialize(authors.filter((_, position) => position !== index)))} />
         ))}
         <li className="author-input">

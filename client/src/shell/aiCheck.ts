@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
@@ -8,9 +8,10 @@ import { proofingSegments } from "./proofing.ts";
 import { currentSection } from "./StatusBar.tsx";
 
 /**
- * The AI check: sends the selected paragraphs, or the current section, to the user's chosen AI
- * connection and shows its suggestions with a purple dotted underline. Suggestions belong to this
- * editor only: they are never saved, shared with collaborators, or exported.
+ * The AI check: sends the selected paragraphs, the current section, or the whole manuscript to the
+ * user's default AI connection and shows its suggestions with a purple dotted underline and in the AI
+ * suggestions panel. Suggestions belong to this editor only: they are never saved, shared with
+ * collaborators, or exported.
  */
 
 export type AISuggestion = {
@@ -70,9 +71,12 @@ export const AISuggestions = Extension.create({
           if (meta?.clear) set = DecorationSet.empty;
           if (meta?.remove) set = set.remove(set.find(undefined, undefined, (spec) => spec.suggestion === meta.remove));
           if (meta?.add?.length) {
-            set = set.add(tr.doc, meta.add.map((suggestion) => Decoration.inline(suggestion.from, suggestion.to,
-              { class: "ai-suggestion", title: `${suggestion.explanation} (${suggestion.source})`, "data-ai-suggestion": String(nextId++) },
-              { suggestion, inclusiveStart: false, inclusiveEnd: false })));
+            set = set.add(tr.doc, meta.add.map((suggestion) => {
+              const id = String(nextId++);
+              return Decoration.inline(suggestion.from, suggestion.to,
+                { class: "ai-suggestion", title: `${suggestion.explanation} (${suggestion.source})`, "data-ai-suggestion": id },
+                { suggestion, id, inclusiveStart: false, inclusiveEnd: false });
+            }));
           }
           return set;
         },
@@ -93,6 +97,15 @@ export function aiSuggestionCount(state: EditorState) {
   return aiSuggestionsKey.getState(state)?.find().length ?? 0;
 }
 
+export type ListedSuggestion = AISuggestion & { id: string };
+
+/** Every AI suggestion with its current place, in document order. */
+export function listAISuggestions(state: EditorState): ListedSuggestion[] {
+  return (aiSuggestionsKey.getState(state)?.find() ?? [])
+    .map((decoration) => ({ ...(decoration.spec.suggestion as AISuggestion), id: decoration.spec.id as string, from: decoration.from, to: decoration.to }))
+    .sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
 function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
   const decoration = aiSuggestionsKey.getState(editor.state)?.find(suggestion.from, suggestion.to)
     .find((candidate) => (candidate.spec.suggestion as AISuggestion).original === suggestion.original);
@@ -109,8 +122,36 @@ export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
  * quoted text stay exactly where they are.
  */
 export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
-  const { doc } = editor.state;
-  if (rangeText(doc, suggestion.from, suggestion.to) !== suggestion.original) return;
+  const tr = editor.state.tr;
+  if (!applySuggestion(tr, suggestion)) return;
+  editor.view.dispatch(tr.scrollIntoView());
+  editor.commands.focus();
+}
+
+/**
+ * Accepts every suggestion in one step, so a single undo reverts them all. A suggestion that overlaps
+ * one already applied is skipped, since its text has changed.
+ */
+export function acceptAllAISuggestions(editor: Editor) {
+  const tr = editor.state.tr;
+  let applied = 0;
+  let limit = Number.POSITIVE_INFINITY;
+  // From the end backwards, so each change leaves the positions before it untouched.
+  for (const suggestion of listAISuggestions(editor.state).reverse()) {
+    if (suggestion.to > limit) continue;
+    if (applySuggestion(tr, suggestion)) {
+      applied++;
+      limit = suggestion.from;
+    }
+  }
+  if (applied) editor.view.dispatch(tr);
+  return applied;
+}
+
+/** Adds the suggestion's change to a transaction; false if its text no longer matches. */
+function applySuggestion(tr: Transaction, suggestion: AISuggestion) {
+  const { doc } = tr;
+  if (rangeText(doc, suggestion.from, suggestion.to) !== suggestion.original) return false;
   const runs: { from: number; to: number }[] = [{ from: suggestion.from, to: suggestion.from }];
   doc.nodesBetween(suggestion.from, suggestion.to, (node, position) => {
     if (node.isText && !isCode(node)) {
@@ -125,24 +166,25 @@ export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
     return true;
   });
   const pieces = suggestion.replacement.split(placeholder);
-  if (pieces.length !== runs.length) return;
-  const tr = editor.state.tr;
+  if (pieces.length !== runs.length) return false;
   for (let index = runs.length - 1; index >= 0; index--) {
     const { from, to } = runs[index];
     if (pieces[index]) tr.insertText(pieces[index], from, to);
     else if (to > from) tr.delete(from, to);
   }
-  editor.view.dispatch(tr.scrollIntoView());
-  editor.commands.focus();
+  return true;
 }
 
 export function clearAISuggestions(editor: Editor) {
   editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { clear: true }));
 }
 
-/** The paragraphs to check: those the selection touches, or else the section around the cursor. */
-function rangeToCheck(editor: Editor) {
+export type AICheckScope = "selection-or-section" | "manuscript";
+
+/** The paragraphs to check: the whole manuscript, those the selection touches, or else the section around the cursor. */
+function rangeToCheck(editor: Editor, scope: AICheckScope) {
   const { doc, selection } = editor.state;
+  if (scope === "manuscript") return { from: 0, to: doc.content.size, what: "the manuscript" };
   if (!selection.empty) return { from: selection.from, to: selection.to, what: "the selection" };
   const section = currentSection(editor);
   let from = 0;
@@ -159,35 +201,18 @@ function rangeToCheck(editor: Editor) {
   return { from, to, what: section ? `“${section.title}”` : "the text before the first heading" };
 }
 
+/** About 1,500 words of English per request. */
 const batchCharacters = 9000;
+/** Requests sent at a time. */
+const parallelRequests = 2;
+/** Tokens each request spends on the instructions, before the text. */
+const promptTokens = 800;
 
-export class AICheckError extends Error {
-  constructor(message: string, readonly needsConnection = false) {
-    super(message);
-  }
-}
-
-/**
- * Checks the selection or the current section in batches of whole paragraphs. Each batch's
- * suggestions are placed as soon as it returns, in paragraphs whose text has not changed since.
- */
-export async function runAICheck(editor: Editor, options: {
-  language: string;
-  level: "grammar" | "clarity";
-  signal: AbortSignal;
-  onProgress: (message: string) => void;
-}) {
-  const range = rangeToCheck(editor);
+/** What a check would send: its paragraphs in batches, with word and rough token counts for the estimate. */
+export function planAICheck(editor: Editor, scope: AICheckScope) {
+  const range = rangeToCheck(editor, scope);
   const segments = proofingSegments(editor.state.doc).filter(({ offsets }) =>
     offsets[0] < range.to && offsets[offsets.length - 1] >= range.from);
-  if (!segments.length) throw new AICheckError(`There is no text to check in ${range.what}.`);
-
-  const listing = await fetch("/api/ai/connections", { signal: options.signal });
-  const { defaultId, connections } = await listing.json() as { defaultId: string | null; connections: AIConnectionSummary[] };
-  const connection = connections.find(({ id }) => id === defaultId);
-  if (!connection) throw new AICheckError("Add an AI connection first.", true);
-  const where = connection.local ? "on this computer" : `at ${connection.host}`;
-
   const batches: { id: string; text: string }[][] = [[]];
   let size = 0;
   segments.forEach(({ text }, index) => {
@@ -198,13 +223,56 @@ export async function runAICheck(editor: Editor, options: {
     batches[batches.length - 1].push({ id: `p${index + 1}`, text });
     size += text.length;
   });
+  const characters = segments.reduce((total, { text }) => total + text.length, 0);
+  const words = segments.reduce((total, { text }) => total + (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0), 0);
+  // About four characters a token in English; answers are mostly short quotes and explanations.
+  const inputTokens = Math.ceil(characters / 4) + batches.length * promptTokens;
+  return { ...range, segments, batches: segments.length ? batches : [], characters, words, inputTokens,
+    outputTokens: { grammar: Math.ceil(characters / 4 * 0.2), clarity: Math.ceil(characters / 4 * 0.35) } };
+}
+
+/** The default connection, or an error asking for one. */
+export async function defaultAIConnection(signal?: AbortSignal) {
+  const listing = await fetch("/api/ai/connections", { signal });
+  const { defaultId, connections } = await listing.json() as { defaultId: string | null; connections: AIConnectionSummary[] };
+  const connection = connections.find(({ id }) => id === defaultId);
+  if (!connection) throw new AICheckError("Add an AI connection first.", true);
+  return connection;
+}
+
+export class AICheckError extends Error {
+  constructor(message: string, readonly needsConnection = false) {
+    super(message);
+  }
+}
+
+export type AICheckProgress = { done: number; total: number; found: number; message: string };
+
+/**
+ * Checks in batches of whole paragraphs, two at a time. Each batch's suggestions are placed as soon
+ * as it returns, in paragraphs whose text has not changed since; stopping keeps those already placed.
+ */
+export async function runAICheck(editor: Editor, options: {
+  scope: AICheckScope;
+  language: string;
+  level: "grammar" | "clarity";
+  signal: AbortSignal;
+  onProgress: (progress: AICheckProgress) => void;
+}) {
+  const plan = planAICheck(editor, options.scope);
+  if (!plan.batches.length) throw new AICheckError(`There is no text to check in ${plan.what}.`);
+  const connection = await defaultAIConnection(options.signal);
+  const where = connection.local ? "on this computer" : `at ${connection.host}`;
 
   let total = 0;
+  let done = 0;
   const spent: UsageEntry[] = [];
   let source = `${connection.name}, ${connection.model}`;
-  for (const [number, paragraphs] of batches.entries()) {
-    options.onProgress(`Checking ${range.what} with ${connection.name} (${connection.model}) ${where}…`
-      + (batches.length > 1 ? ` Part ${number + 1} of ${batches.length}.` : ""));
+  const progress = () => options.onProgress({ done, total: plan.batches.length, found: total,
+    message: `Checking ${plan.what} with ${connection.name} (${connection.model}) ${where}…`
+      + (plan.batches.length > 1 ? ` Part ${Math.min(done + 1, plan.batches.length)} of ${plan.batches.length}.` : "") });
+
+  async function check(paragraphs: { id: string; text: string }[]) {
     const response = await fetch("/api/ai/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -232,10 +300,30 @@ export async function runAICheck(editor: Editor, options: {
       placed.push({ ...suggestion, source, from: segment.offsets[start],
         to: segment.offsets[start + suggestion.original.length - 1] + 1 });
     }
-    if (placed.length) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { add: placed }));
+    if (placed.length && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { add: placed }));
     total += placed.length;
+    done++;
+    progress();
   }
-  return { count: total, what: range.what, source, where, usage: usageSummary(spent) };
+
+  progress();
+  // Two workers take batches in order; the first failure stops the rest.
+  let next = 0;
+  let failure: unknown = null;
+  const worker = async () => {
+    while (next < plan.batches.length && failure === null && !options.signal.aborted) {
+      const batch = plan.batches[next++];
+      try {
+        await check(batch);
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallelRequests, plan.batches.length) }, worker));
+  if (failure !== null) throw failure;
+  options.signal.throwIfAborted();
+  return { count: total, what: plan.what, source, where, usage: usageSummary(spent) };
 }
 
 /** Tokens and cost across a check's batches; cost is null if any batch's cost is unknown. */
