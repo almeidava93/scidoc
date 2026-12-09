@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Node as ManuscriptNode } from "@tiptap/pm/model";
-import { type CitationItem, manuscriptDocument, type ManuscriptSnapshot } from "../shared/manuscript.ts";
+import { type CitationItem, manuscriptDocument, type ManuscriptSnapshot, numberAffiliations, affiliationMarks } from "../shared/manuscript.ts";
 import { collectTargets, targetAnchor } from "../shared/structure.ts";
+import { latexHousePreamble, latexHouseVariables } from "./house-style.ts";
 
 type PandocNode = { t: string; c?: unknown };
 const node = (t: string, c?: unknown): PandocNode => c === undefined ? { t } : { t, c };
@@ -18,9 +19,44 @@ export function wordAnchor(id: string) {
     ? anchor : `scidoc-target-${createHash("sha256").update(id).digest("hex").slice(0, 24)}`;
 }
 
+/** Text colour, font size, and highlight of a run of text, as one Word character style. */
+export type RunLook = { color?: string; size?: number; highlight?: string };
+
+/** The Word character style name for a look, such as "SciDoc c62828 14pt hl-fff176". */
+export function runStyleName(look: RunLook) {
+  return ["SciDoc", look.color?.slice(1), look.size && `${look.size}pt`, look.highlight && `hl-${look.highlight.slice(1)}`]
+    .filter(Boolean).join(" ");
+}
+
+const raw = (latex: string) => node("RawInline", ["latex", latex]);
+const hex = (color: string) => color.slice(1).toUpperCase();
+
+/**
+ * Wraps text in its colour, size, and highlight. LaTeX gets commands (highlight innermost, since
+ * soul's \hl only takes plain text and simple font commands); Word gets one character style per look.
+ */
+function styleRun(content: PandocNode[], look: RunLook, format: "latex" | "docx", styles: Map<string, RunLook>) {
+  if (!look.color && !look.size && !look.highlight) return content;
+  if (format === "docx") {
+    const name = runStyleName(look);
+    styles.set(name, look);
+    return [node("Span", [["", [], [["custom-style", name]]], content])];
+  }
+  let wrapped = content;
+  if (look.highlight) wrapped = [raw(`{\\sethlcolor{scidoc-${hex(look.highlight)}}\\hl{`), ...wrapped, raw("}}")];
+  if (look.color) wrapped = [raw(`\\textcolor[HTML]{${hex(look.color)}}{`), ...wrapped, raw("}")];
+  if (look.size) wrapped = [raw(`{\\fontsize{${look.size}pt}{${(look.size * 1.2).toFixed(1)}pt}\\selectfont{}`), ...wrapped, raw("}")];
+  return wrapped;
+}
+
 export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], numberCaptions: boolean,
-  citationKey: (referenceId: string) => string = (referenceId) => referenceId) {
+  citationKey: (referenceId: string) => string = (referenceId) => referenceId, format: "latex" | "docx" = numberCaptions ? "docx" : "latex",
+  /** Use SciDoc's house style, for LaTeX when the profile has no template of its own. */
+  house = false) {
   const document = manuscriptDocument(snapshot.document);
+  /** Word character styles used by coloured, resized, or highlighted text. */
+  const runStyles = new Map<string, RunLook>();
+  const highlights = new Set<string>();
   const targets = collectTargets(document);
   const referenceIds = new Set(snapshot.references.map(({ id }) => id));
   const assets = new Map<string, string>();
@@ -52,7 +88,15 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     if (child.type.name === "footnote") return [node("Note", [node("Para", inlines(child))])];
     if (!child.isText) throw new Error(`Unsupported inline content: ${child.type.name}.`);
 
-    let content = text(child.text ?? "");
+    const code = child.marks.some((mark) => mark.type.name === "code");
+    const look: RunLook = {};
+    for (const mark of child.marks) {
+      if (mark.type.name === "textColor") look.color = mark.attrs.color;
+      else if (mark.type.name === "fontSize") look.size = mark.attrs.size;
+      else if (mark.type.name === "highlight") look.highlight = mark.attrs.color;
+    }
+    if (look.highlight) highlights.add(look.highlight);
+    let content = styleRun(code ? [node("Code", [attr(), child.text])] : text(child.text ?? ""), look, format, runStyles);
     for (const mark of child.marks) {
       switch (mark.type.name) {
         case "bold": content = [node("Strong", content)]; break;
@@ -61,7 +105,6 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         case "underline": content = [node("Underline", content)]; break;
         case "superscript": content = [node("Superscript", content)]; break;
         case "subscript": content = [node("Subscript", content)]; break;
-        case "code": content = [node("Code", [attr(), child.text])]; break;
         case "link": content = [node("Link", [attr(), content, [mark.attrs.href, mark.attrs.title ?? ""]])]; break;
       }
     }
@@ -122,11 +165,90 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     }
   }
 
+  const blocks = mapChildren(document, block);
   const { title, authors, abstract } = snapshot.metadata;
+  const affiliations = numberAffiliations(authors);
+  const marksOf = (author: (typeof authors)[number]) =>
+    affiliationMarks(author, affiliations) + (author.corresponding ? "*" : "");
+  const nameOf = (author: (typeof authors)[number]) => text(author.degrees ? `${author.name}, ${author.degrees}` : author.name);
+  const corresponding = authors.filter((author) => author.corresponding);
+  const abstractBlocks = abstract ? abstract.split(/\n\s*\n/u).map((part) => node("Para", text(part))) : [];
+  const correspondence = corresponding.flatMap((author, index) => [
+    ...(index ? [node("Str", ";"), node("Space")] : []),
+    ...text(author.name),
+    ...(author.email ? [node("Space"), node("Str", "("), node("Link", [attr(), text(author.email), [`mailto:${author.email}`, ""]]), node("Str", ")")] : []),
+  ]);
+  const orcids = authors.filter((author) => author.orcid).flatMap((author, index) => [
+    ...(index ? [node("Str", ";"), node("Space")] : []),
+    ...text(author.name), node("Str", ":"), node("Space"),
+    node("Link", [attr(), text(`https://orcid.org/${author.orcid}`), [`https://orcid.org/${author.orcid}`, ""]]),
+  ]);
+  const styled = (style: string, content: PandocNode[]) => node("Div", [["", [], [["custom-style", style]]], content]);
+
+  // Word has no title-page fields beyond title and author, so affiliations, correspondence, and the
+  // abstract follow the author line as styled paragraphs, in the order journals ask for.
+  const frontMatter = format === "docx" ? [
+    ...(affiliations.size ? [styled("Affiliation", [...affiliations].map(([name, number]) =>
+      node("Para", [node("Superscript", [node("Str", String(number))]), node("Space"), ...text(name)])))] : []),
+    ...(correspondence.length ? [styled("Author Note", [node("Para", [node("Superscript", [node("Str", "*")]), ...text("Correspondence:"), node("Space"), ...correspondence])])] : []),
+    ...(orcids.length ? [styled("Author Note", [node("Para", [...text("ORCID iDs:"), node("Space"), ...orcids])])] : []),
+    ...(abstractBlocks.length ? [styled("Abstract Title", [node("Para", text("Abstract"))]), styled("Abstract", abstractBlocks)] : []),
+  ] : [];
+  const authorLine = authors.flatMap((author, index) => {
+    const marks = marksOf(author);
+    return [...(index ? [node("Str", ","), node("Space")] : []), ...nameOf(author), ...(marks ? [node("Superscript", [node("Str", marks)])] : [])];
+  });
+  // The house style sets its own journal-style title block at the start of the document.
+  const latexHouse = format === "latex" && house;
+  const rawBlock = (latex: string) => node("RawBlock", ["latex", latex]);
+  const titleBlock = latexHouse ? [
+    ...(title ? [node("Plain", [raw("\\scidoctitle{"), ...text(title), raw("}")])] : []),
+    ...(authors.length ? [rawBlock("\\begin{scidocauthors}"), node("Plain", authors.flatMap((author, index) => {
+      const marks = marksOf(author);
+      return [
+        ...(index ? [node("Str", ","), node("Space")] : []), ...nameOf(author),
+        ...(marks ? [raw(`\\textsuperscript{${marks}}`)] : []),
+        ...(author.orcid ? [raw(`\\,\\scidocorcid{${author.orcid}}`)] : []),
+      ];
+    })), rawBlock("\\end{scidocauthors}")] : []),
+    ...(affiliations.size || correspondence.length ? [
+      rawBlock("\\begin{scidocaffiliations}"),
+      ...[...affiliations].map(([name, number]) => node("Para", [raw(`\\textsuperscript{${number}}`), ...text(name)])),
+      ...(correspondence.length ? [node("Para", [raw("\\textsuperscript{*}"), ...text("Correspondence:"), node("Space"), ...correspondence])] : []),
+      rawBlock("\\end{scidocaffiliations}"),
+    ] : []),
+    ...(abstractBlocks.length ? [rawBlock("\\begin{scidocabstract}"), ...abstractBlocks, rawBlock("\\end{scidocabstract}")] : []),
+  ] : [];
+  const metaString = (value: string) => node("MetaString", value);
+  const houseVariables = latexHouse ? Object.fromEntries(Object.entries(latexHouseVariables).map(([key, value]) => [key,
+    typeof value === "boolean" ? node("MetaBool", value) : Array.isArray(value) ? node("MetaList", value.map(metaString)) : metaString(value)])) : {};
+  const latexColors = [...highlights].map((color) => `\\definecolor{scidoc-${hex(color)}}{HTML}{${hex(color)}}`);
+
   const meta = {
-    ...(title && { title: node("MetaInlines", text(title)) }),
-    ...(authors.length && { author: node("MetaList", authors.map((name) => node("MetaInlines", text(name)))) }),
-    ...(abstract && { abstract: node("MetaBlocks", abstract.split(/\n\s*\n/u).map((part) => node("Para", text(part)))) }),
+    ...houseVariables,
+    // With the house title block, title and authors only label the PDF.
+    ...(title && (latexHouse ? { "title-meta": metaString(title) } : { title: node("MetaInlines", text(title)) })),
+    ...(latexHouse && authors.length && { "author-meta": metaString(authors.map((author) => author.name).join(", ")) }),
+    ...(authors.length && !latexHouse && { author: format === "docx" ? node("MetaList", [node("MetaInlines", authorLine)])
+      : node("MetaList", authors.map((author) => node("MetaInlines", nameOf(author)))) }),
+    ...(abstractBlocks.length && format === "latex" && !latexHouse && { abstract: node("MetaBlocks", abstractBlocks) }),
+    // Author details for SciDoc's LaTeX template, which sets a journal-style title block.
+    ...(format === "latex" && authors.length && {
+      "scidoc-authors": node("MetaList", authors.map((author) => node("MetaMap", {
+        name: node("MetaInlines", nameOf(author)),
+        ...(marksOf(author) && { marks: node("MetaString", marksOf(author)) }),
+        ...(author.orcid && { orcid: node("MetaString", author.orcid) }),
+      }))),
+      ...(affiliations.size && { "scidoc-affiliations": node("MetaList", [...affiliations].map(([name, number]) =>
+        node("MetaMap", { number: node("MetaString", String(number)), name: node("MetaInlines", text(name)) }))) }),
+      ...(correspondence.length && { "scidoc-correspondence": node("MetaInlines", correspondence) }),
+    }),
+    ...(format === "latex" && (highlights.size || latexHouse) && {
+      "header-includes": node("MetaList", [node("MetaBlocks", [rawBlock([
+        ...(latexHouse ? [latexHousePreamble.trim()] : []),
+        ...(highlights.size ? ["\\usepackage{xcolor}", "\\usepackage{soul}", ...latexColors] : []),
+      ].join("\n"))])]),
+    }),
     lang: node("MetaString", snapshot.metadata.language),
     "reference-section-title": node("MetaString", "References"),
     "biblio-title": node("MetaString", "References"),
@@ -134,5 +256,5 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     "link-citations": node("MetaBool", true),
     "link-bibliography": node("MetaBool", true),
   };
-  return { document: { "pandoc-api-version": version, meta, blocks: mapChildren(document, block) }, assets };
+  return { document: { "pandoc-api-version": version, meta, blocks: [...frontMatter, ...titleBlock, ...blocks] }, assets, runStyles };
 }

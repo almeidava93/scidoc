@@ -17,7 +17,11 @@ function manuscript(reordered: boolean): ManuscriptSnapshot {
   const cite = (items: { referenceId: string; locator?: string; label?: string }[]) => ({ type: "citation", attrs: { items } });
   const methods = [
     heading("sec-methods", 1, "Methods"),
-    { type: "paragraph", content: [text("The calibration follows "), cite([{ referenceId: "chen2021" }]), text(".")] },
+    { type: "paragraph", content: [text("The calibration follows "), cite([{ referenceId: "chen2021" }]), text(". "),
+      { type: "text", text: "Readings above 3% were flagged", marks: [{ type: "bold" }, { type: "textColor", attrs: { color: "#c62828" } }, { type: "fontSize", attrs: { size: 14 } }] },
+      text(" and "),
+      { type: "text", text: "kept for review", marks: [{ type: "italic" }, { type: "highlight", attrs: { color: "#fff176" } }] },
+      text(".")] },
     heading("sec-calibration", 2, "Calibration"),
     { type: "paragraph", content: [text("We calculate the mean using "), link("eq-mean"), text(".")] },
     { type: "equation", attrs: { id: "eq-mean" }, content: [text("\\bar{x} = \\frac{1}{n}\\sum_{i=1}^{n} x_i")] },
@@ -35,9 +39,13 @@ function manuscript(reordered: boolean): ManuscriptSnapshot {
     ] },
   ];
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     citationStyle: "vancouver",
-    metadata: { title: "Comparing Two Measurement Protocols", authors: ["Mira Chen", "Rafael Silva"], abstract: "A fictional calibration study.", language: "en-US" },
+    metadata: { title: "Comparing Two Measurement Protocols", authors: [
+      { name: "Mira Chen", degrees: "MD, PhD", email: "mira.chen@example.org", orcid: "0000-0002-1825-0097",
+        affiliations: ["Department of Physics, Example University", "Calibration Lab, Example Hospital"], corresponding: true },
+      { name: "Rafael Silva", affiliations: ["Calibration Lab, Example Hospital"] },
+    ], abstract: "A fictional calibration study.", language: "en-US" },
     references: [
       { id: "chen2021", type: "article-journal", title: "Sampling Strategies for Bench Calibration", author: [{ given: "Mira", family: "Chen" }], issued: { "date-parts": [[2021]] } },
       { id: "silva2023", type: "article-journal", title: "Comparing Repeated Measurements Across Protocols", author: [{ given: "Rafael", family: "Silva" }], issued: { "date-parts": [[2023]] } },
@@ -136,6 +144,16 @@ test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ r
       expect(xml).toContain("scidoc-target-eq-mean");
       expect(xml).toContain("Calibration readings");
       expect(xml).toMatch(/12[–-]14/u);
+      // Author details, styled text, and the house style.
+      expect(xml).toContain("Mira Chen, MD, PhD");
+      expect(xml).toMatch(/<w:pStyle w:val="Affiliation" \/>[\s\S]*?<w:t[^>]*>1<\/w:t>[\s\S]*?Department of Physics, Example University/u);
+      expect(xml).toContain("mira.chen@example.org");
+      expect(xml).toContain("https://orcid.org/0000-0002-1825-0097");
+      const styles = strFromU8(docx["word/styles.xml"]);
+      expect(styles).toMatch(/<w:name w:val="SciDoc c62828 14pt" \/>[\s\S]*?<w:color w:val="C62828" \/><w:sz w:val="28" \/>/u);
+      expect(styles).toMatch(/<w:name w:val="SciDoc hl-fff176" \/>[\s\S]*?<w:shd [^>]*w:fill="FFF176"/u);
+      expect(styles).toContain('w:ascii="Palatino Linotype"');
+      expect(xml).toContain('<w:rStyle w:val="SciDocc6282814pt" />');
 
       const latexResponse = await request.post("/api/export?format=latex");
       expect(latexResponse.ok(), latexResponse.ok() ? undefined : await latexResponse.text()).toBe(true);
@@ -145,6 +163,14 @@ test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ r
       expect(source).toContain(reordered ? "2.1 Calibration" : "1.1 Calibration");
       expect(source).toContain("scidoc-target-fig-observations");
       expect(source).toContain("scidoc-target-tbl-summary");
+      expect(source).toContain("\\scidoctitle{Comparing Two Measurement Protocols}");
+      expect(source).toContain("PhD\\textsuperscript{1,2*}\\,\\scidocorcid{0000-0002-1825-0097}");
+      expect(source).toContain("\\textsuperscript{2}Calibration Lab, Example Hospital");
+      expect(source).toContain("\\textcolor[HTML]{C62828}");
+      expect(source).toContain("\\fontsize{14pt}{16.8pt}");
+      expect(source).toMatch(/\{\\sethlcolor\{scidoc-FFF176\}\\hl\{kept\s+for\s+review\}\}/u);
+      expect(source).toContain("\\definecolor{scidoc-FFF176}{HTML}{FFF176}");
+      expect(source).toContain("\\usepackage{titlesec}");
       // Citations stay live: biblatex commands keyed to references.bib, not citeproc-rendered text.
       expect(source).toMatch(/\\usepackage\[style=numeric-comp,?\]\{biblatex\}/u);
       expect(source).toContain("\\addbibresource{references.bib}");

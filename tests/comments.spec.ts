@@ -88,7 +88,7 @@ test.describe("on the shared test workspace", () => {
       ["Mira Chen", "Cite the 2019 and 2021 drift studies here."], ["Mira Chen", "Added it to the references."],
     ]);
     const saved = await (await request.get("/api/manuscript")).json();
-    expect(saved.schemaVersion).toBe(3);
+    expect(saved.schemaVersion).toBe(4);
     expect(commentMarks(saved)).toEqual([file.threads[0].id]);
 
     if (pandocAvailable) {

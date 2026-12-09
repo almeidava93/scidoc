@@ -112,7 +112,7 @@ test("saves and reopens a verified project without overwriting the old workspace
     const openedV1 = await api.post("/api/project?open=1", { data: Buffer.from(v1Project) });
     expect(openedV1.ok(), await openedV1.text()).toBe(true);
     const upgraded = await (await api.get("/api/manuscript")).json();
-    expect(upgraded.schemaVersion).toBe(3);
+    expect(upgraded.schemaVersion).toBe(4);
     expect(upgraded.metadata).toMatchObject({ title: "Portable paper", language: "en-US" });
   } finally {
     await api.dispose();

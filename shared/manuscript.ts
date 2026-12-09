@@ -164,6 +164,75 @@ export const Subscript = Mark.create({
   renderHTML() { return ["sub", 0]; },
 });
 
+/** A colour as six hexadecimal digits, such as #c62828. Exports write it in Word and LaTeX as is. */
+export const hexColor = z.string().regex(/^#[0-9a-f]{6}$/u);
+/** Font sizes offered in points, like Word's size list. Body text is 11 pt in exports. */
+export const fontSizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24] as const;
+
+/** Text colour (schema v4). Rendered with the colour inline so copying to other apps keeps it. */
+export const TextColor = Mark.create({
+  name: "textColor",
+  addAttributes() {
+    return { color: {
+      default: null,
+      validate: validateWith(hexColor),
+      parseHTML: (element) => element.getAttribute("data-text-color"),
+      // A dark theme may lighten the colour on screen; pasted into another app, the plain colour applies.
+      renderHTML: (attrs) => ({ "data-text-color": attrs.color, style: `--text-color: ${attrs.color}; color: var(--text-color-view, ${attrs.color})` }),
+    } };
+  },
+  // Only SciDoc's own spans: colours pasted from web pages are dropped by paste cleanup.
+  parseHTML() { return [{ tag: "span[data-text-color]" }]; },
+  renderHTML({ HTMLAttributes }) { return ["span", HTMLAttributes, 0]; },
+});
+
+/** Font size in points (schema v4), relative to the 11 pt body text so the page matches the export. */
+export const FontSize = Mark.create({
+  name: "fontSize",
+  addAttributes() {
+    return { size: {
+      default: null,
+      validate: validateWith(z.number().refine((size) => (fontSizes as readonly number[]).includes(size))),
+      parseHTML: (element) => Number(element.getAttribute("data-font-size")),
+      renderHTML: (attrs) => ({ "data-font-size": attrs.size, style: `font-size: ${Number(attrs.size) / 11}em` }),
+    } };
+  },
+  parseHTML() { return [{ tag: "span[data-font-size]" }]; },
+  renderHTML({ HTMLAttributes }) { return ["span", HTMLAttributes, 0]; },
+  addKeyboardShortcuts() {
+    // Word's Grow Font and Shrink Font: Ctrl+Shift+> and Ctrl+Shift+<.
+    const step = (direction: 1 | -1) => () => {
+      const current = Number(this.editor.getAttributes(this.name).size) || 11;
+      const sizes: readonly number[] = fontSizes;
+      const next = direction > 0 ? sizes.find((size) => size > current) : [...sizes].reverse().find((size) => size < current);
+      if (next === undefined) return true;
+      return next === 11 ? this.editor.commands.unsetMark(this.name) : this.editor.commands.setMark(this.name, { size: next });
+    };
+    return { "Mod->": step(1), "Mod-<": step(-1) };
+  },
+});
+
+/** The highlight colour of the shortcut and the selection menu: yellow, like a highlighter pen. */
+export const defaultHighlight = "#fff176";
+
+/** A coloured highlight behind text (schema v4). */
+export const Highlight = Mark.create({
+  name: "highlight",
+  addAttributes() {
+    return { color: {
+      default: null,
+      validate: validateWith(hexColor),
+      parseHTML: (element) => element.getAttribute("data-highlight"),
+      renderHTML: (attrs) => ({ "data-highlight": attrs.color, style: `background-color: ${attrs.color}` }),
+    } };
+  },
+  parseHTML() { return [{ tag: "mark[data-highlight]" }]; },
+  renderHTML({ HTMLAttributes }) { return ["mark", HTMLAttributes, 0]; },
+  addKeyboardShortcuts() {
+    return { "Mod-Shift-h": () => this.editor.commands.toggleMark(this.name, { color: defaultHighlight }) };
+  },
+});
+
 /** Inline LaTeX math, such as p < 0.05 written between dollar signs. The client renders it with KaTeX. */
 export const InlineMath = Node.create({
   name: "inlineMath",
@@ -263,6 +332,9 @@ export const manuscriptExtensions = [
   InlineMath,
   Footnote,
   CommentAnchor,
+  TextColor,
+  FontSize,
+  Highlight,
 ];
 
 export const manuscriptSchema = getSchema(manuscriptExtensions);
@@ -279,7 +351,7 @@ export const citationStyleSchema = z.enum([
 /** BCP 47 language tag, such as en-US or pt-BR. Drives spellcheck and the exported document language. */
 export const languageTag = z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
 export const defaultLanguage = "en-US";
-export const currentSchemaVersion = 3;
+export const currentSchemaVersion = 4;
 
 const metadataV1 = z.strictObject({
   title: z.string(),
@@ -287,10 +359,58 @@ const metadataV1 = z.strictObject({
   abstract: z.string(),
 });
 
+/** ORCID iDs are four groups of four digits; the last character may be X. */
+export const orcidId = z.string().regex(/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/u);
+
+/** An author with the details journals ask for on the title page (schema v4). */
+export const authorSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  /** Degrees or titles, such as "MD, PhD". */
+  degrees: z.string().trim().max(100).optional(),
+  email: z.email().max(254).optional(),
+  orcid: orcidId.optional(),
+  /** Affiliations in order; authors sharing an affiliation use the same text, so exports number it once. */
+  affiliations: z.array(z.string().trim().min(1).max(300)).max(10),
+  corresponding: z.boolean().optional(),
+});
+export type Author = z.infer<typeof authorSchema>;
+
+/**
+ * Reads authors as stored in a live draft: a JSON list of authors, or (from older drafts) one name per line.
+ * Invalid entries are dropped rather than failing the whole draft.
+ */
+export function parseAuthors(value: string): Author[] {
+  const trimmed = value.trim();
+  if (trimmed.startsWith("[")) {
+    try {
+      const list = JSON.parse(trimmed);
+      if (Array.isArray(list)) return list.flatMap((entry) => {
+        const parsed = authorSchema.safeParse(entry);
+        return parsed.success ? [parsed.data] : [];
+      });
+    } catch { /* fall back to names */ }
+  }
+  return trimmed.split("\n").map((name) => name.trim()).filter(Boolean).map((name) => ({ name, affiliations: [] }));
+}
+
+/** An author's affiliation numbers in ascending order, such as "1,3". */
+export function affiliationMarks(author: Author, numbers: Map<string, number>) {
+  return author.affiliations.map((affiliation) => numbers.get(affiliation) ?? 0).sort((a, b) => a - b).join(",");
+}
+
+/** Numbers affiliations in order of first appearance, as on a journal title page. */
+export function numberAffiliations(authors: Author[]) {
+  const numbers = new Map<string, number>();
+  for (const author of authors) {
+    for (const affiliation of author.affiliations) if (!numbers.has(affiliation)) numbers.set(affiliation, numbers.size + 1);
+  }
+  return numbers;
+}
+
 const snapshot = z.strictObject({
   schemaVersion: z.literal(currentSchemaVersion),
   citationStyle: citationStyleSchema.optional(),
-  metadata: metadataV1.extend({ language: languageTag }),
+  metadata: metadataV1.extend({ language: languageTag, authors: z.array(authorSchema) }),
   document: z.custom<JSONContent>((value) => typeof value === "object" && value !== null),
   references: z.array(reference),
 });
@@ -311,6 +431,7 @@ export function newManuscript(): ManuscriptSnapshot {
  * Upgrades an older snapshot to the current schema, one version at a time.
  * - 1 → 2 only adds content; the metadata gains the default document language.
  * - 2 → 3 only adds the comment anchor mark, so a version 2 document is already valid.
+ * - 3 → 4 adds text colour, font size, and highlight marks, and turns author names into authors with details.
  */
 export function migrateManuscript(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
@@ -321,6 +442,15 @@ export function migrateManuscript(value: unknown): unknown {
     current = { ...current, schemaVersion: 2, metadata: { ...metadata, language: metadata.language ?? defaultLanguage } };
   }
   if (current.schemaVersion === 2) current = { ...current, schemaVersion: 3 };
+  if (current.schemaVersion === 3) {
+    // Version 4 turns each author name into an author with details. A window opened before the upgrade
+    // may label a snapshot version 3 while already sending authors with details, so keep those as they are.
+    const metadata = current.metadata as { authors?: unknown } | undefined;
+    const authors = Array.isArray(metadata?.authors)
+      ? metadata.authors.map((author) => typeof author === "string" ? { name: author, affiliations: [] } : author)
+      : metadata?.authors;
+    current = { ...current, schemaVersion: 4, metadata: { ...metadata, authors } };
+  }
   return current;
 }
 

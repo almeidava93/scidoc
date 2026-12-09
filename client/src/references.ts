@@ -26,7 +26,7 @@ export function referenceInfo(reference: Reference) {
 }
 
 function searchable(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 function storedPmid(reference: Reference) {
@@ -61,12 +61,15 @@ export function duplicateReference(references: Reference[], candidate: Reference
 export function searchReferences(references: Reference[], query: string) {
   const pmid = pubmedId(query);
   if (pmid && !/^\d+$/.test(query.trim())) return references.filter((reference) => storedPmid(reference) === pmid);
-  const terms = searchable(query.trim()).split(/\s+/).filter(Boolean);
+  // Punctuation and "et al." are ignored, so "Tomkins et al. (2022)" finds Tomkins's 2022 paper.
+  const terms = searchable(query.replace(/\bet\s+al\b\.?/giu, " ")).split(" ").filter(Boolean);
   if (!terms.length) return references;
   return references.filter((reference) => {
     const { title, authors, year } = referenceInfo(reference);
-    const text = searchable([reference.id, title, authors, year, readString(reference.DOI), readString(reference.URL),
-      readString(reference.publisher), readString(reference.number), storedPmid(reference)].join(" "));
-    return terms.every((term) => text.includes(term));
+    const text = ` ${searchable([reference.id, title, authors, year, readString(reference.DOI), readString(reference.URL),
+      readString(reference["container-title"]), readString(reference.publisher), readString(reference.number),
+      storedPmid(reference)].join(" "))} `;
+    // A number matches from the start of a word, so "2022" does not match page 12022.
+    return terms.every((term) => text.includes(/^\d/u.test(term) ? ` ${term}` : term));
   });
 }
