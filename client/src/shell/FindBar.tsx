@@ -28,6 +28,20 @@ export function FindBar({ editor, replace: startWithReplace, onClose }: { editor
     editor.view.dispatch(setFind(editor.state.tr, { query, caseSensitive, wholeWord, current: 0 }));
   }, [editor, query, caseSensitive, wholeWord]);
 
+  // ProseMirror only scrolls to the selection when the editor has focus, and focus stays in this bar,
+  // so bring the current match to the middle of the page whenever it changes (also while typing).
+  const matchStart = useEditorState({ editor, selector: ({ editor }) => {
+    const find = findKey.getState(editor.state);
+    return find?.matches[find.current]?.from ?? null;
+  } });
+  useEffect(() => {
+    if (matchStart === null) return;
+    const { node } = editor.view.domAtPos(matchStart);
+    const element = node instanceof Element ? node : node.parentElement;
+    const current = editor.view.dom.querySelector(".find-match.current") ?? element;
+    current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [editor, matchStart]);
+
   useEffect(() => () => {
     if (!editor.isDestroyed) editor.view.dispatch(setFind(editor.state.tr, { query: "" }));
   }, [editor]);
@@ -39,7 +53,7 @@ export function FindBar({ editor, replace: startWithReplace, onClose }: { editor
     const match = find.matches[current];
     if (!match) return;
     const transaction = setFind(editor.state.tr, { current })
-      .setSelection(TextSelection.create(editor.state.doc, match.from, match.to)).scrollIntoView();
+      .setSelection(TextSelection.create(editor.state.doc, match.from, match.to));
     editor.view.dispatch(transaction);
   }
 

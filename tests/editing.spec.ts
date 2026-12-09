@@ -249,3 +249,34 @@ test("keeps table edits made in the toolbar in the export", async ({ page, reque
   expect(tex).toMatch(/Protocol\s*&\s*Offset/u);
   expect(tex).toMatch(/Cross-check\s*&\s*0\.12/u);
 });
+
+test("scrolls each match into view while typing and on Enter", async ({ page, request }) => {
+  const snapshot = newManuscript();
+  const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+  snapshot.document.content = [
+    paragraph("Drift appears first here."),
+    ...Array.from({ length: 60 }, (_, index) => paragraph(`Filler paragraph ${index + 1} about bench calibration.`)),
+    paragraph("Drift appears again at the end."),
+  ];
+  const current = await request.get("/api/manuscript");
+  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot })).ok()).toBe(true);
+
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  const last = editor.getByText("Drift appears again at the end.");
+  await expect(last).not.toBeInViewport();
+  await editor.click();
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("search", { name: "Find and replace" });
+  await find.getByLabel("Find", { exact: true }).fill("drift");
+  await expect(find.getByText("1 of 2")).toBeVisible();
+
+  await page.keyboard.press("Enter");
+  await expect(find.getByText("2 of 2")).toBeVisible();
+  await expect(editor.locator(".find-match.current")).toBeInViewport();
+  await expect(last).toBeInViewport();
+
+  await page.keyboard.press("Shift+Enter");
+  await expect(find.getByText("1 of 2")).toBeVisible();
+  await expect(editor.getByText("Drift appears first here.")).toBeInViewport();
+});
