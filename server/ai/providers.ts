@@ -137,6 +137,27 @@ async function tinyRequest(connection: ResolvedConnection) {
   }
 }
 
+/** Tokens across every request for one task, as the providers report them. Null when a provider reports none. */
+export interface TokenUsage {
+  requests: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedInputTokens: number | null;
+  /** The model that answered last. */
+  model: string;
+}
+
+export const newUsage = (model: string): TokenUsage => ({ requests: 0, inputTokens: null, outputTokens: null, cachedInputTokens: null, model });
+
+function record(usage: TokenUsage, counts: { input?: number; output?: number; cached?: number; model?: string }) {
+  usage.requests += 1;
+  const plus = (total: number | null, value?: number) => value === undefined ? total : (total ?? 0) + value;
+  usage.inputTokens = plus(usage.inputTokens, counts.input);
+  usage.outputTokens = plus(usage.outputTokens, counts.output);
+  usage.cachedInputTokens = plus(usage.cachedInputTokens, counts.cached);
+  if (counts.model) usage.model = counts.model;
+}
+
 export interface JSONRequest<T> {
   system: string;
   user: string;
@@ -169,7 +190,13 @@ function parseAnswer<T>(text: string, schema: z.ZodType<T>): T {
 }
 
 /** Asks the connection's model for JSON matching a schema, using the provider's structured output when it has one. */
-async function answerOnce<T>(connection: ResolvedConnection, request: JSONRequest<T>): Promise<T> {
+async function answerOnce<T>(connection: ResolvedConnection, request: JSONRequest<T>, usage: TokenUsage): Promise<T> {
+  // Input counts include cached tokens; Anthropic reports those apart from input_tokens.
+  const fromAnthropic = (message: { model: string; usage: { input_tokens: number; output_tokens: number;
+    cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } }) => record(usage, {
+    input: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0),
+    output: message.usage.output_tokens, cached: message.usage.cache_read_input_tokens ?? undefined, model: message.model,
+  });
   const declined = () => new ProviderError(`${connection.model} declined to check this text.`);
   const withSchema = `${request.system}${jsonOnly}${JSON.stringify(request.jsonSchema)}`;
   switch (connection.provider) {
@@ -182,6 +209,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
           ...base, system: request.system, output_config: { format: betaZodOutputFormat(request.schema) },
           ...(official && fallbackModels.has(connection.model) && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
         });
+        fromAnthropic(message);
         if (message.stop_reason === "refusal") throw declined();
         if (message.parsed_output) return message.parsed_output as T;
         return parseAnswer(message.content.map((block) => block.type === "text" ? block.text : "").join(""), request.schema);
@@ -189,6 +217,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
         // Older models, and some gateways, have no structured output: ask for JSON in the prompt instead.
         if (status(error) !== 400) throw error;
         const message = await client.messages.create({ ...base, system: withSchema });
+        fromAnthropic(message);
         if (message.stop_reason === "refusal") throw declined();
         return parseAnswer(message.content.map((block) => block.type === "text" ? block.text : "").join(""), request.schema);
       }
@@ -208,6 +237,9 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
         if (status(error) !== 400 && status(error) !== 422) throw error;
         completion = await client.chat.completions.create({ model: connection.model, messages: messages(withSchema) });
       }
+      // Some compatible servers report no usage; the request still counts.
+      record(usage, { input: completion.usage?.prompt_tokens, output: completion.usage?.completion_tokens,
+        cached: completion.usage?.prompt_tokens_details?.cached_tokens, model: completion.model || undefined });
       const message = completion.choices[0]?.message;
       if (message?.refusal) throw declined();
       return parseAnswer(message?.content ?? "", request.schema);
@@ -217,28 +249,35 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
         model: connection.model, contents: request.user,
         config: { systemInstruction: request.system, responseMimeType: "application/json", responseJsonSchema: request.jsonSchema },
       });
+      const counts = response.usageMetadata;
+      // Gemini bills its thinking tokens as output.
+      record(usage, { input: counts?.promptTokenCount,
+        output: counts?.candidatesTokenCount === undefined ? undefined : counts.candidatesTokenCount + (counts.thoughtsTokenCount ?? 0),
+        cached: counts?.cachedContentTokenCount, model: response.modelVersion || undefined });
       return parseAnswer(response.text ?? "", request.schema);
     }
     case "ollama": {
-      const { message } = await ollama<{ message?: { content?: string } }>(connection, "/api/chat", {
+      const { message, prompt_eval_count, eval_count } = await ollama<{ message?: { content?: string }; prompt_eval_count?: number; eval_count?: number }>(connection, "/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: connection.model, stream: false, format: request.jsonSchema,
           messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }] }),
       }, checkTimeout);
+      record(usage, { input: prompt_eval_count, output: eval_count });
       return parseAnswer(message?.content ?? "", request.schema);
     }
   }
 }
 
-export async function askForJSON<T>(connection: ResolvedConnection, request: JSONRequest<T>): Promise<T> {
+/** Asks for JSON, adding every request's tokens to `usage`, also when the task fails. */
+export async function askForJSON<T>(connection: ResolvedConnection, request: JSONRequest<T>, usage = newUsage(connection.model)): Promise<T> {
   if (!connection.model) throw new ProviderError(`Choose a model for ${connection.name} in Tools → AI connections.`);
   try {
     try {
-      return await answerOnce(connection, request);
+      return await answerOnce(connection, request, usage);
     } catch (error) {
       // A malformed answer is usually a one-off: ask once more.
       if (!(error instanceof Malformed)) throw error;
-      return await answerOnce(connection, request);
+      return await answerOnce(connection, request, usage);
     }
   } catch (error) {
     if (error instanceof Malformed) {

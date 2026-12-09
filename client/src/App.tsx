@@ -35,7 +35,8 @@ import { BlockHandle } from "./shell/BlockHandle.tsx";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
-import { AICheckError, AISuggestions, clearAISuggestions, runAICheck } from "./shell/aiCheck.ts";
+import { AIUsageDialog } from "./shell/AIUsage.tsx";
+import { AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
@@ -132,6 +133,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showAIConnections, setShowAIConnections] = useState(false);
+  const [showAIUsage, setShowAIUsage] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   const [showPalette, setShowPalette] = useState(false);
@@ -667,11 +669,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     aiCheck.current = controller;
     setAIChecking(true);
     try {
-      const { count, what, source, where } = await runAICheck(editor, { language, level, signal: controller.signal,
+      const { count, what, source, where, usage } = await runAICheck(editor, { language, level, signal: controller.signal,
         onProgress: (message) => showNotice(message, 0) });
-      showNotice(count
+      showNotice(`${count
         ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline to accept or ignore it.`
-        : `${source} ${where} found nothing to change in ${what}.`, 10_000);
+        : `${source} ${where} found nothing to change in ${what}.`} ${describeUsage(usage)}`, 12_000);
     } catch (error) {
       if (controller.signal.aborted) showNotice("AI check stopped.");
       else {
@@ -795,6 +797,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "AI connections…", onSelect: () => setShowAIConnections(true) },
+      { label: "AI usage in this document…", onSelect: () => setShowAIUsage(true) },
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
@@ -907,6 +910,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}
+      {showAIUsage && <AIUsageDialog onClose={() => setShowAIUsage(false)} />}
       {editor && <InlineMathDialog editor={editor} />}
       {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
       {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}

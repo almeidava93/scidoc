@@ -3,6 +3,7 @@ import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
+import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import { proofingSegments } from "./proofing.ts";
 import { currentSection } from "./StatusBar.tsx";
 
@@ -199,6 +200,7 @@ export async function runAICheck(editor: Editor, options: {
   });
 
   let total = 0;
+  const spent: UsageEntry[] = [];
   let source = `${connection.name}, ${connection.model}`;
   for (const [number, paragraphs] of batches.entries()) {
     options.onProgress(`Checking ${range.what} with ${connection.name} (${connection.model}) ${where}…`
@@ -212,7 +214,9 @@ export async function runAICheck(editor: Editor, options: {
     const result = await response.json().catch(() => ({})) as {
       error?: string; needsConnection?: boolean; connection?: AIConnectionSummary;
       suggestions?: { paragraph: string; original: string; replacement: string; category: string; explanation: string }[];
+      usage?: UsageEntry;
     };
+    if (result.usage) spent.push(result.usage);
     if (!response.ok) throw new AICheckError(result.error ?? `The AI check failed (${response.status}).`, result.needsConnection);
     if (result.connection) source = `${result.connection.name}, ${result.connection.model}`;
 
@@ -231,5 +235,28 @@ export async function runAICheck(editor: Editor, options: {
     if (placed.length) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { add: placed }));
     total += placed.length;
   }
-  return { count: total, what: range.what, source, where };
+  return { count: total, what: range.what, source, where, usage: usageSummary(spent) };
+}
+
+/** Tokens and cost across a check's batches; cost is null if any batch's cost is unknown. */
+export function usageSummary(entries: UsageEntry[]) {
+  const tokens = entries.reduce((sum, entry) => sum + (entry.inputTokens ?? 0) + (entry.outputTokens ?? 0), 0);
+  const cost = entries.every((entry) => entry.cost !== null) ? entries.reduce((sum, entry) => sum + (entry.cost ?? 0), 0) : null;
+  return { tokens, cost, local: entries.length > 0 && entries.every((entry) => entry.priceSource === "local") };
+}
+
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/** "$0.0123", or "under $0.0001" for tiny amounts, so a cost never reads as zero when it is not. */
+export function formatCost(cost: number) {
+  if (cost === 0) return "$0.00";
+  return cost < 0.0001 ? "under $0.0001" : dollars.format(cost);
+}
+
+/** One sentence on what a check used, for the notice that ends it. */
+export function describeUsage({ tokens, cost, local }: ReturnType<typeof usageSummary>) {
+  const used = `Used ${new Intl.NumberFormat().format(tokens)} tokens`;
+  if (local) return `${used}, free on this computer.`;
+  if (cost === null) return `${used}; add the model's price in Tools → AI connections to see the cost.`;
+  return `${used}, about ${formatCost(cost)}.`;
 }

@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { summarizeUsage } from "../../shared/ai-usage.ts";
+import type { createWriteQueue } from "../write-queue.ts";
 import { check, checkRequest } from "./check.ts";
 import {
   addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
   removeConnection, resolve, secretStoreName,
 } from "./connections.ts";
-import { ProviderError, listModels, testConnection } from "./providers.ts";
+import { anthropicListPrices } from "./pricing.ts";
+import { ProviderError, listModels, newUsage, testConnection } from "./providers.ts";
+import { loadUsage, logUsage } from "./usage.ts";
 
 /**
  * /api/ai/connections        GET lists connections; POST adds one.
@@ -13,13 +17,15 @@ import { ProviderError, listModels, testConnection } from "./providers.ts";
  * /api/ai/connections/:id/default   POST makes it the default.
  * /api/ai/models, /api/ai/test      POST a draft from the dialog (with connectionId when editing).
  * /api/ai/check                     POST paragraphs to check with a connection (the default unless named).
+ * /api/ai/usage                     GET the document's request log and its totals per provider and model.
+ * /api/ai/prices                    GET the list prices SciDoc knows.
  *
  * Keys only ever travel from the browser to this server. Every request must come from SciDoc's own
  * page, and writes must be JSON, so another website cannot add, change, or use a connection.
  */
 const draftRequest = z.object({ connectionId: z.string().optional(), connection: connectionInput });
 
-export function aiRoute(origin: string) {
+export function aiRoute(origin: string, getWorkspace: () => string, enqueue: ReturnType<typeof createWriteQueue>) {
   return async (request: IncomingMessage, response: ServerResponse, path: string) => {
     const send = (status: number, body: unknown) => response.writeHead(status, {
       "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
@@ -85,9 +91,26 @@ export function aiRoute(origin: string) {
           return send(409, { error: input.connectionId ? "That connection no longer exists." : "Add an AI connection first: Tools → AI connections.", needsConnection: true });
         }
         const { id, name, provider, model, host, local } = describeConnection(saved);
-        const suggestions = await check(resolve(saved), input);
-        return send(200, { connection: { id, name, provider, model, host, local }, suggestions });
+        // The log belongs to the document the text came from, even if another opens meanwhile.
+        const workspace = getWorkspace();
+        const usage = newUsage(saved.model);
+        const characters = input.paragraphs.reduce((total, { text }) => total + text.length, 0);
+        let suggestions: Awaited<ReturnType<typeof check>>;
+        try {
+          suggestions = await check(resolve(saved), input, usage);
+        } catch (error) {
+          // A failed check can still have cost tokens.
+          if (usage.requests) await logUsage(workspace, enqueue, { kind: "check", connection: saved, usage, characters, ok: false });
+          throw error;
+        }
+        const entry = await logUsage(workspace, enqueue, { kind: "check", connection: saved, usage, characters, ok: true });
+        return send(200, { connection: { id, name, provider, model, host, local }, suggestions, usage: entry });
       }
+      if (path === "/api/ai/usage" && request.method === "GET") {
+        const { file } = await loadUsage(getWorkspace());
+        return send(200, { ...summarizeUsage(file), entries: file.entries.slice(-200).reverse() });
+      }
+      if (path === "/api/ai/prices" && request.method === "GET") return send(200, { anthropic: anthropicListPrices });
       return send(404, { error: "Unknown AI route." });
     } catch (error) {
       if (error instanceof NotFound) return send(404, { error: error.message });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ResolvedConnection } from "./connections.ts";
-import { askForJSON } from "./providers.ts";
+import { askForJSON, type TokenUsage } from "./providers.ts";
 
 /**
  * The AI check: a careful copy edit of a few paragraphs, returned as suggestions that each quote
@@ -122,12 +122,12 @@ export function validSuggestions(request: CheckRequest, suggestions: Suggestion[
   return kept;
 }
 
-export async function check(connection: ResolvedConnection, request: CheckRequest) {
+export async function check(connection: ResolvedConnection, request: CheckRequest, usage: TokenUsage) {
   const answer = await askForJSON(connection, {
     system: systemPrompt(request.language, request.level),
     user: userPrompt(request),
     schema: answerSchema,
     jsonSchema: answerJSONSchema,
-  });
+  }, usage);
   return validSuggestions(request, answer.suggestions);
 }

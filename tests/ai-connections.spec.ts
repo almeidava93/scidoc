@@ -174,6 +174,13 @@ test("connects to Ollama on this computer and to an OpenAI-compatible gateway wi
   await form.getByLabel("Model").fill("house-model");
   await form.getByRole("button", { name: "Test connection" }).click();
   await expect(form.getByRole("status")).toHaveText(/^Connected to OpenAI-compatible at 127\.0\.0\.1:\d+\. house-model answered\.$/u);
+  // A price, to estimate costs, needs both halves.
+  const prices = form.getByRole("group", { name: /^Price/u });
+  await expect(prices).toContainText("Empty counts this connection as free, because it runs on this computer.");
+  await prices.getByLabel("Input", { exact: true }).fill("0.5");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Enter both the input and the output price, or neither.");
+  await prices.getByLabel("Output", { exact: true }).fill("1.5");
   await form.getByRole("button", { name: "Save" }).click();
 
   const gateway = dialog.getByRole("listitem", { name: "House gateway" });
@@ -183,7 +190,9 @@ test("connects to Ollama on this computer and to an OpenAI-compatible gateway wi
   await expect(dialog.getByRole("listitem", { name: "Ollama" })).not.toContainText("Default");
 
   // The header's value is a secret: kept on the server and shown as dots.
-  expect(await (await request.get("/api/ai/connections")).text()).not.toContain(gatewayHeader);
+  const listing = await (await request.get("/api/ai/connections")).text();
+  expect(listing).not.toContain(gatewayHeader);
+  expect(JSON.parse(listing).connections).toContainEqual(expect.objectContaining({ name: "House gateway", inputPrice: 0.5, outputPrice: 1.5 }));
   await gateway.getByRole("button", { name: "Edit" }).click();
   await expect(page.getByLabel(/^Extra headers/u)).toHaveValue("api-key: ••••");
   await page.getByRole("dialog").getByRole("button", { name: "Test connection" }).click();

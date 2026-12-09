@@ -61,6 +61,9 @@ export const savedConnection = z.object({
   organization: z.string().trim().max(100).default(""),
   /** Names of extra headers; their values are secrets. */
   headers: z.array(headerName).max(10).default([]),
+  /** US dollars per million tokens, when the user sets them; see pricing.ts. */
+  inputPrice: z.number().nonnegative().max(10_000).nullable().default(null),
+  outputPrice: z.number().nonnegative().max(10_000).nullable().default(null),
 });
 export type SavedConnection = z.infer<typeof savedConnection>;
 
@@ -83,6 +86,8 @@ export const connectionInput = z.object({
   removeKey: z.boolean().optional(),
   /** Header names with new values; a null value keeps the saved one. */
   headers: z.array(z.object({ name: headerName, value: z.string().max(2000).nullable() })).max(10).default([]),
+  inputPrice: z.number().nonnegative().max(10_000).nullable().default(null),
+  outputPrice: z.number().nonnegative().max(10_000).nullable().default(null),
 }).superRefine((input, context) => {
   if (input.provider === "openai-compatible" && !input.baseUrl) {
     context.addIssue({ code: "custom", path: ["baseUrl"], message: "Enter the endpoint's base URL, such as https://example.org/v1." });
@@ -286,6 +291,9 @@ function settingsOf(id: string, input: ConnectionInput): SavedConnection {
     model: input.model,
     organization: input.provider === "openai" ? input.organization : "",
     headers: input.provider === "openai-compatible" ? input.headers.map(({ name }) => name) : [],
+    // A price needs both halves to be used.
+    inputPrice: input.inputPrice !== null && input.outputPrice !== null ? input.inputPrice : null,
+    outputPrice: input.inputPrice !== null && input.outputPrice !== null ? input.outputPrice : null,
   });
 }
 

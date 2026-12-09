@@ -1,5 +1,8 @@
+import { rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
 
 /**
@@ -45,7 +48,7 @@ test.beforeAll(async () => {
     if (path === "/ollama/api/chat") {
       const user = body.messages[1].content as string;
       prompts.push({ path, system: body.messages[0].content, user, headers: request.headers });
-      return json(200, { model: body.model, done: true, message: { role: "assistant", content: answer(user) } });
+      return json(200, { model: body.model, done: true, message: { role: "assistant", content: answer(user) }, prompt_eval_count: 30, eval_count: 5 });
     }
     return json(404, { error: `No route ${path}` });
   });
@@ -92,12 +95,17 @@ async function checkWithAI(page: Page) {
   await page.getByRole("menuitem", { name: "Check with AI", exact: true }).click();
 }
 
+/** The test workspace's AI request log (see playwright.config.ts). */
+const usageLog = resolve(".scidoc/test-workspace/ai-usage.json");
+
 test.beforeEach(async ({ request }) => {
   await connections(request);
+  await rm(usageLog, { force: true });
   prompts.length = 0;
 });
 test.afterEach(async ({ request }) => {
   await connections(request);
+  await rm(usageLog, { force: true });
   const response = await request.get("/api/manuscript");
   await request.put("/api/manuscript", { headers: { "If-Match": response.headers().etag }, data: newManuscript() });
 });
@@ -120,6 +128,8 @@ test("checks the current section with the default connection, and accepts or ign
   await checkWithAI(page);
 
   await expect(page.getByRole("status").filter({ hasText: /^Claude, claude-opus-5-5 on this computer suggested 2 changes in “Methods”\./u })).toBeVisible();
+  // 10 tokens in and 10 out at Anthropic's list price for the model: $4 and $20 per million.
+  await expect(page.getByRole("status").filter({ hasText: /^(Claude|Local Llama), /u })).toContainText("Used 20 tokens, about $0.0002.");
   // Only the Methods section was sent, with the citation as a numbered placeholder and no reference details.
   expect(prompts).toHaveLength(1);
   expect(prompts[0].user).toContain("The results was consistent across sites.");
@@ -162,6 +172,24 @@ test("checks the current section with the default connection, and accepts or ign
   await page.getByRole("menuitem", { name: "Ignore" }).click();
   await expect(suggestions(page)).toHaveCount(0);
   await expect(editor).toContainText("the results was never checked");
+
+  // Each check is logged with the document: three checks, priced when they were made.
+  const usage = await (await request.get("/api/ai/usage")).json();
+  expect(usage.total).toEqual({ requests: 3, inputTokens: 30, outputTokens: 30, cost: expect.closeTo(0.00072, 10), unpriced: 0 });
+  expect(usage.models).toEqual([expect.objectContaining({ provider: "anthropic", model: "claude-opus-5-5", requests: 3 })]);
+  expect(usage.entries[0]).toEqual(expect.objectContaining({ kind: "check", connection: "Claude", priceSource: "list", ok: true }));
+  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI usage in this document…" }).click();
+  const dialog = page.getByRole("dialog", { name: "AI usage in this document" });
+  await expect(dialog.getByRole("definition").first()).toHaveText("$0.0007");
+  await expect(dialog.getByRole("row", { name: /^Anthropic 3 30 30 \$0\.0007$/u })).toBeVisible();
+  await expect(dialog.getByRole("row", { name: /^claude-opus-5-5 3 30 30 \$0\.0007$/u })).toBeVisible();
+  await expect(dialog.getByRole("list", { name: "Recent requests" }).getByRole("listitem")).toHaveCount(3);
+
+  // The log travels in the project file.
+  const archive = await request.post("/api/project?save=1");
+  expect(archive.ok(), await archive.text()).toBe(true);
+  expect(JSON.parse(strFromU8(unzipSync(await archive.body())["workspace/ai-usage.json"])).entries).toHaveLength(3);
 });
 
 test("checks a selection with a local Ollama model, and asks for a connection when there is none", async ({ page, request }) => {
@@ -180,6 +208,7 @@ test("checks a selection with a local Ollama model, and asks for a connection wh
   await editor.getByText("consistent across sites").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Check with AI" }).click();
   await expect(page.getByRole("status").filter({ hasText: /^Local Llama, llama-test on this computer suggested 1 change in the selection\./u })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^(Claude|Local Llama), /u })).toContainText("Used 35 tokens, free on this computer.");
   expect(prompts.map(({ path }) => path)).toEqual(["/ollama/api/chat"]);
   expect(prompts[0].user).not.toContain("showed the the effect");
   await expect.poll(() => suggestionTexts(page)).toEqual(["results was"]);

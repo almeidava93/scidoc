@@ -76,6 +76,14 @@ API keys and header values are kept in the operating system's credential store (
 - **Safe changes only.** SciDoc keeps a suggestion only if it quotes the paragraph exactly and keeps every citation and equation, so accepting one never removes or moves them.
 - **Not saved.** Suggestions are never saved, shared with collaborators, or exported.
 
+### What AI checks cost
+
+When a check finishes, its notice says how many tokens it used and about what it cost. **Tools → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
+
+- **Log.** Every request, including failed ones and retries, is logged in `ai-usage.json` beside the manuscript and saved in the project file. The log keeps token counts, model, connection, time, and cost, never any text.
+- **Prices.** SciDoc knows Anthropic's list prices (as of November 2026). For other hosted providers, enter the model's price per million input and output tokens on the connection under **Tools → AI connections**; until you do, SciDoc logs the tokens but not the cost. A price on the connection overrides the list price. Models on this computer count as free.
+- **Estimates.** Each cost uses the price set when the request was made, so later price changes don't rewrite the log. Your provider's bill is the final word.
+
 On Anthropic's own API, checks with Claude Fable 5.2, Fable 5.1, Opus 5.5, Opus 5, or Sonnet 5.5 use server-side fallbacks: if the model declines a request, Anthropic retries it on another model.
 
 ## Edit in two windows
