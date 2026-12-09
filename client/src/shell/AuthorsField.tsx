@@ -1,3 +1,4 @@
+import { autoUpdate, flip, FloatingPortal, offset, safePolygon, shift, useDismiss, useFloating, useFocus, useHover, useInteractions, useRole } from "@floating-ui/react";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { affiliationMarks, type Author, authorSchema, numberAffiliations, orcidId, parseAuthors } from "../../../shared/manuscript.ts";
 import { Icon } from "./Icon.tsx";
@@ -111,6 +112,54 @@ function AuthorDialog({ author, index, count, knownAffiliations, onSave, onMove,
   );
 }
 
+/** A chip that shows the author's details in a card on hover or focus, like a citation; click to edit. */
+function AuthorChip({ author, marks, numbers, disabled, open, setOpen, onEdit, onRemove }: {
+  author: Author; marks: string; numbers: Map<string, number>; disabled?: boolean;
+  /** Whether this chip's card is the one open: moving to another author closes the previous card. */
+  open: boolean; setOpen: (open: boolean) => void; onEdit: () => void; onRemove: () => void;
+}) {
+  const { refs, floatingStyles, context } = useFloating({
+    open, onOpenChange: setOpen, strategy: "fixed", placement: "bottom-start",
+    whileElementsMounted: autoUpdate, middleware: [offset(6), flip(), shift({ padding: 8 })],
+  });
+  const hover = useHover(context, { mouseOnly: true, move: false, delay: { open: 250 }, handleClose: safePolygon({ requireIntent: false }) });
+  const { getReferenceProps, getFloatingProps } = useInteractions([
+    hover, useFocus(context, { visibleOnly: true }), useDismiss(context), useRole(context, { role: "tooltip" }),
+  ]);
+  const edit = () => { setOpen(false); onEdit(); };
+  const empty = !author.degrees && !author.email && !author.orcid && !author.affiliations.length;
+
+  return (
+    <li className="author-chip">
+      <button type="button" ref={refs.setReference} className="author-name" disabled={disabled} aria-label={`Edit ${author.name}'s details`}
+        {...getReferenceProps({ onClick: edit })}>
+        {authorLabel(author)}
+        {(marks || author.corresponding) && <sup>{marks}{author.corresponding ? "*" : ""}</sup>}
+      </button>
+      <button type="button" aria-label={`Remove ${author.name}`} disabled={disabled} onClick={onRemove}>
+        <Icon name="close" size={12} />
+      </button>
+      {open && <FloatingPortal>
+        <div ref={refs.setFloating} style={floatingStyles} {...getFloatingProps({ className: "citation-card author-card", "aria-label": `${author.name}'s details` })}>
+          <strong className="author-card-name">{authorLabel(author)}</strong>
+          {author.corresponding && <span className="author-card-badge">Corresponding author</span>}
+          {author.affiliations.length > 0 && <ol className="author-card-affiliations">
+            {[...author.affiliations].sort((a, b) => (numbers.get(a) ?? 0) - (numbers.get(b) ?? 0)).map((affiliation) => (
+              <li key={affiliation}><sup>{numbers.get(affiliation)}</sup> {affiliation}</li>
+            ))}
+          </ol>}
+          {author.email && <div><a href={`mailto:${author.email}`}>{author.email}</a></div>}
+          {author.orcid && <div>ORCID <a href={`https://orcid.org/${author.orcid}`} target="_blank" rel="noreferrer">{author.orcid}</a></div>}
+          {empty && <p className="author-card-empty">No details yet. Add degrees, email, ORCID iD, and affiliations.</p>}
+          <div className="citation-card-actions">
+            <button type="button" disabled={disabled} onClick={edit}>Edit details</button>
+          </div>
+        </div>
+      </FloatingPortal>}
+    </li>
+  );
+}
+
 /**
  * Authors as chips with their affiliation numbers. Click a chip to add degrees, email, ORCID, and
  * affiliations. The value is the authors as JSON text, as a live draft stores them.
@@ -119,6 +168,7 @@ export function AuthorsField({ value, onChange, disabled }: { value: string; onC
   const authors = parseAuthors(value);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
+  const [card, setCard] = useState<number | null>(null);
   const numbers = numberAffiliations(authors);
 
   function commit(text = draft) {
@@ -143,22 +193,13 @@ export function AuthorsField({ value, onChange, disabled }: { value: string; onC
     <fieldset className="authors-field">
       <legend className="field-label">Authors</legend>
       <ul className="author-chips" aria-label="Authors">
-        {authors.map((author, index) => {
-          const marks = affiliationMarks(author, numbers);
-          return (
-            <li key={`${author.name}#${authors.slice(0, index).filter((other) => other.name === author.name).length}`} className="author-chip">
-              <button type="button" className="author-name" disabled={disabled} aria-label={`Edit ${author.name}'s details`}
-                onClick={() => setEditing(index)}>
-                {authorLabel(author)}
-                {(marks || author.corresponding) && <sup>{marks}{author.corresponding ? "*" : ""}</sup>}
-              </button>
-              <button type="button" aria-label={`Remove ${author.name}`} disabled={disabled}
-                onClick={() => onChange(serialize(authors.filter((_, position) => position !== index)))}>
-                <Icon name="close" size={12} />
-              </button>
-            </li>
-          );
-        })}
+        {authors.map((author, index) => (
+          <AuthorChip key={`${author.name}#${authors.slice(0, index).filter((other) => other.name === author.name).length}`}
+            author={author} marks={affiliationMarks(author, numbers)} numbers={numbers} disabled={disabled}
+            open={card === index} setOpen={(open) => setCard((current) => open ? index : current === index ? null : current)}
+            onEdit={() => setEditing(index)}
+            onRemove={() => onChange(serialize(authors.filter((_, position) => position !== index)))} />
+        ))}
         <li className="author-input">
           <input aria-label="Add author" placeholder={authors.length ? "Add author" : "Add authors, press Enter after each"}
             value={draft} disabled={disabled} onKeyDown={onKeyDown} onBlur={() => commit()}

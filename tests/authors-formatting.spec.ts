@@ -58,6 +58,20 @@ test("records author degrees, email, ORCID, affiliations, and the corresponding 
   ]);
   await page.reload();
   await expect(chips).toHaveText(["Rafael Silva1", "Mira Chen, MD, PhD1,2*", ""]);
+
+  // Hovering an author shows their details in a card; Edit details opens the dialog.
+  await page.getByRole("button", { name: "Edit Mira Chen's details" }).hover();
+  const card = page.getByRole("tooltip", { name: "Mira Chen's details" });
+  await expect(card).toContainText("Corresponding author");
+  await expect(card.getByRole("listitem")).toHaveText(["1 Calibration Lab, Example Hospital", "2 Department of Physics, Example University"]);
+  await expect(card.getByRole("link", { name: "mira.chen@example.org" })).toHaveAttribute("href", "mailto:mira.chen@example.org");
+  await expect(card.getByRole("link", { name: "0000-0002-1825-0097" })).toHaveAttribute("href", "https://orcid.org/0000-0002-1825-0097");
+  await card.getByRole("button", { name: "Edit details" }).click();
+  await expect(card).toBeHidden();
+  await expect(dialog.getByLabel("Degrees or titles")).toHaveValue("MD, PhD");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Edit Rafael Silva's details" }).hover();
+  await expect(page.getByRole("tooltip", { name: "Rafael Silva's details" })).not.toContainText("Corresponding author");
 });
 
 test("filters the library by author and year and removes a cited reference", async ({ page, request }) => {

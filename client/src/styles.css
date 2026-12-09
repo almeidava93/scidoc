@@ -947,6 +947,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 }
 
 /* Author details and library removal (after the generic form rules they refine) */
+.author-card { display: grid; gap: 0.3rem; max-width: 22rem; }
+.author-card-name { font-size: 0.95rem; }
+.author-card-badge { justify-self: start; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 0.75rem; }
+.author-card ol { gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
+.author-card-affiliations sup { color: var(--accent); }
+.author-card-empty { margin: 0; color: var(--muted); }
 .author-chip .author-name { display: inline; width: auto; padding: 0 0.15rem; border-radius: 4px; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .author-chip .author-name:where(:hover:not(:disabled)) { text-decoration: underline; }
 .author-name sup { margin-inline-start: 0.1em; color: var(--accent); font-size: 0.7em; }
