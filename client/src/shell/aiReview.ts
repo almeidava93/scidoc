@@ -350,8 +350,11 @@ export function useCommentEdits({ editor, threads, act, onNotice }: {
   const placed = useRef(new Set<string>());
 
   useEffect(() => {
-    onCommentEditDecided(({ threadId, commentId }, status) => {
-      if (threadId && commentId) void act({ action: "decideEdit", threadId, commentId, status });
+    // An accepted edit settles its thread, so the thread is resolved too.
+    onCommentEditDecided(async ({ threadId, commentId }, status) => {
+      if (!threadId || !commentId) return;
+      const recorded = await act({ action: "decideEdit", threadId, commentId, status });
+      if (recorded && status === "accepted") await act({ action: "resolve", threadId });
     });
     return () => onCommentEditDecided(null);
   }, [act]);

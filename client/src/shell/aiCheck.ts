@@ -135,7 +135,7 @@ function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
 export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
   removeSuggestion(editor, suggestion);
   decide(suggestion, "ignored");
-  editor.commands.focus();
+  editor.commands.focus(null, { scrollIntoView: false });
 }
 
 /** Shows suggestions, such as edits AI comments propose. */
@@ -150,9 +150,10 @@ export function addAISuggestions(editor: Editor, suggestions: AISuggestion[]) {
 export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
   const tr = editor.state.tr;
   if (!applySuggestion(tr, suggestion)) return false;
-  editor.view.dispatch(tr.scrollIntoView());
+  // Accepting from a comment or the panel keeps the page where it is: the cursor may be far from the edit.
+  editor.view.dispatch(tr);
   decide(suggestion, "accepted");
-  editor.commands.focus();
+  editor.commands.focus(null, { scrollIntoView: false });
   return true;
 }
 

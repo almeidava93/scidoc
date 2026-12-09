@@ -48,15 +48,14 @@ export type ProposedEdit = z.infer<typeof proposedEdit>;
 export type EditProposal = z.infer<typeof proposal>;
 export type CommentsFile = z.infer<typeof commentsFile>;
 
+/** Posted comments are kept as written: a thread can be resolved or deleted, but not its single comments. */
 export const commentAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), threadId: commentThreadId, commentId, quote: z.string().max(500), author, body, ai: aiThread.optional(), edit: proposal.optional() }),
   z.strictObject({ action: z.literal("reply"), threadId: commentThreadId, commentId, author, body, ai: aiAuthor.optional(), edit: proposal.optional() }),
   z.strictObject({ action: z.literal("decideEdit"), threadId: commentThreadId, commentId, status: z.enum(["accepted", "ignored"]) }),
   z.strictObject({ action: z.literal("setAI"), threadId: commentThreadId, autoReply: z.boolean().optional(), context: z.enum(["section", "manuscript"]).optional() }),
-  z.strictObject({ action: z.literal("edit"), threadId: commentThreadId, commentId, body }),
   z.strictObject({ action: z.literal("resolve"), threadId: commentThreadId }),
   z.strictObject({ action: z.literal("reopen"), threadId: commentThreadId }),
-  z.strictObject({ action: z.literal("deleteComment"), threadId: commentThreadId, commentId }),
   z.strictObject({ action: z.literal("deleteThread"), threadId: commentThreadId }),
 ]);
 export type CommentAction = z.infer<typeof commentAction>;
@@ -91,13 +90,6 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
       if (!target.ai) throw new Error("Only threads an AI review started have AI settings.");
       target.ai = { ...target.ai, ...(action.autoReply !== undefined && { autoReply: action.autoReply }), ...(action.context && { context: action.context }) };
       break;
-    case "edit": {
-      const entry = target.comments.find(({ id }) => id === action.commentId);
-      if (!entry) throw new Error("This comment was deleted.");
-      entry.body = action.body;
-      entry.editedAt = now;
-      break;
-    }
     case "decideEdit": {
       const entry = target.comments.find(({ id }) => id === action.commentId);
       if (!entry?.edit) throw new Error("This comment proposes no edit.");
@@ -106,10 +98,6 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
     }
     case "resolve": target.resolved = true; break;
     case "reopen": target.resolved = false; break;
-    case "deleteComment":
-      target.comments = target.comments.filter(({ id }) => id !== action.commentId);
-      if (!target.comments.length) threads.splice(index, 1);
-      break;
     case "deleteThread": threads.splice(index, 1); break;
   }
   return { version: 1, threads };

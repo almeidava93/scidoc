@@ -660,6 +660,18 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const commentEdits = useCommentEdits({ editor, threads: comments.threads, act: comments.act, onNotice: showNotice });
   const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
+  /** Clicking a card selects its thread and scrolls its passage into view, unless it is already in view. */
+  const activateThread = useCallback((threadId: string) => {
+    setActiveThread(threadId);
+    const anchor = editor?.view.dom.querySelector(`[data-comment-thread="${threadId}"]`);
+    if (!anchor) return;
+    const area = canvas?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const { top, bottom } = anchor.getBoundingClientRect();
+    if (top >= Math.max(area.top, 0) && bottom <= Math.min(area.bottom, window.innerHeight)) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    anchor.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+  }, [editor, canvas]);
+
   const startComment = useCallback(() => {
     if (!editor || pendingThread) return;
     const anchor = anchorSelection(editor);
@@ -965,7 +977,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           </article>
           {editor && canvas && <BlockHandle editor={editor} canvas={canvas} />}
           {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
-            pending={pendingThread} active={activeThread} act={comments.act} onActivate={setActiveThread} onDelete={deleteThread} ai={aiReplies}
+            pending={pendingThread} active={activeThread} act={comments.act} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
         </main>
       </div>
@@ -979,13 +991,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {panel === "versions" && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
-        pending={pendingThread} act={comments.act} active={activeThread} onActivate={setActiveThread} onDelete={deleteThread} ai={aiReplies}
+        pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
         onClose={() => setPanel(null)} />}
       {editor && panel === "ai" && <AISuggestionsPanel editor={editor} progress={aiProgress}
         onStop={() => aiCheck.current?.abort()} onClose={() => setPanel(null)}
         onOpenComment={(threadId) => {
-          setActiveThread(threadId);
+          activateThread(threadId);
           if (!canvas || !railFits(canvas)) openPanel("comments");
           else setPanel(null);
         }} />}

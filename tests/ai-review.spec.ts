@@ -90,11 +90,11 @@ async function removeConnections(request: APIRequestContext) {
   for (const { id } of connections) await request.delete(`/api/ai/connections/${id}`);
 }
 
-async function open(page: Page, request: APIRequestContext) {
+async function open(page: Page, request: APIRequestContext, snapshot = manuscript()) {
   expect((await request.post("/api/ai/connections", { data: {
     name: "Claude", provider: "anthropic", baseUrl: `${base}/anthropic`, model: "claude-opus-5-5", apiKey: key } })).ok()).toBe(true);
   const current = await request.get("/api/manuscript");
-  const saved = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: manuscript() });
+  const saved = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot });
   expect(saved.ok(), await saved.text()).toBe(true);
   // A narrow window shows comments in the panel, where every thread can be replied to.
   await page.setViewportSize({ width: 1100, height: 900 });
@@ -205,12 +205,16 @@ test("proposes edits as AI suggestions linked to their comments", async ({ page,
   await expect(panel).toBeVisible();
   await expect(sites).toHaveClass(/active/u);
 
-  // Accepting in the comment rewrites the sentence and keeps its citation; the comment records it.
+  // Accepting in the comment rewrites the sentence and keeps its citation; the comment records it and
+  // the thread is resolved.
   await effect.getByRole("button", { name: "Accept edit" }).click();
   await expect(editor).toContainText("The effect was small, as (Zylberfeld, 2021) showed.");
   await expect(editor.locator("[data-citation]")).toHaveCount(1);
+  await expect(effect).toHaveCount(0);
+  await panel.getByRole("button", { name: /^Resolved \(1\)$/u }).click();
   await expect(effect.getByRole("group", { name: "Suggested edit" })).toContainText("Accepted");
   await expect(effect.getByRole("button", { name: "Accept edit" })).toHaveCount(0);
+  await panel.getByRole("button", { name: /^Open \(2\)$/u }).click();
 
   // Ignoring the in-text suggestion from its menu is recorded in its comment too.
   await editor.locator(".ai-suggestion").first().click({ button: "right" });
@@ -230,6 +234,47 @@ test("proposes edits as AI suggestions linked to their comments", async ({ page,
   await page.reload();
   await expect.poll(() => suggestionCount(page)).toBe(1);
   await expect(editor.locator(".ai-suggestion")).toHaveText(["consistent across sites"]);
+});
+
+test("accepting or ignoring an edit leaves the page where it is", async ({ page, request }) => {
+  const snapshot = manuscript();
+  const filler = Array.from({ length: 30 }, (_, index) => ({ type: "paragraph", content: [text(`Filler paragraph ${index + 1}.`)] }));
+  snapshot.document.content?.splice(2, 0, ...filler);
+  await open(page, request, snapshot);
+  const panel = await reviewSection(page, "Tighten the wording.");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  // The cursor is far from the edits, at the start of the manuscript; the edits are in view.
+  await editor.press("ControlOrMeta+Home");
+  await editor.getByText("showed, the effect was small.").scrollIntoViewIfNeeded();
+  const scrolled = () => page.evaluate(() => {
+    const positions: number[] = [];
+    for (let element: Element | null = document.querySelector(".ProseMirror"); element; element = element.parentElement) positions.push(element.scrollTop);
+    return positions;
+  });
+  const before = await scrolled();
+  expect(Math.max(...before)).toBeGreaterThan(0);
+
+  await threadOn(panel, "showed, the effect was small.").getByRole("button", { name: "Accept edit" }).click();
+  await expect(editor).toContainText("The effect was small, as (Zylberfeld, 2021) showed.");
+  await page.waitForTimeout(300);
+  expect(await scrolled()).toEqual(before);
+  await threadOn(panel, "consistent across sites").getByRole("button", { name: "Ignore" }).click();
+  await expect(threadOn(panel, "consistent across sites").getByRole("group", { name: "Suggested edit" })).toContainText("Ignored");
+  await page.waitForTimeout(300);
+  expect(await scrolled()).toEqual(before);
+});
+
+test("scrolls a thread's passage into view when its card is clicked", async ({ page, request }) => {
+  const snapshot = manuscript();
+  const filler = Array.from({ length: 40 }, (_, index) => ({ type: "paragraph", content: [text(`Filler paragraph ${index + 1}.`)] }));
+  snapshot.document.content?.push(...filler);
+  await open(page, request, snapshot);
+  const panel = await reviewSection(page, "Critique the methods.");
+  const anchor = page.locator(".ProseMirror [data-comment-thread]", { hasText: "consistent across sites" });
+  await page.getByRole("textbox", { name: "Manuscript" }).getByText("Filler paragraph 40.").scrollIntoViewIfNeeded();
+  await expect(anchor).not.toBeInViewport();
+  await threadOn(panel, "consistent across sites").getByText("Say how consistency across sites was measured.").click();
+  await expect(anchor).toBeInViewport();
 });
 
 test("answers replies in AI threads with the passage as it is now, and stops on request", async ({ page, request }) => {

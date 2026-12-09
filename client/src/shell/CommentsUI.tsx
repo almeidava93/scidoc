@@ -102,9 +102,8 @@ export function NewThreadCard({ pending, onCreate, onCancel }: {
   );
 }
 
-function CommentEntry({ thread, comment, act, ai }: { thread: CommentThread; comment: ThreadComment; act: Act; ai?: AIReplies }) {
-  const [editing, setEditing] = useState(false);
-  const [body, setBody] = useState(comment.body);
+/** A posted comment. It is kept as written; only its whole thread can be deleted. */
+function CommentEntry({ thread, comment, ai }: { thread: CommentThread; comment: ThreadComment; ai?: AIReplies }) {
   return (
     <div className="comment-entry">
       <header>
@@ -112,24 +111,8 @@ function CommentEntry({ thread, comment, act, ai }: { thread: CommentThread; com
         {comment.ai && <span className="ai-badge" title={`Written by ${comment.ai.model}`}>AI</span>}
         <time dateTime={comment.createdAt}>{when(comment.createdAt)}{comment.editedAt ? " (edited)" : ""}</time>
       </header>
-      {editing ? (
-        <form onSubmit={async (event) => {
-          event.preventDefault();
-          if (body.trim() && await act({ action: "edit", threadId: thread.id, commentId: comment.id, body: body.trim() })) setEditing(false);
-        }}>
-          <textarea aria-label="Edit comment" value={body} rows={2} maxLength={5000} onChange={(event) => setBody(event.target.value)} />
-          <div className="comment-actions">
-            <button type="button" onClick={() => { setEditing(false); setBody(comment.body); }}>Cancel</button>
-            <button type="submit" className="primary-button" disabled={!body.trim()}>Save</button>
-          </div>
-        </form>
-      ) : <p>{comment.body}</p>}
+      <p>{comment.body}</p>
       <ProposedEditBox thread={thread} comment={comment} ai={ai} />
-      {!editing && <div className="comment-entry-actions">
-        <button type="button" className="link-button" onClick={() => setEditing(true)}>Edit</button>
-        <button type="button" className="link-button" aria-label={`Delete comment by ${comment.author}`}
-          onClick={() => void act({ action: "deleteComment", threadId: thread.id, commentId: comment.id })}>Delete</button>
-      </div>}
     </div>
   );
 }
@@ -156,7 +139,7 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
           onClick={(event) => { event.stopPropagation(); ai.ask(thread); }}>Ask AI</button>}
         <button type="button" className="danger-button" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>
       </div>
-      {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} act={act} ai={ai} />)}
+      {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} ai={ai} />)}
       {replying && <p role="status" className="comment-ai-replying">
         {replying} is replying…
         <button type="button" className="link-button" onClick={(event) => { event.stopPropagation(); ai?.stop(thread.id); }}>Stop</button>

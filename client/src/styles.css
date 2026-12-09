@@ -915,7 +915,6 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .comment-edit-buttons { display: flex; gap: 0.4rem; }
 .comment-edit .comment-edit-status { margin: 0; color: var(--muted); font-size: 0.8rem; }
 [data-theme="dark"] .comment-edit:not(.decided) .comment-edit-change { border-inline-start-color: #c39bff; background: #c39bff14; }
-.comment-entry-actions { display: flex; gap: 0.6rem; }
 .link-button { min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 0.75rem; cursor: pointer; }
 .link-button:hover { color: var(--accent); text-decoration: underline; }
 .comment-composer { display: grid; gap: 0.4rem; }
