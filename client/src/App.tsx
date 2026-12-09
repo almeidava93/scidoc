@@ -36,7 +36,9 @@ import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
-import { AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
+import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
+import { AICheckDialog } from "./shell/AICheckDialog.tsx";
+import { AISuggestionsPanel } from "./shell/AISuggestionsPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
@@ -102,7 +104,7 @@ function Bibliography({ editor }: { editor: Editor }) {
   </section>;
 }
 
-type Panel = "versions" | "profiles" | "comments";
+type Panel = "versions" | "profiles" | "comments" | "ai";
 
 function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedManuscript; live?: LiveSession; workspaceStatus: string }) {
   const [etag, setEtag] = useState(initial.etag);
@@ -149,6 +151,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }, []);
   const aiCheck = useRef<AbortController | null>(null);
   const [aiChecking, setAIChecking] = useState(false);
+  const [aiProgress, setAIProgress] = useState<AICheckProgress | null>(null);
+  const [showAICheck, setShowAICheck] = useState(false);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
@@ -658,8 +662,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setPanel(next);
   }
 
-  /** Sends the selection, or the section around the cursor, to the default AI connection. */
-  async function checkWithAI(level: "grammar" | "clarity") {
+  /** Sends the selection, the section around the cursor, or the whole manuscript to the default AI connection. */
+  async function checkWithAI(level: "grammar" | "clarity", scope: AICheckScope = "selection-or-section") {
     if (!editor) return;
     if (aiCheck.current) {
       aiCheck.current.abort();
@@ -669,10 +673,15 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     aiCheck.current = controller;
     setAIChecking(true);
     try {
-      const { count, what, source, where, usage } = await runAICheck(editor, { language, level, signal: controller.signal,
-        onProgress: (message) => showNotice(message, 0) });
+      // A whole-manuscript check shows its progress, and its suggestions, in the AI suggestions panel.
+      if (scope === "manuscript") openPanel("ai");
+      const { count, what, source, where, usage } = await runAICheck(editor, { scope, language, level, signal: controller.signal,
+        onProgress: (progress) => {
+          setAIProgress(progress);
+          showNotice(progress.message, 0);
+        } });
       showNotice(`${count
-        ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline to accept or ignore it.`
+        ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline, or open View → AI suggestions, to accept or ignore them.`
         : `${source} ${where} found nothing to change in ${what}.`} ${describeUsage(usage)}`, 12_000);
     } catch (error) {
       if (controller.signal.aborted) showNotice("AI check stopped.");
@@ -683,6 +692,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     } finally {
       aiCheck.current = null;
       setAIChecking(false);
+      setAIProgress(null);
     }
   }
 
@@ -727,6 +737,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Outline", checked: view.outline, onSelect: () => updateView({ outline: !view.outline }) },
       { label: "Focus mode", shortcut: `${mod}Shift+F`, checked: focusMode, onSelect: () => setFocusMode((value) => !value) },
       { label: "Comments", checked: panel === "comments", onSelect: () => panel === "comments" ? setPanel(null) : openPanel("comments") },
+      { label: "AI suggestions", checked: panel === "ai", onSelect: () => panel === "ai" ? setPanel(null) : openPanel("ai") },
       { separator: true },
       { label: "Page layout", checked: !view.pageless, onSelect: () => updateView({ pageless: false }) },
       { label: "Pageless", checked: view.pageless, onSelect: () => updateView({ pageless: true }) },
@@ -788,7 +799,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: proofingAvailable(language) ? "Check spelling and grammar" : "Check spelling and grammar (not for this language)",
         checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }) },
       { label: aiChecking ? "Stop AI check" : "Check with AI", onSelect: () => void checkWithAI("grammar") },
-      ...(aiChecking ? [] : [{ label: "Check with AI, including clarity", onSelect: () => void checkWithAI("clarity") }]),
+      ...(aiChecking ? [] : [
+        { label: "Check with AI, including clarity", onSelect: () => void checkWithAI("clarity") },
+        { label: "Check manuscript with AI…", onSelect: () => setShowAICheck(true) },
+      ]),
       { label: "Clear AI suggestions", onSelect: () => editor && clearAISuggestions(editor) },
       { separator: true },
       { heading: "Document language" },
@@ -906,6 +920,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={setActiveThread} onDelete={deleteThread}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
         onClose={() => setPanel(null)} />}
+      {editor && panel === "ai" && <AISuggestionsPanel editor={editor} progress={aiProgress}
+        onStop={() => aiCheck.current?.abort()} onClose={() => setPanel(null)} />}
+      {editor && showAICheck && <AICheckDialog editor={editor} onClose={() => setShowAICheck(false)}
+        onStart={(level) => void checkWithAI(level, "manuscript")}
+        onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
