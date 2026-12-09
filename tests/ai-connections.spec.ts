@@ -72,7 +72,7 @@ test.afterEach(async ({ request }) => removeAll(request));
 
 async function openDialog(page: Page) {
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "AI connections…" }).click();
   return page.getByRole("dialog", { name: "AI connections" });
 }

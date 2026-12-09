@@ -2,7 +2,11 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon.tsx";
 
 export type MenuItem =
-  | { label: string; shortcut?: string; disabled?: boolean; checked?: boolean; onSelect: () => void }
+  | {
+    label: string; shortcut?: string; disabled?: boolean; checked?: boolean; onSelect: () => void;
+    /** A short second line saying what the command does, when its name alone is not clear. */
+    description?: string;
+  }
   | { separator: true }
   | { heading: string; note?: boolean };
 
@@ -82,13 +86,15 @@ export function MenuBar({ menus }: { menus: Menu[] }) {
                 };
                 const content = <>
                   <span className="menu-check">{item.checked && <Icon name="check" size={14} />}</span>
-                  <span className="menu-label">{item.label}</span>
+                  <span className="menu-label">{item.label}{item.description && <small className="menu-description">{item.description}</small>}</span>
                   {item.shortcut && <kbd>{item.shortcut}</kbd>}
                 </>;
+                // The description is read after the name, not as part of it, so the name stays short to say or search for.
+                const described = item.description ? { "aria-label": item.label, "aria-description": item.description } : {};
                 return item.checked === undefined
-                  ? <button key={item.label} type="button" tabIndex={-1} role="menuitem" aria-disabled={item.disabled || undefined} onClick={select}>{content}</button>
+                  ? <button key={item.label} type="button" tabIndex={-1} role="menuitem" aria-disabled={item.disabled || undefined} onClick={select} {...described}>{content}</button>
                   : <button key={item.label} type="button" tabIndex={-1} role="menuitemcheckbox" aria-checked={item.checked}
-                    aria-disabled={item.disabled || undefined} onClick={select}>{content}</button>;
+                    aria-disabled={item.disabled || undefined} onClick={select} {...described}>{content}</button>;
               })}
             </div>
           )}

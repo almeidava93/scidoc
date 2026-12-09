@@ -6,7 +6,7 @@ import {
 } from "./aiCheck.ts";
 
 /**
- * View → AI suggestions: every AI suggestion in document order, with Accept and Ignore for each and
+ * AI → AI suggestions: every AI suggestion in document order, with Accept and Ignore for each and
  * Accept all and Clear for the lot. While a check runs, it shows the check's progress and Stop.
  */
 
@@ -70,7 +70,7 @@ export function AISuggestionsPanel({ editor, progress, onStop, onClose }: {
       )}
       {!suggestions.length && !progress && (
         <p className="empty-state">
-          No AI suggestions. Use Tools → Check with AI for the selection or section, or Tools → Check manuscript with AI… for everything.
+          No AI suggestions. Use AI → Check with AI for the selection or section, or AI → Check manuscript with AI… for everything.
         </p>
       )}
       <ol className="ai-suggestion-list" aria-label="AI suggestions">

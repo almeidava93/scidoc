@@ -94,7 +94,7 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         const connectionId = typeof requested === "string" ? requested : undefined;
         const saved = settings.connections.find(({ id }) => id === (connectionId ?? settings.defaultId));
         if (!saved) {
-          return send(409, { error: connectionId ? "That connection no longer exists." : "Add an AI connection first: Tools → AI connections.", needsConnection: true });
+          return send(409, { error: connectionId ? "That connection no longer exists." : "Add an AI connection first: AI → AI connections.", needsConnection: true });
         }
         const { id, name, provider, model, host, local } = describeConnection(saved);
         const connection = { id, name, provider, model, host, local };

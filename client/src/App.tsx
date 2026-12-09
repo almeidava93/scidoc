@@ -39,6 +39,7 @@ import { AIUsageDialog } from "./shell/AIUsage.tsx";
 import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
 import { AICheckDialog } from "./shell/AICheckDialog.tsx";
 import { AIReviewDialog } from "./shell/AIReviewDialog.tsx";
+import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies } from "./shell/aiReview.ts";
 import { AISuggestionsPanel } from "./shell/AISuggestionsPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
@@ -156,6 +157,25 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [aiProgress, setAIProgress] = useState<AICheckProgress | null>(null);
   const [showAICheck, setShowAICheck] = useState(false);
   const [showAIReview, setShowAIReview] = useState(false);
+  const [showLanguage, setShowLanguage] = useState(false);
+  /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
+  const shortcuts = useRef({ cite: () => {}, checkWithAI: () => {}, reviewWithAI: () => {} });
+
+  // Ctrl+Alt+C cites, +K checks with AI, +V reviews with AI, wherever the focus is (after using a menu, say),
+  // unless a dialog is open. AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.getModifierState("AltGraph")) return;
+      const action = { KeyC: shortcuts.current.cite, KeyK: shortcuts.current.checkWithAI, KeyV: shortcuts.current.reviewWithAI }[event.code];
+      if (!action || window.document.querySelector("dialog:modal")) return;
+      // Caught before the editor, whose code block also claims Ctrl+Alt+C.
+      event.preventDefault();
+      event.stopPropagation();
+      action();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
@@ -206,12 +226,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     editorProps: {
       handleKeyDown: (view, event) => {
         if (!(event.ctrlKey || event.metaKey)) return false;
-        // Ctrl+Alt+C cites; AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
-        if (event.altKey && event.code === "KeyC" && !event.shiftKey && !event.getModifierState("AltGraph")) {
-          setPanel(null);
-          setReferenceDialog("insert");
-          return true;
-        }
+        // Ctrl+Alt+C, +K and +R are handled for the whole window, below.
         if (event.altKey) return false;
         if (event.key.toLowerCase() === "k") { setShowLink(true); return true; }
         if (event.key === "\\") {
@@ -703,7 +718,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           showNotice(progress.message, 0);
         } });
       showNotice(`${count
-        ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline, or open View → AI suggestions, to accept or ignore them.`
+        ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline, or open AI → AI suggestions, to accept or ignore them.`
         : `${source} ${where} found nothing to change in ${what}.`} ${describeUsage(usage)}`, 12_000);
     } catch (error) {
       if (controller.signal.aborted) showNotice("AI check stopped.");
@@ -717,6 +732,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       setAIProgress(null);
     }
   }
+
+  shortcuts.current = {
+    cite: () => { setPanel(null); setReferenceDialog("insert"); },
+    checkWithAI: () => void checkWithAI("grammar"),
+    reviewWithAI: () => setShowAIReview(true),
+  };
 
   const slashActions = useMemo(() => ({
     openFigure: () => setShowFigure(true),
@@ -759,7 +780,6 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Outline", checked: view.outline, onSelect: () => updateView({ outline: !view.outline }) },
       { label: "Focus mode", shortcut: `${mod}Shift+F`, checked: focusMode, onSelect: () => setFocusMode((value) => !value) },
       { label: "Comments", checked: panel === "comments", onSelect: () => panel === "comments" ? setPanel(null) : openPanel("comments") },
-      { label: "AI suggestions", checked: panel === "ai", onSelect: () => panel === "ai" ? setPanel(null) : openPanel("ai") },
       { separator: true },
       { label: "Page layout", checked: !view.pageless, onSelect: () => updateView({ pageless: false }) },
       { label: "Pageless", checked: view.pageless, onSelect: () => updateView({ pageless: true }) },
@@ -818,25 +838,34 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => updateField("citationStyle", style) })),
     ] },
     { label: "Tools", items: [
-      { label: proofingAvailable(language) ? "Check spelling and grammar" : "Check spelling and grammar (not for this language)",
-        checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }) },
-      { label: aiChecking ? "Stop AI check" : "Check with AI", onSelect: () => void checkWithAI("grammar") },
-      ...(aiChecking ? [] : [
-        { label: "Check with AI, including clarity", onSelect: () => void checkWithAI("clarity") },
-        { label: "Check manuscript with AI…", onSelect: () => setShowAICheck(true) },
-      ]),
-      { label: "Review with AI…", onSelect: () => setShowAIReview(true) },
-      { label: "Clear AI suggestions", onSelect: () => editor && clearAISuggestions(editor) },
-      { separator: true },
-      { heading: "Document language" },
-      ...documentLanguages(language).map(([tag, name]) => ({ label: name, checked: language === tag,
-        onSelect: () => updateField("language", tag) })),
+      { label: "Check spelling and grammar", checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }),
+        description: proofingAvailable(language) ? "Underlines mistakes as you type, on this computer" : "Not available for this language" },
+      { label: "Document language…", description: documentLanguages(language).find(([tag]) => tag === language)?.[1] ?? language,
+        onSelect: () => setShowLanguage(true) },
       { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
-      { label: "AI connections…", onSelect: () => setShowAIConnections(true) },
-      { label: "AI usage in this document…", onSelect: () => setShowAIUsage(true) },
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
+    ] },
+    { label: "AI", items: [
+      { heading: "Suggest edits" },
+      ...(aiChecking ? [
+        { label: "Stop AI check", shortcut: `${mod}Alt+K`, onSelect: () => void checkWithAI("grammar") },
+      ] : [
+        { label: "Check with AI", shortcut: `${mod}Alt+K`, description: "Spelling, grammar and punctuation in the selection or section",
+          onSelect: () => void checkWithAI("grammar") },
+        { label: "Check with AI, including clarity", description: "Also rewords awkward or unclear sentences", onSelect: () => void checkWithAI("clarity") },
+        { label: "Check manuscript with AI…", description: "The whole text, with the cost shown first", onSelect: () => setShowAICheck(true) },
+      ]),
+      { label: "AI suggestions", checked: panel === "ai", description: "Accept or ignore them one by one, or all at once",
+        onSelect: () => panel === "ai" ? setPanel(null) : openPanel("ai") },
+      { label: "Clear AI suggestions", onSelect: () => editor && clearAISuggestions(editor) },
+      { heading: "Comment on content" },
+      { label: "Review with AI…", shortcut: `${mod}Alt+V`, description: "Comments on methods, argument, or what you ask",
+        onSelect: () => setShowAIReview(true) },
+      { separator: true },
+      { label: "AI connections…", description: "Providers, models and keys", onSelect: () => setShowAIConnections(true) },
+      { label: "AI usage in this document…", description: "Tokens and cost per model", onSelect: () => setShowAIUsage(true) },
     ] },
     { label: "Help", items: [
       { label: "Command palette", shortcut: `${mod}Shift+P`, onSelect: () => setShowPalette(true) },
@@ -958,6 +987,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           if (!canvas || !railFits(canvas)) openPanel("comments");
         }}
         onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
+      {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}

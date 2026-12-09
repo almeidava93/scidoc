@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type AIConnectionSummary, AICheckError, connectionPrice, defaultAIConnection, formatCost, type ModelPrice, planAICheck } from "./aiCheck.ts";
 
 /**
- * Tools → Check manuscript with AI…: before sending the whole manuscript, says where it goes, how much
+ * AI → Check manuscript with AI…: before sending the whole manuscript, says where it goes, how much
  * text that is, and roughly what it will use and cost, then asks to continue.
  */
 
@@ -65,7 +65,7 @@ export function AICheckDialog({ editor, onStart, onNeedsConnection, onClose }: {
           </fieldset>
           <p className="ai-note">
             Only the body text is sent, with citations, maths and cross-references as placeholders. The title, abstract, references and comments
-            are not. The estimate is rough: answers vary in length. Suggestions appear in View → AI suggestions as each part returns.
+            are not. The estimate is rough: answers vary in length. Suggestions appear in AI → AI suggestions as each part returns.
           </p>
           <div className="dialog-actions">
             <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>

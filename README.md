@@ -19,7 +19,7 @@ With the dev server running, type `Methods` in the editor and select **Heading 1
 
 SciDoc never overwrites a newer version saved from another window. If that happens, autosave stops and a notice offers **Discard my edits and reload** or **Replace it with my version**. If a save fails, for example because the workspace is unavailable, the header shows **Not saved. Retrying…** and SciDoc retries every few seconds; a recovery copy of unsaved edits is offered with **Restore draft** the next time you open SciDoc. Live drafts are shared with other editors, so they keep an explicit **Save manuscript**.
 
-Ctrl+. and Ctrl+, toggle superscript and subscript (m², CO₂). Type a formula between dollar signs, such as `$x^2$`, to insert inline math rendered with KaTeX; click it to edit the LaTeX, or use **Insert → Inline math**. Ctrl+Alt+F inserts a footnote where the cursor is; type its text, then press the right arrow or Escape to continue the sentence. **Tools → Document language** sets the language used for spellcheck and for exported documents. In the figure dialog, **Width** sets a figure to 25, 50, or 75 % of the text width. Word, LaTeX, and PDF exports keep all of these as native superscripts, math, footnotes, figure widths, and document language.
+Ctrl+. and Ctrl+, toggle superscript and subscript (m², CO₂). Type a formula between dollar signs, such as `$x^2$`, to insert inline math rendered with KaTeX; click it to edit the LaTeX, or use **Insert → Inline math**. Ctrl+Alt+F inserts a footnote where the cursor is; type its text, then press the right arrow or Escape to continue the sentence. **Tools → Document language…** sets the language used for spellcheck and for exported documents. In the figure dialog, **Width** sets a figure to 25, 50, or 75 % of the text width. Word, LaTeX, and PDF exports keep all of these as native superscripts, math, footnotes, figure widths, and document language.
 
 To comment, select text and press Ctrl+Alt+M (or choose **Comment** in the selection menu or **Insert → Comment**). Threads appear beside their text when the window is wide enough, and always in the **Comments** panel (the toolbar button or **View → Comments**), where you can reply, edit, resolve, reopen, or delete them. Comments are saved in `comments.json` beside the manuscript, sync between live draft windows, are kept in named versions and `.scidoc` projects, and are never exported.
 
@@ -51,13 +51,13 @@ SciDoc checks spelling and grammar as you type, on this computer only: the text 
 - [LanguageTool](https://languagetool.org) 6.6 (LGPL-2.1) does the checking. `npm ci` installs it with a Java runtime ([Eclipse Temurin](https://adoptium.net) 21), and SciDoc's server starts it on the first check, which takes a few seconds. It checks about 30 languages, including English, Portuguese, Spanish, French, German, Italian, and Dutch.
 - [Harper](https://writewithharper.com) (Apache-2.0) runs in the browser and checks English while LanguageTool starts, or when it is not installed. Set `SCIDOC_SKIP_LANGUAGETOOL=1` before `npm ci` to skip LanguageTool and use Harper alone.
 - `SCIDOC_LANGUAGETOOL_URL` points SciDoc at a LanguageTool server you already run, such as `http://localhost:8081`, instead of the bundled one.
-- The checker follows **Tools → Document language**. For a language neither checker covers, the browser's own spellcheck stays on.
+- The checker follows **Tools → Document language…**, a searchable list that also says which languages have spelling and grammar checks. For a language neither checker covers, the browser's own spellcheck stays on.
 - Citations, cross-references, maths, code, and figure files are not checked. Acronyms, codes with digits (HbA1c, SGLT2), initials, and names and words from the reference library and author details are accepted.
 - The personal dictionary and the on/off setting (**Tools → Check spelling and grammar**) belong to this browser. Underlines are never saved, shared, or exported.
 
 ## Connect an AI model
 
-The AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **Tools → AI connections…** to add one:
+The AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **AI → AI connections…** to add one:
 
 - **Anthropic**, **OpenAI**, or **Google Gemini** with an API key. A base URL is optional, for a gateway or proxy.
 - **OpenAI-compatible endpoint**: any server that speaks the OpenAI API, such as Mistral, OpenRouter, Azure OpenAI, vLLM, or LM Studio. Give its base URL, a key if it needs one, and any extra headers it requires.
@@ -69,18 +69,18 @@ API keys and header values are kept in the operating system's credential store (
 
 ## Check with AI
 
-**Tools → Check with AI** sends the selected paragraphs, or the section around the cursor, to your default AI connection for a copy edit. **Check with AI, including clarity** also suggests clearer wording for awkward or ambiguous sentences. You can also select text and choose **Check with AI** from the right-click menu. While a check runs, the notice names the connection, the model, and where the text is going; **Tools → Stop AI check** stops it.
+**AI → Check with AI** (Ctrl+Alt+K) sends the selected paragraphs, or the section around the cursor, to your default AI connection for a copy edit. **Check with AI, including clarity** also suggests clearer wording for awkward or ambiguous sentences. You can also select text and choose **Check with AI** from the right-click menu. While a check runs, the notice names the connection, the model, and where the text is going; **AI → Stop AI check** stops it.
 
 - **What is sent.** Only the paragraphs being checked and the document language. Citations, cross-references, maths, footnote markers, and inline code are replaced by numbered placeholders. References, comments, author details, and other sections are never sent.
-- **The whole manuscript.** **Tools → Check manuscript with AI…** first shows where the text goes, how many words and parts it is, and a rough token count and cost, and lets you choose whether to include clarity. The text goes in parts of about 1,500 words, two at a time; the title, abstract, references, and comments are not sent. Progress, and **Stop**, appear in the AI suggestions panel. Stopping keeps the suggestions that have already returned.
-- **Suggestions.** Each one gets a purple dotted underline. Right-click it to see the model's explanation, then **Change to …** or **Ignore**. A suggestion disappears when its text changes. **Tools → Clear AI suggestions** removes them all.
-- **The AI suggestions panel.** **View → AI suggestions** lists every suggestion in document order, under its section, with **Accept** and **Ignore**. Click one to select its text. **Accept all** applies them in one step, so a single undo reverts them; **Clear** removes them all.
+- **The whole manuscript.** **AI → Check manuscript with AI…** first shows where the text goes, how many words and parts it is, and a rough token count and cost, and lets you choose whether to include clarity. The text goes in parts of about 1,500 words, two at a time; the title, abstract, references, and comments are not sent. Progress, and **Stop**, appear in the AI suggestions panel. Stopping keeps the suggestions that have already returned.
+- **Suggestions.** Each one gets a purple dotted underline. Right-click it to see the model's explanation, then **Change to …** or **Ignore**. A suggestion disappears when its text changes. **AI → Clear AI suggestions** removes them all.
+- **The AI suggestions panel.** **AI → AI suggestions** lists every suggestion in document order, under its section, with **Accept** and **Ignore**. Click one to select its text. **Accept all** applies them in one step, so a single undo reverts them; **Clear** removes them all.
 - **Safe changes only.** SciDoc keeps a suggestion only if it quotes the paragraph exactly and keeps every citation and equation, so accepting one never removes or moves them.
 - **Not saved.** Suggestions are never saved, shared with collaborators, or exported.
 
 ## Review with AI
 
-**Tools → Review with AI…** asks a model to review the content, not just the wording, such as "Critique the methods for rigour and reproducibility" or "Does the discussion follow from the results?". Write the request in your own words, or start from an example. Then choose what to review: the selection, the section around the cursor, or the whole manuscript. The dialog names the connection and where the text goes, and gives a rough token count and cost. You can pick another connection there.
+**AI → Review with AI…** (Ctrl+Alt+V) asks a model to review the content, not just the wording, such as "Critique the methods for rigour and reproducibility" or "Does the discussion follow from the results?". Write the request in your own words, or start from an example. Then choose what to review: the selection, the section around the cursor, or the whole manuscript. The dialog names the connection and where the text goes, and gives a rough token count and cost. You can pick another connection there.
 
 - **What is sent.** The request, the language, and the text being reviewed. Citations and cross-references are sent as they read, such as (Silva, 2021) or Figure 2, so the model can follow the argument. For a selection or section, the headings and the abstract are sent too, for context. References, other comments, and author details are never sent.
 - **The answer.** At most 15 comments, each anchored to the passage it quotes. A comment whose quote isn't in the text is attached to the start of its paragraph, with the quote in the comment. AI comments never change the manuscript.
@@ -89,10 +89,10 @@ API keys and header values are kept in the operating system's credential store (
 
 ### What AI checks cost
 
-When a check or review finishes, its notice says how many tokens it used and about what it cost. **Tools → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
+When a check or review finishes, its notice says how many tokens it used and about what it cost. **AI → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
 
 - **Log.** Every request, including failed ones and retries, is logged in `ai-usage.json` beside the manuscript and saved in the project file. The log keeps token counts, model, connection, time, and cost, never any text.
-- **Prices.** SciDoc estimates costs from [LiteLLM](https://github.com/BerriAI/litellm)'s community price list (MIT licence), which covers thousands of text models from OpenAI, Anthropic, Google, and many gateways, including cheaper rates for cached input. A copy ships with SciDoc, so prices work offline. **Tools → AI connections → Update prices** downloads the latest list from GitHub; that is the only request SciDoc makes for prices, and it sends nothing about you or your documents.
+- **Prices.** SciDoc estimates costs from [LiteLLM](https://github.com/BerriAI/litellm)'s community price list (MIT licence), which covers thousands of text models from OpenAI, Anthropic, Google, and many gateways, including cheaper rates for cached input. A copy ships with SciDoc, so prices work offline. **AI → AI connections → Update prices** downloads the latest list from GitHub; that is the only request SciDoc makes for prices, and it sends nothing about you or your documents.
 - **Your own price.** For a model the list doesn't know, or a negotiated rate, enter the price per million input and output tokens on the connection. It takes precedence over the list. Without either, SciDoc logs the tokens but not the cost. Models on this computer count as free.
 - **Refreshing the bundled copy.** Run `npm run prices` before a release.
 - **Estimates.** Each cost uses the price set when the request was made, so later price changes don't rewrite the log. Your provider's bill is the final word.

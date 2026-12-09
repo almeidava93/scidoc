@@ -273,7 +273,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
 
 /** Asks for JSON, adding every request's tokens to `usage`, also when the task fails. */
 export async function askForJSON<T>(connection: ResolvedConnection, request: JSONRequest<T>, usage = newUsage(connection.model)): Promise<T> {
-  if (!connection.model) throw new ProviderError(`Choose a model for ${connection.name} in Tools → AI connections.`);
+  if (!connection.model) throw new ProviderError(`Choose a model for ${connection.name} in AI → AI connections.`);
   try {
     try {
       return await answerOnce(connection, request, usage);

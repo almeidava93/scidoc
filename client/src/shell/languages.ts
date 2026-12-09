@@ -1,4 +1,4 @@
-/** Document languages offered in Tools → Document language. Spellcheck and exports follow the choice. */
+/** Document languages offered in Tools → Document language…. Spellcheck and exports follow the choice. */
 const languages: [tag: string, name: string][] = [
   ["en-US", "English (United States)"],
   ["en-GB", "English (United Kingdom)"],

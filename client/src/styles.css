@@ -280,6 +280,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .menu-popup [aria-disabled="true"]:where(:hover) { background: transparent; }
 .menu-popup kbd { margin-left: 1.5rem; }
 .menu-check { display: grid; place-items: center; color: var(--accent); }
+.menu-description { display: block; margin-top: 0.05rem; color: var(--muted); font-size: 0.75rem; }
 .menu-separator { margin: 0.35rem 0; border: 0; border-top: 1px solid var(--hairline); }
 .menu-heading { padding: 0.35rem 1rem 0.2rem 2.3rem; color: var(--muted); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 
@@ -1104,3 +1105,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .reference-editor-actions .link-button { margin-inline-end: auto; }
 .reference-results:has(.reference-editor) { max-height: none; }
 .reference-editor-type { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+
+/* Tools → Document language… */
+.language-dialog { width: min(24rem, calc(100vw - 2rem)); }
+.language-options { display: grid; gap: 0.1rem; max-height: min(20rem, 50dvh); overflow-y: auto; margin: 0.6rem 0; padding: 0; list-style: none; }
+.language-option { display: grid; grid-template-columns: 1.4rem 1fr; align-items: center; width: 100%; min-height: 2.4rem; padding: 0.3rem 0.5rem; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.language-option:where(:hover, :focus-visible) { background: var(--hover); outline: none; }
+.language-option[aria-current="true"] { font-weight: 600; }
+.language-option small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.language-check { display: grid; place-items: center; color: var(--accent); }
