@@ -3,11 +3,12 @@ import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { newManuscript, type ManuscriptSnapshot } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
 const profile = `${workspace}/export-profile.json`;
-const pandocAvailable = spawnSync("pandoc", ["--version"]).status === 0;
-const tectonicAvailable = spawnSync("tectonic", ["--version"]).status === 0;
+const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0;
+const tectonicAvailable = spawnSync(toolCommand("tectonic"), ["--version"]).status === 0;
 
 function manuscript(reordered: boolean): ManuscriptSnapshot {
   const text = (value: string) => ({ type: "text", text: value });
@@ -261,8 +262,8 @@ test("uses the configured Word reference, LaTeX template, and citation style", a
   await save(request, snapshot);
   const wordReference = "scidoc-test-reference.docx";
   const latexTemplate = "scidoc-test-template.latex";
-  const ref = spawnSync("pandoc", ["--print-default-data-file=reference.docx"]);
-  const template = spawnSync("pandoc", ["--print-default-template=latex"], { encoding: "utf8" });
+  const ref = spawnSync(toolCommand("pandoc"), ["--print-default-data-file=reference.docx"]);
+  const template = spawnSync(toolCommand("pandoc"), ["--print-default-template=latex"], { encoding: "utf8" });
   expect(ref.status).toBe(0);
   expect(template.status).toBe(0);
   const reference = unzipSync(ref.stdout);

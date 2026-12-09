@@ -3,10 +3,11 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
-const pandocAvailable = spawnSync("pandoc", ["--version"]).status === 0;
-const tectonicAvailable = spawnSync("tectonic", ["--version"]).status === 0;
+const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0;
+const tectonicAvailable = spawnSync(toolCommand("tectonic"), ["--version"]).status === 0;
 
 test.beforeEach(async ({ request }) => {
   const response = await request.get("/api/manuscript");

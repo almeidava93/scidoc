@@ -3,6 +3,7 @@ import { readFile, rm } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
 
 test("uploads a figure, displays it, and restores its asset with a named version", async ({ page, request }) => {
   const original = await request.get("/api/manuscript");
@@ -27,14 +28,14 @@ test("uploads a figure, displays it, and restores its asset with a named version
   await page.reload();
   await expect(page.locator(".paper figure img")).toBeVisible();
   const saved = await request.get("/api/manuscript");
-  if (spawnSync("pandoc", ["--version"]).status === 0) {
+  if (spawnSync(toolCommand("pandoc"), ["--version"]).status === 0) {
     const word = await request.post("/api/export?format=docx");
     expect(word.ok(), word.ok() ? undefined : await word.text()).toBe(true);
     expect(Object.keys(unzipSync(await word.body())).some((name) => name.startsWith("word/media/"))).toBe(true);
     const latex = await request.post("/api/export?format=latex");
     expect(latex.ok(), latex.ok() ? undefined : await latex.text()).toBe(true);
     expect(unzipSync(await latex.body())["figures/image-1.png"]).toBeDefined();
-    if (spawnSync("tectonic", ["--version"]).status === 0) {
+    if (spawnSync(toolCommand("tectonic"), ["--version"]).status === 0) {
       const pdf = await request.post("/api/export?format=pdf", { timeout: 120_000 });
       expect(pdf.ok(), pdf.ok() ? undefined : await pdf.text()).toBe(true);
       expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");

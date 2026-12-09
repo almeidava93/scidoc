@@ -12,6 +12,7 @@ import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-fil
 import { toPandoc } from "./pandoc.ts";
 import { updateableWordFields } from "./word-fields.ts";
 import { styleWordDocument } from "./house-style.ts";
+import { toolCommand, toolEnvironment } from "./tools.ts";
 import { cslReference } from "./csl-reference.ts";
 import { bibliographyFile, bibliographyKeys, latexBibliographyStyle } from "./latex-bibliography.ts";
 
@@ -22,16 +23,21 @@ const formats = {
 };
 type Format = keyof typeof formats;
 const exec = promisify(execFile);
+/** Two minutes per tool run; the tool installer allows longer while Tectonic downloads packages. */
+const exportTimeout = Number(process.env.SCIDOC_EXPORT_TIMEOUT_MS) || 120_000;
 
 async function run(executable: "pandoc" | "tectonic", args: string[], cwd: string, input?: string) {
-  const command = exec(executable, args, { cwd, timeout: 120_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true });
+  // The bundled tools from `npm run tools`, or ones on PATH when those are not installed.
+  const command = exec(toolCommand(executable), args, {
+    cwd, env: toolEnvironment(executable), timeout: exportTimeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
+  });
   command.child.stdin?.on("error", () => {});
   command.child.stdin?.end(input);
   try {
     return await command;
   } catch (error) {
     const failure = error as NodeJS.ErrnoException & { stderr?: string; killed?: boolean };
-    if (failure.code === "ENOENT") throw new Error(`Install ${executable === "pandoc" ? "Pandoc 3" : "Tectonic"} and restart SciDoc with it on PATH.`);
+    if (failure.code === "ENOENT") throw new Error(`SciDoc's ${executable === "pandoc" ? "Pandoc" : "Tectonic"} is not installed. Run "npm run tools" in the SciDoc folder, then export again.`);
     if (failure.killed) throw new Error(`${executable} timed out. Check your figure sizes and confirm the TeX packages are available.`);
     throw new Error(`${executable} could not export this manuscript. ${failure.stderr?.trim().slice(-1600) || failure.message}`);
   }
@@ -50,7 +56,7 @@ async function stageFigures(workspace: string, staging: string, assets: Map<stri
   }
 }
 
-async function exportManuscript(workspace: string, directory: string, format: Format) {
+export async function exportManuscript(workspace: string, directory: string, format: Format) {
   const { snapshot } = await loadManuscript(workspace);
   const profile = await loadExportProfile(workspace);
   const { stdout } = await run("pandoc", ["--from=markdown", "--to=json"], directory, "");

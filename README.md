@@ -52,7 +52,9 @@ SciDoc starts the live draft from the saved manuscript and persists collaborativ
 
 ## Export a manuscript
 
-Install [Pandoc 3](https://pandoc.org/installing.html) for all exports and [Tectonic](https://tectonic-typesetting.github.io/) for PDF, then start SciDoc with these programs on PATH. Tectonic may download TeX packages on its first PDF export.
+SciDoc brings its own export tools. `npm ci` (or `npm install`) downloads [Pandoc](https://pandoc.org/) 3.9.0.2 and [Tectonic](https://tectonic-typesetting.github.io/) 0.17.0 for Windows (x64), macOS (Apple silicon and Intel), or Linux (x64 and arm64) from their official GitHub releases. It checks each one against a pinned SHA-256 and keeps them in `.tools/`, without changing anything else on the computer. It then exports a sample manuscript once, so Tectonic fetches the TeX packages PDF export uses; after that, exports work offline. This takes about 60 MB for the programs plus the TeX packages, and a few minutes the first time.
+
+If the download fails, the editor still works; run `npm run tools` to try again. Set `SCIDOC_SKIP_TOOLS=1` before `npm ci` to skip the download and use Pandoc and Tectonic from PATH instead; SciDoc also falls back to PATH when `.tools/` has no copy, as on other platforms. A manuscript in a language other than English may need a few more TeX packages on its first PDF export, which Tectonic downloads then.
 
 Open **File** and choose **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF** under **Export**; SciDoc saves pending edits first. Figure paths must point to PNG or JPEG files inside the workspace. The LaTeX archive contains `main.tex`, `references.bib`, and its figures. Citations stay live in LaTeX: `main.tex` uses `\autocite` commands keyed to `references.bib` and prints the bibliography with BibLaTeX. Compile it from the extracted directory with Biber, for example `latexmk -pdf main.tex` or by uploading the archive to Overleaf. SciDoc turns reference IDs such as `doi:10.1234/abc` into BibTeX keys such as `doi_10_1234_abc`.
 
@@ -99,7 +101,7 @@ npm test
 python -B -m unittest discover -s fixtures/export
 ```
 
-The browser tests launch an isolated local server on port 4318. With Pandoc and Tectonic on PATH, they also generate DOCX, LaTeX, and PDF from the saved calibration manuscript before and after reordering. The Python checks verify the separate LaTeX feasibility fixture. See the [export fixture notes](fixtures/export/README.md) for its Word and Tectonic checks.
+The browser tests launch an isolated local server on port 4318. With the bundled Pandoc and Tectonic installed (or on PATH), they also generate DOCX, LaTeX, and PDF from the saved calibration manuscript before and after reordering. The Python checks verify the separate LaTeX feasibility fixture. See the [export fixture notes](fixtures/export/README.md) for its Word and Tectonic checks.
 
 For a clean setup, complete sample-paper walkthrough, validation results, and format limits, see the [v0.1 release check](docs/release-v0.1.md).
 

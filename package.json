@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "tsx server/dev.ts",
-    "lint": "biome lint --error-on-warnings client server shared tests vite.config.ts playwright.config.ts",
+    "postinstall": "tsx scripts/install-tools.ts",
+    "tools": "tsx scripts/install-tools.ts",
+    "lint": "biome lint --error-on-warnings client server shared scripts tests vite.config.ts playwright.config.ts",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build"

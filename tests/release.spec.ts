@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
 
 async function stop(server?: ChildProcess) {
   if (!server || server.exitCode !== null || server.signalCode !== null) return;
@@ -16,7 +17,7 @@ async function stop(server?: ChildProcess) {
 }
 
 test("submits a collaborative illustrated paper through versions, exports, and project import", async ({ browser, playwright }) => {
-  test.skip(spawnSync("pandoc", ["--version"]).status !== 0 || spawnSync("tectonic", ["--version"]).status !== 0,
+  test.skip(spawnSync(toolCommand("pandoc"), ["--version"]).status !== 0 || spawnSync(toolCommand("tectonic"), ["--version"]).status !== 0,
     "Requires Pandoc and Tectonic for the complete submission workflow.");
   test.setTimeout(180_000);
   const reservation = createServer().listen(0, "127.0.0.1");
