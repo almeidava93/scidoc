@@ -9,6 +9,7 @@ paper.scidoc
 ├── manifest.json
 ├── workspace/
 │   ├── manuscript.json
+│   ├── comments.json                   (when the manuscript has comments)
 │   ├── figures/...
 │   ├── profiles.json                   (when named profiles exist)
 │   ├── export-profile.json             (legacy profile, when present)
@@ -19,7 +20,9 @@ paper.scidoc
 
 `manifest.json` has `format: "scidoc-project"`, `version: 1`, and an entry for every other member with its relative path, uncompressed byte size, and SHA-256 digest. Entries are sorted by path so exports are reproducible apart from ZIP metadata. `manuscript.json` remains the versioned SciDoc snapshot. Figure paths inside it stay relative to `workspace/`. Bibliographic records and citation groups are already part of that snapshot. The Git bundle contains the `refs/heads/versions` history and is checked with `git bundle verify` before import. It is not the source of the current saved manuscript; the snapshot is.
 
-The archive contains only files referenced by the saved manuscript or any named profile, plus the profile index and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
+`comments.json` holds comment threads (`version: 1`, then `threads`, each with an `id`, the `quote` it was started on, `createdAt`, `resolved`, and `comments` with `id`, `author`, `body`, `createdAt`, and an optional `editedAt`). The commented text is marked in `manuscript.json` with a `comment` mark whose `threadId` names the thread. Comments are checked on import like the manuscript, are included in named versions so a restore brings back the discussion with the text, and are never exported.
+
+The archive contains only files referenced by the saved manuscript or any named profile, plus the profile index, comments, and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
 
 ## Save to disk
 
@@ -54,7 +57,8 @@ For version 1, an unknown future archive version is refused with a clear message
 The archive format and the manuscript schema are versioned separately: the manifest's `version` stays 1, and `workspace/manuscript.json` carries its own `schemaVersion`.
 
 - **Schema version 2** adds superscript and subscript marks, inline math (`inlineMath` with a `latex` attribute), footnotes (`footnote` with inline content), an optional figure `width` percentage, and `metadata.language` (a BCP 47 tag such as `en-US`).
-- **Migration.** Version 2 only adds content, so a version 1 manuscript is migrated on read by setting `metadata.language` to `en-US` and `schemaVersion` to 2. The same function (`migrateManuscript` in `shared/manuscript.ts`) runs for the saved workspace, opened projects, named versions, and recovery copies. SciDoc always writes version 2, so a version 1 file is upgraded the next time it is saved. Older SciDoc builds cannot open a version 2 manuscript.
+- **Migration.** Version 2 only adds content, so a version 1 manuscript is migrated on read by setting `metadata.language` to `en-US` and `schemaVersion` to 2. The same function (`migrateManuscript` in `shared/manuscript.ts`) runs for the saved workspace, opened projects, named versions, and recovery copies. Migrations run one version at a time, so a version 1 file is upgraded to the current version the next time it is saved.
+- **Schema version 3** adds the `comment` mark (a `threadId` attribute) that anchors comment threads. Different threads may overlap. Version 3 only adds a mark, so a version 2 manuscript is migrated on read by setting `schemaVersion` to 3. SciDoc writes version 3; older builds cannot open it.
 - An unknown future schema version is refused rather than guessed. A corrupt archive, missing asset, mismatched digest, or invalid Git bundle must leave the active project unchanged.
 
 ## Scope and limits

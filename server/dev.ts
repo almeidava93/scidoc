@@ -15,6 +15,7 @@ import { figuresRoute } from "./figures.ts";
 import { profileFileRoute, profilesRoute } from "./profiles.ts";
 import { projectRoute } from "./project.ts";
 import { recoveryRoute } from "./recovery.ts";
+import { commentsRoute } from "./comments.ts";
 import { createWriteQueue } from "./write-queue.ts";
 
 const host = "127.0.0.1";
@@ -51,6 +52,7 @@ const handleProject = projectRoute(() => workspacePath, dirname(defaultWorkspace
   handleExport = exportRoute(path, `http://${address}`);
 });
 const handleRecovery = recoveryRoute(() => workspacePath, `http://${address}`, enqueue);
+const handleComments = commentsRoute(() => workspacePath, `http://${address}`, enqueue);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });
@@ -90,6 +92,10 @@ server.on("request", (request, response) => {
   }
   if (url && url.pathname === "/api/project") {
     void handleProject(request, response, url);
+    return;
+  }
+  if (url && url.pathname === "/api/comments") {
+    void handleComments(request, response);
     return;
   }
   if (url && url.pathname === "/api/recovery") {

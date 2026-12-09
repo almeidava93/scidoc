@@ -35,7 +35,7 @@ function manuscript(reordered: boolean): ManuscriptSnapshot {
     ] },
   ];
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     citationStyle: "vancouver",
     metadata: { title: "Comparing Two Measurement Protocols", authors: ["Mira Chen", "Rafael Silva"], abstract: "A fictional calibration study.", language: "en-US" },
     references: [

@@ -34,7 +34,7 @@ test("opens a manuscript saved with schema version 1 and upgrades it on save", a
   await page.keyboard.type(" Edited later.");
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   const saved = JSON.parse(await readFile(`${workspace}/manuscript.json`, "utf8"));
-  expect(saved.schemaVersion).toBe(2);
+  expect(saved.schemaVersion).toBe(3);
   expect(saved.metadata).toEqual({ title: "An older manuscript", authors: ["Mira Chen"], abstract: "", language: "en-US" });
 });
 

@@ -7,7 +7,7 @@ const groups: [string, [string, string][]][] = [
     ["Find", `${mod}F`], ["Find and replace", `${mod}H`], ["Insert block", "/ at the start of a word"],
     ["Paste without formatting", `${mod}Shift+V`]]],
   ["Text", [["Bold", `${mod}B`], ["Italic", `${mod}I`], ["Underline", `${mod}U`], ["Strikethrough", `${mod}Shift+S`], ["Inline code", `${mod}E`],
-    ["Superscript", `${mod}.`], ["Subscript", `${mod},`], ["Footnote", `${mod}Alt+F`], ["Inline math", "$x^2$"]]],
+    ["Superscript", `${mod}.`], ["Subscript", `${mod},`], ["Footnote", `${mod}Alt+F`], ["Inline math", "$x^2$"], ["Comment", `${mod}Alt+M`]]],
   ["Paragraphs", [["Body text", `${mod}Alt+0`], ["Heading 1–3", `${mod}Alt+1–3`], ["Bullets", `${mod}Shift+8`],
     ["Numbered list", `${mod}Shift+7`], ["Quote", `${mod}Shift+B`], ["Indent or outdent list item", "Tab / Shift+Tab"]]],
   ["Markdown", [["Heading", "# , ## , ### "], ["Bullets", "- "], ["Numbered list", "1. "], ["Quote", "> "],
