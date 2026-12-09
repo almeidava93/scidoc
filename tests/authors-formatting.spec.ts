@@ -145,10 +145,10 @@ test("sets font size, text colour, and highlight", async ({ page, request }) => 
     { type: "highlight", attrs: { color: "#fff176" } },
   ]));
 
-  // Automatic removes the colour again.
+  // The default swatch removes the colour again.
   const colourButton = page.getByRole("button", { name: "Text colour", exact: true });
   await expect(colourButton).toHaveAttribute("title", "Text colour: Red");
   await colourButton.click();
-  await page.getByRole("dialog", { name: "Text colour" }).getByRole("button", { name: "Automatic" }).click();
+  await page.getByRole("dialog", { name: "Text colour" }).getByRole("button", { name: "Default" }).click();
   await expect(span).toHaveCount(0);
 });

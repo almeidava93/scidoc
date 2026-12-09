@@ -55,8 +55,10 @@ function ColorMenu({ editor, mark, label, icon, colors, noneLabel }: {
         <FloatingPortal>
           <FloatingFocusManager context={context} modal={false}>
             <div ref={refs.setFloating} style={floatingStyles} className="color-menu" role="dialog" aria-label={label} {...getFloatingProps()}>
-              <button type="button" className="color-none" onClick={() => apply()}>{noneLabel}</button>
-              <div className="color-swatches">
+              <div className="color-swatches" style={{ gridTemplateColumns: `repeat(${(colors.length + 1) % 3 === 0 ? 3 : 4}, 1.75rem)` }}>
+                {/* The default sits first in the palette: the document's own text colour, or no highlight. */}
+                <button type="button" className={`color-swatch ${mark === "highlight" ? "swatch-none" : "swatch-default"}`}
+                  aria-label={noneLabel} title={noneLabel} aria-pressed={!current} onClick={() => apply()} />
                 {colors.map(([name, value]) => (
                   <button key={value} type="button" className="color-swatch" aria-label={name} title={name}
                     aria-pressed={current === value} style={{ background: value }} onClick={() => apply(value)} />
@@ -83,7 +85,7 @@ export function TextFormattingControls({ editor }: { editor: Editor }) {
         }}>
         {fontSizes.map((value) => <option key={value} value={value}>{value}</option>)}
       </select>
-      <ColorMenu editor={editor} mark="textColor" label="Text colour" icon="textColor" colors={textColors} noneLabel="Automatic" />
+      <ColorMenu editor={editor} mark="textColor" label="Text colour" icon="textColor" colors={textColors} noneLabel="Default" />
       <ColorMenu editor={editor} mark="highlight" label="Highlight" icon="highlight" colors={highlightColors} noneLabel="No highlight" />
     </>
   );
