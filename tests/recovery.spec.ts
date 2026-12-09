@@ -10,7 +10,7 @@ test("keeps file actions in the menu bar and lets the outline collapse", async (
   for (const item of ["Save project", "Open project…", "Word (DOCX)", "LaTeX (ZIP)", "PDF", "Version history", "Print"]) {
     await expect(menu.getByRole("menuitem", { name: item })).toBeVisible();
   }
-  await expect(menu.getByRole("menuitem", { name: "Save project" })).toBeFocused();
+  await expect(menu.getByRole("menuitem", { name: /^Save (Ctrl|⌘)/u })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("menu", { name: "Edit" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -43,15 +43,19 @@ test("recovers unsaved edits after the window closes and clears the offer after 
   const title = `Recovered draft ${Date.now()}`;
   await request.delete("/api/recovery");
   await page.goto("/");
+  // Simulate a workspace that cannot be written, so autosave fails and only the recovery copy holds the edit.
+  await page.route("**/api/manuscript", (route) => route.request().method() === "PUT"
+    ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Workspace unavailable."}' }) : route.continue());
   const recoverySaved = page.waitForResponse((response) => response.url().endsWith("/api/recovery") && response.request().method() === "POST" && response.ok());
   await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
   await recoverySaved;
+  await expect(page.getByText("Not saved. Retrying…")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Restore draft" })).toBeVisible();
+  await page.unroute("**/api/manuscript");
   await page.getByRole("button", { name: "Restore draft" }).click();
   await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue(title);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Restore draft" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue(title);

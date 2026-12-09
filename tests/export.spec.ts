@@ -263,22 +263,17 @@ test("uses the configured Word reference, LaTeX template, and citation style", a
   }
 });
 
-test("offers the download after saving", async ({ request, page }) => {
+test("saves pending edits before exporting", async ({ request, page }) => {
   await save(request, newManuscript());
   await page.route("**/api/export?format=latex", (route) => route.fulfill({
     contentType: "application/zip", body: "Test archive",
   }));
   await page.goto("/");
   await page.getByRole("textbox", { name: "Title", exact: true }).fill("Submission");
-  const file = page.getByRole("menuitem", { name: "File", exact: true });
-  await file.click();
-  const latex = page.getByRole("menuitem", { name: "LaTeX (ZIP)" });
-  await expect(latex).toBeDisabled();
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes", { exact: true })).toBeVisible();
-  await file.click();
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
   const download = page.waitForEvent("download");
-  await latex.click();
+  await page.getByRole("menuitem", { name: "LaTeX (ZIP)" }).click();
   expect((await download).suggestedFilename()).toBe("manuscript-latex.zip");
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  expect((await (await request.get("/api/manuscript")).json()).metadata.title).toBe("Submission");
 });

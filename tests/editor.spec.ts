@@ -77,7 +77,7 @@ test("saves a title and edits and reloads them", async ({ page }) => {
   await page.getByLabel("Abstract").fill("A fictional calibration study.");
   await page.getByRole("textbox", { name: "Manuscript" }).fill("Record both protocols.");
   await page.keyboard.press("ControlOrMeta+s");
-  await expect(page.getByText("No unsaved changes", { exact: true })).toBeVisible();
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Title")).toHaveValue("Calibration notes");
   await expect(page.getByRole("list", { name: "Authors" }).getByRole("listitem")).toHaveText(["Mira Chen", "Rafael Silva", ""]);
@@ -174,7 +174,7 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await expect(editor.getByText("Table 1. Summary of the calibration readings.", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes", { exact: true })).toBeVisible();
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(outline.getByRole("link", { name: "2.1 Calibration" })).toBeVisible();
   await editor.getByRole("heading", { name: "2.1 Calibration" }).click();
@@ -238,7 +238,7 @@ test("formats citations and rebuilds the bibliography in document order", async 
 
   await style.selectOption("nature");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await expect(style).toHaveValue("nature");
   await expect(citations.first()).toHaveText("1 [Missing citation: unknown]");
@@ -270,7 +270,7 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await expect(editor).toHaveText("Calibration followed earlier work (Chen, 2021, pp. 21–23; Silva, 2023, Section 2)");
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await citation.getByRole("button").hover();
   const details = page.getByRole("dialog", { name: "Citation details" });
@@ -304,7 +304,7 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await details.getByRole("button", { name: "Remove citation", exact: true }).click();
   await expect(citation).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   const afterRemoval = await (await request.get("/api/manuscript")).json();
   expect(afterRemoval.references).toHaveLength(2);
 });
@@ -377,7 +377,7 @@ test("imports RIS, CSL JSON, and PubMed files into one library", async ({ page, 
 
   await library.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   const saved = await (await request.get("/api/manuscript")).json();
   expect(saved.references).toMatchObject([
     { id: expect.stringMatching(/^ref:/), type: "article-journal", title: "Calibration from RIS" },
@@ -415,7 +415,7 @@ test("searches PubMed and adds a result that can be cited", async ({ page }) => 
   await library.getByRole("button", { name: "Insert citation" }).click();
   await expect(page.locator("[data-citation]")).toHaveText("(Growth of Copper Oxide Nanowires, 2019)");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await page.locator("[data-citation]").getByRole("button").hover();
   await expect(page.getByRole("dialog", { name: "Citation details" })).toContainText("Growth of copper oxide nanowires");
@@ -472,7 +472,7 @@ test("adds a DOI lookup to the library and cites it", async ({ page, request }) 
   await dialog.getByRole("button", { name: "Insert citation" }).click();
   await expect(page.locator("[data-citation]")).toHaveText("(A DOI Lookup Result, n.d.)");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   expect((await (await request.get("/api/manuscript")).json()).references).toMatchObject([{ DOI: "10.1000/example" }]);
 });
 
@@ -499,7 +499,7 @@ test("adds, cites, and reloads a webpage without duplicating it", async ({ page,
   await library.getByRole("checkbox", { name: /Calibration guide/ }).check();
   await library.getByRole("button", { name: "Insert citation" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   const saved = await (await request.get("/api/manuscript")).json();
   expect(saved.references).toMatchObject([{
     type: "webpage", title: "Calibration guide", URL: "https://example.org/guide",
@@ -554,4 +554,50 @@ test("inserts links from the keyboard and shows a placeholder in an empty manusc
   await dialog.getByLabel("Web address").fill("example.org/protocol");
   await dialog.getByRole("button", { name: "Apply" }).click();
   await expect(editor.getByRole("link", { name: "See the protocol." })).toHaveAttribute("href", "https://example.org/protocol");
+});
+
+test("autosaves edits without pressing Save", async ({ page, request }) => {
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.fill("Saved on its own.");
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  await page.keyboard.type(" Still typing during a save.");
+  await expect(editor).toHaveText("Saved on its own. Still typing during a save.");
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(editor).toHaveText("Saved on its own. Still typing during a save.");
+  const saved = await (await request.get("/api/manuscript")).json();
+  expect(JSON.stringify(saved.document)).toContain("Still typing during a save.");
+});
+
+test("never overwrites a newer version saved in another window", async ({ page, browser }) => {
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.fill("First window.");
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+
+  const other = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  await other.goto("/");
+  const otherEditor = other.getByRole("textbox", { name: "Manuscript" });
+  await expect(otherEditor).toHaveText("First window.");
+  await otherEditor.click();
+  await other.keyboard.press("ControlOrMeta+a");
+  await other.keyboard.insertText("Second window wins.");
+  await expect(other.getByText("All changes saved", { exact: true })).toBeVisible();
+
+  await editor.press("End");
+  await page.keyboard.type(" Late edit.");
+  const conflict = page.getByRole("alert").filter({ hasText: "Another window saved a newer version" });
+  await expect(conflict).toBeVisible();
+  await expect(page.getByText("Not saved: changed in another window")).toBeVisible();
+  await other.reload();
+  await expect(other.getByRole("textbox", { name: "Manuscript" })).toHaveText("Second window wins.");
+
+  await conflict.getByRole("button", { name: "Replace it with my version" }).click();
+  await expect(conflict).toBeHidden();
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  await other.reload();
+  await expect(other.getByRole("textbox", { name: "Manuscript" })).toHaveText("First window. Late edit.");
+  await other.close();
 });

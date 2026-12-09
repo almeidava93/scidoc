@@ -118,7 +118,7 @@ test("synchronizes two live drafts and recovers the collaborative document after
     await expect(reopened.getByRole("region", { name: "Bibliography" })).toContainText("Sampling Strategies");
 
     await reopened.getByRole("button", { name: "Save manuscript", exact: true }).click();
-    await expect(reopened.getByText("No unsaved changes")).toBeVisible();
+    await expect(reopened.getByText("All changes saved")).toBeVisible();
     const savedResponse = await request.get("/api/manuscript");
     const saved = await savedResponse.json();
     expect(saved.metadata).toMatchObject({ title: "Calibration draft", abstract: "Edited together." });
