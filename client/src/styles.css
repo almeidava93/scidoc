@@ -934,6 +934,9 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 /* Right-click menu and block drag handle */
 
 .context-menu { position: fixed; top: auto; min-width: 14rem; }
+.context-menu.has-note { width: min(26rem, calc(100vw - 0.5rem)); }
+.context-menu.has-note [role="menuitem"] { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.context-menu.has-note [role="menuitem"] kbd { white-space: nowrap; }
 .context-menu-hint { padding-top: 0.5rem; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .block-handle {
   position: absolute;
@@ -1040,4 +1043,4 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 }
 [data-theme="dark"] .ai-suggestion { text-decoration-color: #c39bff; background: #c39bff1f; }
 .focus-mode .ai-suggestion { text-decoration-line: none; background: none; }
-.menu-note { max-width: 20rem; padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }
+.menu-note { padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }

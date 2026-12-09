@@ -145,7 +145,8 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
   }
 
   return (
-    <div ref={menu} className="menu-popup context-menu" role="menu"
+    // A menu about a suggestion or an issue has a fixed width, so long explanations and replacements wrap.
+    <div ref={menu} className={`menu-popup context-menu${position.suggestion || position.issue ? " has-note" : ""}`} role="menu"
       aria-label={position.suggestion ? `AI suggestion: ${position.suggestion.explanation}`
         : position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"} style={{ left: position.x, top: position.y }}
       onKeyDown={onKeyDown} onContextMenu={(event) => event.preventDefault()}>

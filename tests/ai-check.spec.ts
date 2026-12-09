@@ -146,6 +146,8 @@ test("checks the current section with the default connection, and accepts or ign
   await suggestions(page).first().click({ button: "right" });
   const menu = page.getByRole("menu", { name: "AI suggestion: The verb agrees with “results”." });
   await expect(menu).toContainText("Suggested by Claude, claude-opus-5-5");
+  // A fixed width, so a long explanation or replacement wraps instead of stretching the menu.
+  expect((await menu.boundingBox())?.width).toBe(416);
   await menu.getByRole("menuitem", { name: "Change to “results were”" }).click();
   const editor = page.getByRole("textbox", { name: "Manuscript" });
   await expect(editor).toContainText("The results were consistent across sites.");
