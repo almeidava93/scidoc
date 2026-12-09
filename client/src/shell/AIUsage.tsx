@@ -17,7 +17,7 @@ type Usage = {
 const providerNames: Record<string, string> = {
   anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini", "openai-compatible": "OpenAI-compatible", ollama: "Ollama",
 };
-const kinds: Record<string, string> = { check: "Check" };
+const kinds: Record<string, string> = { check: "Check", review: "Review", reply: "Reply" };
 const number = new Intl.NumberFormat();
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 

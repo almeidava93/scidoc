@@ -25,7 +25,10 @@ export type AISuggestion = {
   source: string;
 };
 
-export type AIConnectionSummary = { id: string; name: string; provider: string; model: string; host: string; local: boolean };
+export type AIConnectionSummary = {
+  id: string; name: string; provider: string; model: string; host: string; local: boolean;
+  inputPrice?: number | null; outputPrice?: number | null;
+};
 
 const placeholder = "￼";
 export const aiSuggestionsKey = new PluginKey<DecorationSet>("aiSuggestions");
@@ -181,12 +184,23 @@ export function clearAISuggestions(editor: Editor) {
 
 export type AICheckScope = "selection-or-section" | "manuscript";
 
-/** The paragraphs to check: the whole manuscript, those the selection touches, or else the section around the cursor. */
-function rangeToCheck(editor: Editor, scope: AICheckScope) {
+/**
+ * The text to send: the whole manuscript, the selection, or the section around the cursor.
+ * "selection-or-section" is the selection when there is one.
+ */
+export function rangeToCheck(editor: Editor, scope: AICheckScope | "section" | "selection") {
   const { doc, selection } = editor.state;
   if (scope === "manuscript") return { from: 0, to: doc.content.size, what: "the manuscript" };
-  if (!selection.empty) return { from: selection.from, to: selection.to, what: "the selection" };
-  const section = currentSection(editor);
+  if (scope === "selection" || (scope === "selection-or-section" && !selection.empty)) {
+    return { from: selection.from, to: selection.to, what: "the selection" };
+  }
+  return sectionAround(editor, selection.from);
+}
+
+/** The section holding a position, from its heading to the next heading of the same or a higher level. */
+export function sectionAround(editor: Editor, position: number) {
+  const { doc } = editor.state;
+  const section = currentSection(editor, position);
   let from = 0;
   let level = 0;
   if (section) {
@@ -238,6 +252,18 @@ export async function defaultAIConnection(signal?: AbortSignal) {
   const connection = connections.find(({ id }) => id === defaultId);
   if (!connection) throw new AICheckError("Add an AI connection first.", true);
   return connection;
+}
+
+/** US dollars per million tokens. */
+export type ModelPrice = { input: number; output: number };
+
+/** A connection's price for estimates: its own, else the price list's; a local model without one is free. Null when unknown. */
+export async function connectionPrice(connection: AIConnectionSummary): Promise<ModelPrice | null> {
+  if (connection.inputPrice != null && connection.outputPrice != null) return { input: connection.inputPrice, output: connection.outputPrice };
+  if (connection.local && connection.provider === "ollama") return { input: 0, output: 0 };
+  const response = await fetch(`/api/ai/prices?${new URLSearchParams({ provider: connection.provider, model: connection.model })}`);
+  const listed = response.ok ? (await response.json()).price as ModelPrice | null : null;
+  return listed ?? (connection.local ? { input: 0, output: 0 } : null);
 }
 
 export class AICheckError extends Error {

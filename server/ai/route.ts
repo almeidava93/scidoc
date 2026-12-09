@@ -9,6 +9,7 @@ import {
 } from "./connections.ts";
 import { currentPriceList, listPrice, updatePriceList } from "./price-list.ts";
 import { ProviderError, listModels, newUsage, testConnection } from "./providers.ts";
+import { reply, replyRequest, review, reviewRequest } from "./review.ts";
 import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
 
 /**
@@ -17,6 +18,8 @@ import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
  * /api/ai/connections/:id/default   POST makes it the default.
  * /api/ai/models, /api/ai/test      POST a draft from the dialog (with connectionId when editing).
  * /api/ai/check                     POST paragraphs to check with a connection (the default unless named).
+ * /api/ai/review                    POST text and a request; answers with comments quoting the text.
+ * /api/ai/reply                     POST a comment thread and the text it is about; answers with a reply.
  * /api/ai/usage                     GET the document's request log and its totals per provider and model.
  * /api/ai/prices                    GET the price list's date and size, or with ?provider=&model= one model's price;
  *                                   POST to download the latest list (the only request SciDoc makes for prices).
@@ -83,29 +86,48 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         if (path === "/api/ai/models") return send(200, { models: await listModels(resolved) });
         return send(200, await testConnection(resolved));
       }
-      if (path === "/api/ai/check") {
+      if (path === "/api/ai/check" || path === "/api/ai/review" || path === "/api/ai/reply") {
         if (request.method !== "POST") return send(405, { error: "Use POST." });
-        const input = checkRequest.parse(await body(1024 * 1024));
+        const raw = await body(path === "/api/ai/check" ? 1024 * 1024 : 4 * 1024 * 1024);
         const settings = await loadSettings();
-        const saved = settings.connections.find(({ id }) => id === (input.connectionId ?? settings.defaultId));
+        const requested = (raw as { connectionId?: unknown }).connectionId;
+        const connectionId = typeof requested === "string" ? requested : undefined;
+        const saved = settings.connections.find(({ id }) => id === (connectionId ?? settings.defaultId));
         if (!saved) {
-          return send(409, { error: input.connectionId ? "That connection no longer exists." : "Add an AI connection first: Tools → AI connections.", needsConnection: true });
+          return send(409, { error: connectionId ? "That connection no longer exists." : "Add an AI connection first: Tools → AI connections.", needsConnection: true });
         }
         const { id, name, provider, model, host, local } = describeConnection(saved);
+        const connection = { id, name, provider, model, host, local };
         // The log belongs to the document the text came from, even if another opens meanwhile.
         const workspace = getWorkspace();
         const usage = newUsage(saved.model);
-        const characters = input.paragraphs.reduce((total, { text }) => total + text.length, 0);
-        let suggestions: Awaited<ReturnType<typeof check>>;
-        try {
-          suggestions = await check(resolve(saved), input, usage);
-        } catch (error) {
-          // A failed check can still have cost tokens.
-          if (usage.requests) await logUsage(workspace, enqueue, { kind: "check", connection: saved, usage, characters, ok: false });
-          throw error;
+        const kind = path.slice("/api/ai/".length);
+        const run = async <T>(characters: number, ask: () => Promise<T>) => {
+          let result: T;
+          try {
+            result = await ask();
+          } catch (error) {
+            // A failed request can still have cost tokens.
+            if (usage.requests) await logUsage(workspace, enqueue, { kind, connection: saved, usage, characters, ok: false });
+            throw error;
+          }
+          return { result, entry: await logUsage(workspace, enqueue, { kind, connection: saved, usage, characters, ok: true }) };
+        };
+        const length = (texts: string[]) => texts.reduce((total, text) => total + text.length, 0);
+        if (path === "/api/ai/check") {
+          const input = checkRequest.parse(raw);
+          const { result, entry } = await run(length(input.paragraphs.map(({ text }) => text)), () => check(resolve(saved), input, usage));
+          return send(200, { connection, suggestions: result, usage: entry });
         }
-        const entry = await logUsage(workspace, enqueue, { kind: "check", connection: saved, usage, characters, ok: true });
-        return send(200, { connection: { id, name, provider, model, host, local }, suggestions, usage: entry });
+        if (path === "/api/ai/review") {
+          const input = reviewRequest.parse(raw);
+          const { result, entry } = await run(length(input.paragraphs.map(({ text }) => text)), () => review(resolve(saved), input, usage));
+          return send(200, { connection, comments: result, usage: entry });
+        }
+        const input = replyRequest.parse(raw);
+        const { result, entry } = await run(input.context.text.length + length(input.thread.map(({ body }) => body)),
+          () => reply(resolve(saved), input, usage));
+        return send(200, { connection, reply: result, usage: entry });
       }
       if (path === "/api/ai/usage" && request.method === "GET") {
         const { file } = await loadUsage(getWorkspace());

@@ -665,7 +665,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .webpage-entry { margin-block-start: 1rem; }
 .reference-results { max-height: min(20rem, 40dvh); overflow: auto; padding: 0; margin: 0; list-style: none; }
 .reference-results li { border-bottom: 1px solid var(--border); }
-.reference-results label { display: flex; flex: 1; min-width: 0; gap: 0.6rem; padding-block: 0.55rem; cursor: pointer; }
+.reference-row > label { display: flex; flex: 1; min-width: 0; gap: 0.6rem; padding-block: 0.55rem; cursor: pointer; }
 .reference-results small { display: block; margin-top: 0.15rem; color: var(--muted); }
 .pubmed-search { margin-top: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
 .pubmed-form { display: flex; align-items: end; gap: 0.5rem; }
@@ -1077,3 +1077,30 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 [data-theme="dark"] .ai-suggestion { text-decoration-color: #c39bff; background: #c39bff1f; }
 .focus-mode .ai-suggestion { text-decoration-line: none; background: none; }
 .menu-note { padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }
+
+/* AI review comments */
+.ai-badge { padding: 0 0.3rem; border-radius: 4px; background: #7b3fc41f; color: #7b3fc4; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; }
+.comment-card.ai-thread { border-inline-start: 3px solid #7b3fc4; }
+.comment-ai-replying { display: flex; gap: 0.5rem; align-items: baseline; margin: 0; color: #7b3fc4; font-size: 0.8rem; }
+.comment-ai-settings { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; color: var(--muted); font-size: 0.75rem; }
+.comment-ai-option { display: inline-flex; gap: 0.3rem; align-items: center; }
+.comment-ai-settings select { padding: 0.05rem 0.2rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.ai-review-dialog textarea { width: 100%; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font: inherit; resize: vertical; }
+.ai-review-examples { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: -0.35rem 0 0.9rem; padding: 0; list-style: none; }
+.ai-review-examples li { margin: 0; }
+.ai-review-example { min-height: 1.6rem; padding: 0.15rem 0.65rem; border: 1px solid var(--border); border-radius: 999px; background: var(--tint); color: var(--text); font-size: 0.78rem; text-align: left; cursor: pointer; }
+.ai-review-example:hover { border-color: #7b3fc4; color: #7b3fc4; }
+.ai-review-dialog .ai-check-facts select { max-width: 100%; padding: 0.2rem 0.3rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.ai-review-host { color: var(--muted); }
+.ai-review-running { color: #7b3fc4; font-size: 0.875rem; }
+
+/* Editing a library entry */
+.reference-editor { padding: 0.65rem; border: 1px solid var(--border); border-radius: 8px; background: var(--tint); }
+.reference-key { margin: 0; color: var(--muted); font-size: 0.8rem; }
+.reference-editor-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.5rem; }
+.reference-editor textarea { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.reference-editor textarea[name="csl"] { font: 0.8rem/1.4 ui-monospace, Consolas, monospace; }
+.reference-editor-actions { display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; }
+.reference-editor-actions .link-button { margin-inline-end: auto; }
+.reference-results:has(.reference-editor) { max-height: none; }
+.reference-editor-type { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }

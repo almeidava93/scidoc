@@ -7,8 +7,8 @@ const countWords = (text: string) => text.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*
 const format = new Intl.NumberFormat();
 
 /** Finds the heading that contains the selection, for the outline and the status bar. */
-export function currentSection(editor: Editor) {
-  const position = editor.state.selection.from;
+/** The heading of the section holding a position, by default the cursor's. */
+export function currentSection(editor: Editor, position = editor.state.selection.from) {
   let current: ReturnType<typeof getTargets>[number] | undefined;
   for (const target of getTargets(editor)) {
     if (target.kind !== "heading") continue;

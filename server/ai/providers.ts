@@ -164,6 +164,8 @@ export interface JSONRequest<T> {
   schema: z.ZodType<T>;
   /** The same schema as JSON Schema, for providers that take one. */
   jsonSchema: Record<string, unknown>;
+  /** How long to wait for an answer; a whole-manuscript review can take several minutes. */
+  timeout?: number;
 }
 
 /** Claude models that accept server-side fallbacks: if one declines a request, the API retries it on another model. */
@@ -197,11 +199,12 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
     input: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0),
     output: message.usage.output_tokens, cached: message.usage.cache_read_input_tokens ?? undefined, model: message.model,
   });
-  const declined = () => new ProviderError(`${connection.model} declined to check this text.`);
+  const declined = () => new ProviderError(`${connection.model} declined this request.`);
+  const wait = request.timeout ?? checkTimeout;
   const withSchema = `${request.system}${jsonOnly}${JSON.stringify(request.jsonSchema)}`;
   switch (connection.provider) {
     case "anthropic": {
-      const client = anthropicClient(connection, checkTimeout);
+      const client = anthropicClient(connection, wait);
       const base = { model: connection.model, max_tokens: 16_000, messages: [{ role: "user" as const, content: request.user }] };
       const official = hostOf(connection.baseUrl) === "api.anthropic.com";
       try {
@@ -224,7 +227,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
     }
     case "openai":
     case "openai-compatible": {
-      const client = openAIClient(connection, checkTimeout);
+      const client = openAIClient(connection, wait);
       const messages = (system: string) => [{ role: "system" as const, content: system }, { role: "user" as const, content: request.user }];
       let completion: OpenAI.Chat.Completions.ChatCompletion;
       try {
@@ -245,7 +248,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
       return parseAnswer(message?.content ?? "", request.schema);
     }
     case "gemini": {
-      const response = await geminiClient(connection, checkTimeout).models.generateContent({
+      const response = await geminiClient(connection, wait).models.generateContent({
         model: connection.model, contents: request.user,
         config: { systemInstruction: request.system, responseMimeType: "application/json", responseJsonSchema: request.jsonSchema },
       });
@@ -261,7 +264,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: connection.model, stream: false, format: request.jsonSchema,
           messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }] }),
-      }, checkTimeout);
+      }, wait);
       record(usage, { input: prompt_eval_count, output: eval_count });
       return parseAnswer(message?.content ?? "", request.schema);
     }

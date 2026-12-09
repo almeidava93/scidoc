@@ -38,6 +38,8 @@ import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
 import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
 import { AICheckDialog } from "./shell/AICheckDialog.tsx";
+import { AIReviewDialog } from "./shell/AIReviewDialog.tsx";
+import { useAIReplies } from "./shell/aiReview.ts";
 import { AISuggestionsPanel } from "./shell/AISuggestionsPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
@@ -153,6 +155,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [aiChecking, setAIChecking] = useState(false);
   const [aiProgress, setAIProgress] = useState<AICheckProgress | null>(null);
   const [showAICheck, setShowAICheck] = useState(false);
+  const [showAIReview, setShowAIReview] = useState(false);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
@@ -167,6 +170,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
   const comments = useComments(document);
+  const needsAIConnection = useCallback(() => setShowAIConnections(true), []);
   const [pendingThread, setPendingThread] = useState<PendingThread | null>(null);
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [commentNotice, setCommentNotice] = useState("");
@@ -201,7 +205,14 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     onUpdate: markDirty,
     editorProps: {
       handleKeyDown: (view, event) => {
-        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+        if (!(event.ctrlKey || event.metaKey)) return false;
+        // Ctrl+Alt+C cites; AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
+        if (event.altKey && event.code === "KeyC" && !event.shiftKey && !event.getModifierState("AltGraph")) {
+          setPanel(null);
+          setReferenceDialog("insert");
+          return true;
+        }
+        if (event.altKey) return false;
         if (event.key.toLowerCase() === "k") { setShowLink(true); return true; }
         if (event.key === "\\") {
           const { from, to } = view.state.selection;
@@ -322,6 +333,15 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }
 
   /** Removes a reference from the library and from every citation of it, as one undoable step in the text. */
+  function updateReference(reference: Reference) {
+    if (document) {
+      liveDraft(document).references.set(reference.id, reference);
+      return;
+    }
+    setReferences((current) => current.map((entry) => entry.id === reference.id ? reference : entry));
+    markDirty();
+  }
+
   function removeReference(referenceId: string) {
     if (editor) removeCitationsOf(editor, referenceId);
     if (document) {
@@ -617,6 +637,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setAnchorState(editor, { open, active: activeThread });
   }, [editor, comments.threads, pendingThread, activeThread]);
 
+  const aiReplies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
+
   const startComment = useCallback(() => {
     if (!editor || pendingThread) return;
     const anchor = anchorSelection(editor);
@@ -752,7 +774,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Dark theme", checked: view.theme === "dark", onSelect: () => updateView({ theme: "dark" }) },
     ] },
     { label: "Insert", items: [
-      { label: "Citation…", onSelect: () => openPanel("references") },
+      { label: "Citation…", shortcut: `${mod}Alt+C`, onSelect: () => openPanel("references") },
       { label: "Comment", shortcut: `${mod}Alt+M`, onSelect: startComment },
       { label: "Link…", shortcut: `${mod}K`, onSelect: () => setShowLink(true) },
       { separator: true },
@@ -803,6 +825,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         { label: "Check with AI, including clarity", onSelect: () => void checkWithAI("clarity") },
         { label: "Check manuscript with AI…", onSelect: () => setShowAICheck(true) },
       ]),
+      { label: "Review with AI…", onSelect: () => setShowAIReview(true) },
       { label: "Clear AI suggestions", onSelect: () => editor && clearAISuggestions(editor) },
       { separator: true },
       { heading: "Document language" },
@@ -903,7 +926,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           </article>
           {editor && canvas && <BlockHandle editor={editor} canvas={canvas} />}
           {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
-            pending={pendingThread} active={activeThread} act={comments.act} onActivate={setActiveThread} onDelete={deleteThread}
+            pending={pendingThread} active={activeThread} act={comments.act} onActivate={setActiveThread} onDelete={deleteThread} ai={aiReplies}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
         </main>
       </div>
@@ -912,18 +935,28 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         void openProject(event.target.files?.[0]);
         event.target.value = "";
       }} />
-      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences} onRemove={removeReference}
+      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {panel === "versions" && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
-        pending={pendingThread} act={comments.act} active={activeThread} onActivate={setActiveThread} onDelete={deleteThread}
+        pending={pendingThread} act={comments.act} active={activeThread} onActivate={setActiveThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
         onClose={() => setPanel(null)} />}
       {editor && panel === "ai" && <AISuggestionsPanel editor={editor} progress={aiProgress}
         onStop={() => aiCheck.current?.abort()} onClose={() => setPanel(null)} />}
       {editor && showAICheck && <AICheckDialog editor={editor} onClose={() => setShowAICheck(false)}
         onStart={(level) => void checkWithAI(level, "manuscript")}
+        onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
+      {editor && showAIReview && <AIReviewDialog editor={editor} language={language} abstract={abstract} act={comments.act}
+        onClose={() => setShowAIReview(false)}
+        onDone={({ count, message, firstThread }) => {
+          showNotice(message, 12_000);
+          if (!count) return;
+          setActiveThread(firstThread);
+          // Without room beside the page, the comments open in the panel.
+          if (!canvas || !railFits(canvas)) openPanel("comments");
+        }}
         onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}

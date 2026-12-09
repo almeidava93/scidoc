@@ -4,7 +4,7 @@ import { mod } from "./MenuBar.tsx";
 const groups: [string, [string, string][]][] = [
   ["Document", [["Save", `${mod}S`], ["Print", `${mod}P`], ["Command palette", `${mod}Shift+P`], ["Focus mode", `${mod}Shift+F`],
     ["Keyboard shortcuts", `${mod}/`]]],
-  ["Editing", [["Undo", `${mod}Z`], ["Redo", `${mod}Y or ${mod}Shift+Z`], ["Insert link", `${mod}K`], ["Clear formatting", `${mod}\\`],
+  ["Editing", [["Undo", `${mod}Z`], ["Redo", `${mod}Y or ${mod}Shift+Z`], ["Insert link", `${mod}K`], ["Insert citation", `${mod}Alt+C`], ["Clear formatting", `${mod}\\`],
     ["Find", `${mod}F`], ["Find and replace", `${mod}H`], ["Insert block", "/ at the start of a word"],
     ["Paste without formatting", `${mod}Shift+V`]]],
   ["Text", [["Bold", `${mod}B`], ["Italic", `${mod}I`], ["Underline", `${mod}U`], ["Strikethrough", `${mod}Shift+S`], ["Inline code", `${mod}E`],
