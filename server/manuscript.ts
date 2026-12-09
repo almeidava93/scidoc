@@ -71,7 +71,7 @@ export function manuscriptRoute(workspacePath: string, enqueue: ReturnType<typeo
       try {
         next = serialize(readManuscript(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
       } catch {
-        send(response, 422, '{"error":"The manuscript does not match snapshot schema version 1."}');
+        send(response, 422, '{"error":"The manuscript does not match snapshot schema version 2."}');
         return;
       }
 

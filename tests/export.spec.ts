@@ -35,9 +35,9 @@ function manuscript(reordered: boolean): ManuscriptSnapshot {
     ] },
   ];
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     citationStyle: "vancouver",
-    metadata: { title: "Comparing Two Measurement Protocols", authors: ["Mira Chen", "Rafael Silva"], abstract: "A fictional calibration study." },
+    metadata: { title: "Comparing Two Measurement Protocols", authors: ["Mira Chen", "Rafael Silva"], abstract: "A fictional calibration study.", language: "en-US" },
     references: [
       { id: "chen2021", type: "article-journal", title: "Sampling Strategies for Bench Calibration", author: [{ given: "Mira", family: "Chen" }], issued: { "date-parts": [[2021]] } },
       { id: "silva2023", type: "article-journal", title: "Comparing Repeated Measurements Across Protocols", author: [{ given: "Rafael", family: "Silva" }], issued: { "date-parts": [[2023]] } },

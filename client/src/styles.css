@@ -659,6 +659,16 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .equation-preview.empty { color: #a5aba7; font-style: italic; }
 .equation-preview .katex-display { margin: 0.35rem 0; }
 
+/* Schema v2: inline math and footnotes */
+
+.inline-math { padding: 0 0.1rem; border-radius: 3px; cursor: pointer; }
+.inline-math:hover { background: #eef4ef; }
+.inline-math.empty { color: #a5aba7; font-style: italic; }
+.inline-math-preview { display: block; min-height: 2rem; padding: 0.5rem; border-radius: var(--radius); background: #f6faf7; text-align: center; }
+.paper .tiptap { counter-reset: footnote; }
+.paper .footnote { padding: 0 0.15rem; border-radius: 3px; background: #f1f4f2; color: #4f5852; font-size: 0.82em; }
+.paper .footnote::before { counter-increment: footnote; content: counter(footnote); margin-right: 0.25rem; color: var(--accent-strong); font-size: 0.75em; font-weight: 650; vertical-align: super; }
+
 /* Responsive */
 
 @media (max-width: 1100px) {

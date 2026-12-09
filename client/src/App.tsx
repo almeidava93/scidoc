@@ -1,11 +1,14 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { ReactNodeViewRenderer } from "@tiptap/react";
+import type { AnyExtension } from "@tiptap/core";
 import UniqueID from "@tiptap/extension-unique-id";
 import Collaboration, { isChangeOrigin } from "@tiptap/extension-collaboration";
 import DOMPurify from "dompurify";
 import type { YMapEvent } from "yjs";
-import { Citation, citationStyleSchema, manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { Citation, citationStyleSchema, currentSchemaVersion, languageTag, manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { documentLanguages } from "./shell/languages.ts";
+import { editInlineMath, FootnoteNode, InlineMathDialog, InlineMathNode, insertFootnote, SubscriptMark, SuperscriptMark } from "./shell/scientific.tsx";
 import { liveBody, liveDraft } from "../../shared/live-draft.ts";
 import { CitationEdit, CitationNode, type CitationTarget } from "./CitationNode.tsx";
 import { CitationPreview, getBibliography, updateCitationPreview } from "./citation-preview.ts";
@@ -36,10 +39,14 @@ import { SlashCommands, SlashMenu } from "./shell/SlashMenu.tsx";
 import { SymbolsDialog } from "./shell/SymbolsDialog.tsx";
 import { TableToolbar } from "./shell/TableToolbar.tsx";
 
+// The shared schema has no browser code; the editor swaps in versions with shortcuts and KaTeX views.
+const clientVersions = new Map<string, AnyExtension>([
+  ["superscript", SuperscriptMark], ["subscript", SubscriptMark], ["inlineMath", InlineMathNode], ["footnote", FootnoteNode],
+]);
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation).map((extension) =>
     // Links open from the link card instead of on click, so clicking a link places the cursor like in Docs.
-    extension.name === "starterKit" ? extension.configure({ link: { openOnClick: false } }) : extension),
+    extension.name === "starterKit" ? extension.configure({ link: { openOnClick: false } }) : clientVersions.get(extension.name) ?? extension),
   Citation.extend({
     addNodeView: () => ReactNodeViewRenderer(CitationNode, {
       // Citation numbering can change even when the citation node itself is unchanged.
@@ -89,6 +96,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [abstract, setAbstract] = useState(initial.snapshot.metadata.abstract);
   const [references, setReferences] = useState(initial.snapshot.references);
   const [citationStyle, setCitationStyle] = useState(initial.snapshot.citationStyle ?? "apa");
+  const [language, setLanguage] = useState(initial.snapshot.metadata.language);
   const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | null>(null);
   const [dirty, setDirty] = useState(Boolean(live));
   const revision = useRef(0);
@@ -188,9 +196,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   useEffect(() => {
     if (live || !dirty || !editor || saving) return;
     const snapshot: ManuscriptSnapshot = {
-      schemaVersion: initial.snapshot.schemaVersion,
+      schemaVersion: currentSchemaVersion,
       citationStyle,
-      metadata: { title, authors: authors.split("\n").map((author) => author.trim()).filter(Boolean), abstract },
+      metadata: { title, authors: authors.split("\n").map((author) => author.trim()).filter(Boolean), abstract, language },
       document: editor.getJSON(), references,
     };
     const body = JSON.stringify({ baseEtag: etag, savedAt: new Date().toISOString(), snapshot });
@@ -202,7 +210,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     const flush = () => { window.clearTimeout(timeout); navigator.sendBeacon("/api/recovery", new Blob([body], { type: "application/json" })); };
     window.addEventListener("pagehide", flush);
     return () => { window.clearTimeout(timeout); window.removeEventListener("pagehide", flush); };
-  }, [live, dirty, editor, saving, draftRevision, initial.snapshot.schemaVersion, citationStyle, title, authors, abstract, references, etag]);
+  }, [live, dirty, editor, saving, draftRevision, citationStyle, title, authors, abstract, language, references, etag]);
 
   useEffect(() => {
     if (!document) return;
@@ -213,10 +221,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       const abstract = settings.get("abstract");
       const authors = settings.get("authors");
       const style = citationStyleSchema.safeParse(settings.get("citationStyle"));
+      const documentLanguage = languageTag.safeParse(settings.get("language"));
       if (typeof title === "string") setTitle(title);
       if (typeof abstract === "string") setAbstract(abstract);
       if (typeof authors === "string") setAuthors(authors);
       if (style.success) setCitationStyle(style.data);
+      if (documentLanguage.success) setLanguage(documentLanguage.data);
       markDirty();
     }
     function updateReferences() {
@@ -233,7 +243,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     };
   }, [document, markDirty]);
 
-  function updateField(field: "title" | "authors" | "abstract" | "citationStyle", value: string) {
+  function updateField(field: "title" | "authors" | "abstract" | "citationStyle" | "language", value: string) {
     if (document) {
       liveDraft(document).settings.set(field, value);
       return;
@@ -243,6 +253,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       case "authors": setAuthors(value); break;
       case "abstract": setAbstract(value); break;
       case "citationStyle": setCitationStyle(citationStyleSchema.parse(value)); break;
+      case "language": setLanguage(languageTag.parse(value)); break;
     }
     markDirty();
   }
@@ -272,12 +283,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     const settings = document && liveDraft(document).settings;
     const savedVersion = baseEtag ?? settings?.get("savedVersion") ?? etag;
     const snapshot: ManuscriptSnapshot = {
-      schemaVersion: initial.snapshot.schemaVersion,
+      schemaVersion: currentSchemaVersion,
       citationStyle,
       metadata: {
         title,
         authors: authors.split("\n").map((author) => author.trim()).filter(Boolean),
         abstract,
+        language,
       },
       document: editor.getJSON(),
       references,
@@ -469,6 +481,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setAuthors(recovery.snapshot.metadata.authors.join("\n"));
     setAbstract(recovery.snapshot.metadata.abstract);
     setCitationStyle(recovery.snapshot.citationStyle ?? "apa");
+    setLanguage(recovery.snapshot.metadata.language);
     setReferences(recovery.snapshot.references);
     editor.commands.setContent(recovery.snapshot.document);
     markDirty();
@@ -579,6 +592,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Link…", shortcut: `${mod}K`, onSelect: () => setShowLink(true) },
       { separator: true },
       { label: "Equation", onSelect: () => run()?.insertContent({ type: "equation" }).run() },
+      { label: "Inline math…", onSelect: () => editInlineMath() },
+      { label: "Footnote", shortcut: `${mod}Alt+F`, onSelect: () => editor && insertFootnote(editor) },
       { label: "Table", onSelect: () => run()?.insertTable({ rows: 2, cols: 2 }).run() },
       { label: "Figure…", onSelect: () => setShowFigure(true) },
       { label: "Special character…", onSelect: () => setShowSymbols(true) },
@@ -596,6 +611,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Underline", shortcut: `${mod}U`, onSelect: () => run()?.toggleUnderline().run() },
       { label: "Strikethrough", shortcut: `${mod}Shift+S`, onSelect: () => run()?.toggleStrike().run() },
       { label: "Inline code", shortcut: `${mod}E`, onSelect: () => run()?.toggleCode().run() },
+      { label: "Superscript", shortcut: `${mod}.`, onSelect: () => run()?.toggleMark("superscript").run() },
+      { label: "Subscript", shortcut: `${mod},`, onSelect: () => run()?.toggleMark("subscript").run() },
       { separator: true },
       { label: "Quote", shortcut: `${mod}Shift+B`, onSelect: () => run()?.toggleBlockquote().run() },
       { label: "Bulleted list", shortcut: `${mod}Shift+8`, onSelect: () => run()?.toggleBulletList().run() },
@@ -611,6 +628,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => updateField("citationStyle", style) })),
     ] },
     { label: "Tools", items: [
+      { heading: "Document language" },
+      ...documentLanguages(language).map(([tag, name]) => ({ label: name, checked: language === tag,
+        onSelect: () => updateField("language", tag) })),
+      { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
@@ -680,7 +701,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         </aside>}
         <main className="canvas" aria-label="Manuscript editor" ref={setCanvas}>
           {editor && findMode && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
-          <article className="page" style={{ "--zoom": view.zoom / 100 } as CSSProperties}>
+          <article className="page" lang={language} style={{ "--zoom": view.zoom / 100 } as CSSProperties}>
             <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
               <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title}
                 onChange={(event) => updateField("title", event.target.value)}
@@ -708,6 +729,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {editor && <InlineMathDialog editor={editor} />}
       {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
       {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}
         openReferences={() => openPanel("references")} />}

@@ -47,7 +47,15 @@ stateDiagram-v2
 2. After validation, SciDoc creates a fresh workspace and installs the staged files atomically. It never overwrites the current workspace as part of opening. A current workspace with unsaved edits stays available.
 3. The app switches to the new workspace and loads its saved manuscript, figures, profiles, and named versions. A new live draft is seeded from the imported snapshot; an old collaboration room cannot write to it.
 
-For version 1, an unknown future archive version is refused with a clear message. Future schema changes add explicit migrations rather than guessing. A corrupt archive, missing asset, mismatched digest, or invalid Git bundle must leave the active project unchanged.
+For version 1, an unknown future archive version is refused with a clear message. Future schema changes add explicit migrations rather than guessing.
+
+### Manuscript schema versions
+
+The archive format and the manuscript schema are versioned separately: the manifest's `version` stays 1, and `workspace/manuscript.json` carries its own `schemaVersion`.
+
+- **Schema version 2** adds superscript and subscript marks, inline math (`inlineMath` with a `latex` attribute), footnotes (`footnote` with inline content), an optional figure `width` percentage, and `metadata.language` (a BCP 47 tag such as `en-US`).
+- **Migration.** Version 2 only adds content, so a version 1 manuscript is migrated on read by setting `metadata.language` to `en-US` and `schemaVersion` to 2. The same function (`migrateManuscript` in `shared/manuscript.ts`) runs for the saved workspace, opened projects, named versions, and recovery copies. SciDoc always writes version 2, so a version 1 file is upgraded the next time it is saved. Older SciDoc builds cannot open a version 2 manuscript.
+- An unknown future schema version is refused rather than guessed. A corrupt archive, missing asset, mismatched digest, or invalid Git bundle must leave the active project unchanged.
 
 ## Scope and limits
 
