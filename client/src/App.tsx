@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import UniqueID from "@tiptap/extension-unique-id";
@@ -27,9 +27,19 @@ import { useViewPreferences } from "./shell/preferences.ts";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
+import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
+import { EquationPreview } from "./shell/equations.ts";
+import { FindReplace } from "./shell/find.ts";
+import { FindBar } from "./shell/FindBar.tsx";
+import { PasteCleanup } from "./shell/paste.ts";
+import { SlashCommands, SlashMenu } from "./shell/SlashMenu.tsx";
+import { SymbolsDialog } from "./shell/SymbolsDialog.tsx";
+import { TableToolbar } from "./shell/TableToolbar.tsx";
 
 const extensions = [
-  ...manuscriptExtensions.filter((extension) => extension !== Citation),
+  ...manuscriptExtensions.filter((extension) => extension !== Citation).map((extension) =>
+    // Links open from the link card instead of on click, so clicking a link places the cursor like in Docs.
+    extension.name === "starterKit" ? extension.configure({ link: { openOnClick: false } }) : extension),
   Citation.extend({
     addNodeView: () => ReactNodeViewRenderer(CitationNode, {
       // Citation numbering can change even when the citation node itself is unchanged.
@@ -43,6 +53,10 @@ const extensions = [
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
   ManuscriptStructure,
   CitationPreview,
+  SlashCommands,
+  FindReplace,
+  PasteCleanup,
+  EquationPreview,
   Placeholder.configure({
     placeholder: ({ node }) => node.type.name === "heading" ? "Heading" : "Start writing, or type # and a space for a heading",
   }),
@@ -89,6 +103,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showFigure, setShowFigure] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showSymbols, setShowSymbols] = useState(false);
+  const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
+  const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
   const [projectBusy, setProjectBusy] = useState(false);
@@ -442,6 +459,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       const key = event.key.toLowerCase();
       if (key === "s") { event.preventDefault(); void saveRef.current(); }
       if (key === "/") { event.preventDefault(); setShowShortcuts(true); }
+      if (key === "f" && !event.shiftKey) { event.preventDefault(); setFindMode((mode) => mode ?? "find"); }
+      if (key === "h" && !event.shiftKey) { event.preventDefault(); setFindMode("replace"); }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -460,6 +479,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setPanel(next);
   }
 
+  const slashActions = useMemo(() => ({
+    openFigure: () => setShowFigure(true),
+    openReferences: () => { setPanel(null); setReferenceDialog("insert"); },
+    openLink: () => setShowLink(true),
+    openSymbols: () => setShowSymbols(true),
+  }), []);
   const run = () => editor?.chain().focus();
   const block = editor ? blockStyle(editor) : "paragraph";
   const menus: Menu[] = [
@@ -483,6 +508,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Redo", shortcut: `${mod}Y`, disabled: !editor?.can().redo(), onSelect: () => run()?.redo().run() },
       { separator: true },
       { label: "Select all", shortcut: `${mod}A`, onSelect: () => run()?.selectAll().run() },
+      { separator: true },
+      { label: "Find", shortcut: `${mod}F`, onSelect: () => setFindMode((mode) => mode ?? "find") },
+      { label: "Find and replace", shortcut: `${mod}H`, onSelect: () => setFindMode("replace") },
+      { separator: true },
       { label: "Clear formatting", shortcut: `${mod}\\`, onSelect: () => run()?.unsetAllMarks().run() },
     ] },
     { label: "View", items: [
@@ -502,6 +531,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Equation", onSelect: () => run()?.insertContent({ type: "equation" }).run() },
       { label: "Table", onSelect: () => run()?.insertTable({ rows: 2, cols: 2 }).run() },
       { label: "Figure…", onSelect: () => setShowFigure(true) },
+      { label: "Special character…", onSelect: () => setShowSymbols(true) },
       { separator: true },
       { label: "Code block", onSelect: () => run()?.setCodeBlock().run() },
       { label: "Horizontal line", onSelect: () => run()?.setHorizontalRule().run() },
@@ -567,6 +597,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && <Toolbar editor={editor} disabled={saving} citationStyle={citationStyle}
         onCitationStyle={(style) => updateField("citationStyle", style)} openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)} />}
+      {editor && <TableToolbar editor={editor} />}
       {(saveError || exportError || projectError || projectStatus || recovery || exporting) && <div className="notices">
         {saveError && <p role="alert" className="notice error">{saveError}</p>}
         {exportError && <p role="alert" className="notice error">{exportError}</p>}
@@ -589,7 +620,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           </div>
           {editor && <Outline editor={editor} disabled={saving} />}
         </aside>}
-        <main className="canvas" aria-label="Manuscript editor">
+        <main className="canvas" aria-label="Manuscript editor" ref={setCanvas}>
+          {editor && findMode && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
           <article className="page" style={{ "--zoom": view.zoom / 100 } as CSSProperties}>
             <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
               <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title}
@@ -618,6 +650,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
+      {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}
+        openReferences={() => openPanel("references")} />}
+      {editor && canvas && <LinkCard editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)} />}
+      {editor && <SlashMenu editor={editor} actions={slashActions} />}
     </div>
   );
 }

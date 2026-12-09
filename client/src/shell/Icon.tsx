@@ -26,6 +26,12 @@ const paths = {
   check: <path d="m5 12 5 5L20 7" />,
   minus: <path d="M5 12h14" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  paragraph: <path d="M13 4v16M17 4v16M19 4H9.5a4.5 4.5 0 0 0 0 9H13" />,
+  heading: <path d="M6 4v16M18 4v16M6 12h12" />,
+  omega: <path d="M4 20h5v-2.5A7 7 0 1 1 15 17.5V20h5" />,
+  chevronUp: <path d="m6 15 6-6 6 6" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronRight: <path d="m9 6 6 6-6 6" />,
   logo: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h4" /></>,
 };
 
