@@ -235,7 +235,7 @@ test("keeps table edits made in the toolbar in the export", async ({ page, reque
   await page.keyboard.insertText("0.12");
   await toolbar.getByLabel("Caption").fill("Calibration offsets");
   await page.keyboard.press("Control+s");
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
 
   const saved = await (await request.get("/api/manuscript")).json();
   const table = saved.document.content.find((node: { type: string }) => node.type === "table");

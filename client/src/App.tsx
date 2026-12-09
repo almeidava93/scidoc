@@ -97,6 +97,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [recoveryStatus, setRecoveryStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // Local workspaces save on their own; live drafts keep an explicit save for everyone in the session.
+  const autosave = !live;
+  const [conflict, setConflict] = useState(false);
+  const [autosaveFailed, setAutosaveFailed] = useState(false);
+  const leaving = useRef(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -191,7 +196,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     const body = JSON.stringify({ baseEtag: etag, savedAt: new Date().toISOString(), snapshot });
     const timeout = window.setTimeout(() => {
       void fetch("/api/recovery", { method: "POST", headers: { "Content-Type": "application/json" }, body })
-        .then((response) => { if (!response.ok) throw new Error("Recovery copy could not be saved."); if (draftRevision === revision.current) setRecoveryStatus("Recovery copy saved"); })
+        .then((response) => { if (!response.ok) throw new Error("Recovery copy could not be saved."); if (draftRevision === revision.current) setRecoveryStatus(""); })
         .catch(() => setRecoveryStatus("Recovery copy could not be saved"));
     }, 750);
     const flush = () => { window.clearTimeout(timeout); navigator.sendBeacon("/api/recovery", new Blob([body], { type: "application/json" })); };
@@ -256,12 +261,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     markDirty();
   }
 
-  async function save(): Promise<boolean> {
-    if (!editor || saving || projectBusy || !liveReady || !projectFileReady) return false;
-    if (!dirty) return diskOutdated ? writeProjectFile() : true;
+  /**
+   * Saves the manuscript. An automatic save only writes `manuscript.json` and never locks the editor;
+   * a save the user asks for (Ctrl+S, Save) also updates a linked .scidoc project file.
+   */
+  async function save({ auto = false, baseEtag }: { auto?: boolean; baseEtag?: string } = {}): Promise<boolean> {
+    if (!editor || saving || projectBusy || !liveReady || !projectFileReady || (conflict && !baseEtag)) return false;
+    if (!dirty) return !auto && diskOutdated ? writeProjectFile() : true;
     const savedRevision = revision.current;
     const settings = document && liveDraft(document).settings;
-    const savedVersion = settings?.get("savedVersion") ?? etag;
+    const savedVersion = baseEtag ?? settings?.get("savedVersion") ?? etag;
     const snapshot: ManuscriptSnapshot = {
       schemaVersion: initial.snapshot.schemaVersion,
       citationStyle,
@@ -276,7 +285,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
     setSaving(true);
     setSaveError("");
-    editor.setEditable(false, false);
+    const lock = !autosave;
+    if (lock) editor.setEditable(false, false);
     try {
       const response = await fetch("/api/manuscript", {
         method: "PUT",
@@ -284,6 +294,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           ...(live && { "X-SciDoc-Draft-Generation": String(live.generation) }) },
         body: JSON.stringify(snapshot),
       });
+      if (response.status === 412 && autosave) {
+        // Another window saved a newer version: never overwrite it without asking.
+        setConflict(true);
+        return false;
+      }
       if (!response.ok) {
         const data = await response.json();
         throw new Error(data.error ?? "Could not save the manuscript.");
@@ -291,9 +306,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       const nextEtag = response.headers.get("ETag");
       if (!nextEtag) throw new Error("Could not confirm the saved manuscript.");
       setEtag(nextEtag);
+      setConflict(false);
+      setAutosaveFailed(false);
       settings?.set("savedVersion", nextEtag);
       if (revision.current === savedRevision) {
         setDirty(false);
+        if (auto) return true;
         if (projectHandle.current || unlinkedProject) {
           const written = await writeProjectFile();
           if (!written) setDiskOutdated(true);
@@ -304,15 +322,30 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       }
       return true;
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not save the manuscript.");
+      if (auto) setAutosaveFailed(true);
+      else setSaveError(error instanceof Error ? error.message : "Could not save the manuscript.");
       return false;
     } finally {
-      editor.setEditable(true, false);
+      if (lock) editor.setEditable(true, false);
       setSaving(false);
     }
   }
 
+  async function keepMyVersion() {
+    const response = await fetch("/api/manuscript", { cache: "no-store" }).catch(() => null);
+    const latest = response?.ok ? response.headers.get("ETag") : null;
+    if (!latest) { setSaveError("Could not reach the workspace to save your version."); return; }
+    setConflict(false);
+    await save({ baseEtag: latest });
+  }
+
+  function reloadSavedVersion() {
+    leaving.current = true;
+    window.location.reload();
+  }
+
   async function downloadExport(exportFormat: "docx" | "latex" | "pdf") {
+    if (dirty && !await save({ auto: true })) return;
     setExporting(true);
     setExportError("");
     try {
@@ -440,7 +473,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     editor.commands.setContent(recovery.snapshot.document);
     markDirty();
     setRecovery(null);
-    setRecoveryStatus("Recovery copy restored. Save the manuscript to keep it.");
+    setRecoveryStatus(autosave ? "Recovery copy restored" : "Recovery copy restored. Save the manuscript to keep it.");
   }
 
   function discardRecovery() {
@@ -448,8 +481,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     void fetch("/api/recovery", { method: "DELETE" });
   }
 
-  const canSave = Boolean(editor) && (dirty || diskOutdated) && !saving && !projectBusy && projectFileReady && liveReady;
-  const canExport = Boolean(editor) && !dirty && !saving && !exporting;
+  // Ctrl+S always means "save now" in a local workspace, so the button stays available.
+  const canSave = Boolean(editor) && (autosave || dirty || diskOutdated) && !saving && !projectBusy && projectFileReady && liveReady && !conflict;
+  const canExport = Boolean(editor) && (autosave || !dirty) && !saving && !exporting && !conflict;
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -466,9 +500,25 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Autosave: about 1.5 s after the last edit, sooner when the window loses focus, and every 5 s after a failure.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draftRevision restarts the debounce on every edit.
+  useEffect(() => {
+    if (!autosave || !dirty || saving || projectBusy || conflict || !editor || !projectFileReady) return;
+    const timeout = window.setTimeout(() => void saveRef.current({ auto: true }), autosaveFailed ? 5000 : 1500);
+    const now = () => { window.clearTimeout(timeout); void saveRef.current({ auto: true }); };
+    const hidden = () => { if (window.document.visibilityState === "hidden") now(); };
+    window.addEventListener("blur", now);
+    window.document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("blur", now);
+      window.document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [autosave, dirty, saving, projectBusy, conflict, editor, projectFileReady, draftRevision, autosaveFailed]);
+
   useEffect(() => {
     if (live || !dirty) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    const warn = (event: BeforeUnloadEvent) => { if (!leaving.current) event.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [live, dirty]);
@@ -493,7 +543,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Save project", disabled: !editor || saving || projectBusy || !projectFileReady || !liveReady, onSelect: () => void saveProject() },
       { label: "Open project…", disabled: dirty || saving || projectBusy, onSelect: () => void chooseProject() },
       { separator: true },
-      { heading: dirty ? "Export (save first)" : "Export" },
+      { heading: dirty && !autosave ? "Export (save first)" : "Export" },
       { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
       { label: "LaTeX (ZIP)", disabled: !canExport, onSelect: () => void downloadExport("latex") },
       { label: "PDF", disabled: !canExport, onSelect: () => void downloadExport("pdf") },
@@ -570,8 +620,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     ] },
   ];
 
-  const status = saving || projectBusy ? "Saving…" : dirty ? live ? "Save manuscript to export" : "Unsaved changes"
-    : diskOutdated ? "Project file needs saving" : "No unsaved changes";
+  const status = conflict ? "Not saved: changed in another window"
+    : saving || projectBusy ? "Saving…"
+    : autosaveFailed ? "Not saved. Retrying…"
+    : dirty ? live ? "Save manuscript to export" : "Unsaved changes"
+    : diskOutdated ? "Project file needs saving" : "All changes saved";
 
   return (
     <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}`}>
@@ -581,7 +634,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           <div className="app-bar-title">
             <h1><button type="button" className="document-title" title="Edit title" onClick={() => titleField.current?.focus()}>
               {title || "Untitled manuscript"}</button></h1>
-            <span className={`draft-status${dirty ? " is-dirty" : ""}`} aria-live="polite">{status}</span>
+            <span className={`draft-status${dirty ? " is-dirty" : ""}${conflict || autosaveFailed ? " is-error" : ""}`} aria-live="polite">{status}</span>
             {recoveryStatus && <span className="recovery-indicator" role="status">{recoveryStatus}</span>}
           </div>
           <MenuBar menus={menus} />
@@ -594,11 +647,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           </button>
         </div>
       </header>
-      {editor && <Toolbar editor={editor} disabled={saving} citationStyle={citationStyle}
+      {editor && <Toolbar editor={editor} disabled={saving && !autosave} citationStyle={citationStyle}
         onCitationStyle={(style) => updateField("citationStyle", style)} openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)} />}
       {editor && <TableToolbar editor={editor} />}
-      {(saveError || exportError || projectError || projectStatus || recovery || exporting) && <div className="notices">
+      {(saveError || exportError || projectError || projectStatus || recovery || exporting || conflict) && <div className="notices">
+        {conflict && <div className="notice error conflict-banner" role="alert">
+          <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
+          <button type="button" onClick={reloadSavedVersion}>Discard my edits and reload</button>
+          <button type="button" onClick={() => void keepMyVersion()}>Replace it with my version</button>
+        </div>}
         {saveError && <p role="alert" className="notice error">{saveError}</p>}
         {exportError && <p role="alert" className="notice error">{exportError}</p>}
         {projectError && <p role="alert" className="notice error">{projectError}</p>}

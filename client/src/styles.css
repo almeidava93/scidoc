@@ -128,6 +128,10 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   white-space: nowrap;
 }
 .draft-status.is-dirty::before { content: "●"; margin-right: 0.35rem; color: #c58b1c; font-size: 0.6rem; vertical-align: 0.15em; }
+.draft-status.is-error { color: var(--danger); }
+.draft-status.is-error::before { color: var(--danger); }
+.conflict-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.conflict-banner span { flex: 1 1 20rem; }
 .recovery-indicator { font-size: 0.75rem; }
 .loading-bar { border-bottom: 1px solid var(--border); }
 .loading-bar .brand { font-weight: 700; letter-spacing: -0.03em; }

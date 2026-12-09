@@ -83,7 +83,7 @@ test("submits a collaborative illustrated paper through versions, exports, and p
     await left.getByRole("textbox", { name: "Abstract", exact: true }).fill("Reviewed together for submission.");
     await expect(right.getByRole("textbox", { name: "Abstract", exact: true })).toHaveValue("Reviewed together for submission.");
     await left.getByRole("button", { name: "Save manuscript", exact: true }).click();
-    await expect(left.getByText("No unsaved changes")).toBeVisible();
+    await expect(left.getByText("All changes saved")).toBeVisible();
     await left.close();
     await right.close();
 

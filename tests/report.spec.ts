@@ -50,7 +50,7 @@ test("adds an editable title-first report from a direct PDF URL", async ({ page,
   await expect(dialog.getByText(report.title, { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   const snapshot = await (await request.get("/api/manuscript")).json();
   expect(snapshot.references).toHaveLength(1);
   expect(snapshot.references[0]).toMatchObject({ type: "report", title: report.title, publisher: report.publisher,

@@ -23,7 +23,7 @@ test("uploads a figure, displays it, and restores its asset with a named version
   const asset = new URL(source ?? "", "http://localhost").searchParams.get("path") ?? "";
   expect((await request.get(source ?? "")).headers()["content-type"]).toBe("image/png");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await expect(page.locator(".paper figure img")).toBeVisible();
   const saved = await request.get("/api/manuscript");
@@ -80,7 +80,7 @@ test("replaces a selected figure without changing its target and reports asset p
     await dialog.getByRole("button", { name: "Save figure" }).click();
     await expect(page.getByRole("img", { name: "Replacement" })).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByText("No unsaved changes")).toBeVisible();
+    await expect(page.getByText("All changes saved")).toBeVisible();
     const saved = await (await request.get("/api/manuscript")).json();
     expect(saved.document.content[0].attrs.id).toBe("figure-target");
     expect(saved.document.content[0].attrs.data.caption).toBe("Replacement caption");
