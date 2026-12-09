@@ -15,6 +15,9 @@ export default defineConfig({
     env: {
       SCIDOC_PORT: String(port),
       SCIDOC_WORKSPACE: resolve(".scidoc/test-workspace"),
+      // AI connections: their own settings folder, and keys in memory rather than the real credential store.
+      SCIDOC_AI_CONFIG_DIR: resolve(".scidoc/test-ai-config"),
+      SCIDOC_AI_SECRET_STORE: "memory",
     },
   },
 });

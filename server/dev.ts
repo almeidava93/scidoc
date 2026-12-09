@@ -16,6 +16,7 @@ import { profileFileRoute, profilesRoute } from "./profiles.ts";
 import { projectRoute } from "./project.ts";
 import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
+import { aiRoute } from "./ai/route.ts";
 import { proofingRoute } from "./languagetool.ts";
 import { createWriteQueue } from "./write-queue.ts";
 
@@ -55,6 +56,7 @@ const handleProject = projectRoute(() => workspacePath, dirname(defaultWorkspace
 const handleRecovery = recoveryRoute(() => workspacePath, `http://${address}`, enqueue);
 const handleComments = commentsRoute(() => workspacePath, `http://${address}`, enqueue);
 const handleProofing = proofingRoute(`http://${address}`);
+const handleAI = aiRoute(`http://${address}`);
 const vite = await createViteServer({
   server: { middlewareMode: true, ws: { server } },
 });
@@ -126,6 +128,10 @@ server.on("request", (request, response) => {
   }
 
   const path = url ? url.pathname : "";
+  if (path.startsWith("/api/ai/")) {
+    void handleAI(request, response, path);
+    return;
+  }
   if (path.startsWith("/api/proofing/")) {
     void handleProofing(request, response, path);
     return;

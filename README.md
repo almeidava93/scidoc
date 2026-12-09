@@ -55,6 +55,18 @@ SciDoc checks spelling and grammar as you type, on this computer only: the text 
 - Citations, cross-references, maths, code, and figure files are not checked. Acronyms, codes with digits (HbA1c, SGLT2), initials, and names and words from the reference library and author details are accepted.
 - The personal dictionary and the on/off setting (**Tools → Check spelling and grammar**) belong to this browser. Underlines are never saved, shared, or exported.
 
+## Connect an AI model
+
+The coming AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **Tools → AI connections…** to add one:
+
+- **Anthropic**, **OpenAI**, or **Google Gemini** with an API key. A base URL is optional, for a gateway or proxy.
+- **OpenAI-compatible endpoint**: any server that speaks the OpenAI API, such as Mistral, OpenRouter, Azure OpenAI, vLLM, or LM Studio. Give its base URL, a key if it needs one, and any extra headers it requires.
+- **Ollama** on this computer, at `http://localhost:11434` by default. Connections to this computer are marked **On this computer**.
+
+**Load models** lists the models the provider offers, and **Test connection** checks the key, address, and model without sending any text: it lists the models instead, or sends one tiny request to endpoints that list none.
+
+API keys and header values are kept in the operating system's credential store (Windows Credential Manager, macOS Keychain, or the Secret Service on Linux) and are never shown again or sent back to the page. The other settings are stored in `ai-connections.json` in `%APPDATA%\SciDoc`, `~/Library/Application Support/SciDoc`, or `~/.config/scidoc`, outside every project, so they never enter a project, its history, or an export. Environment variables override saved keys, for computers without a credential store: `SCIDOC_ANTHROPIC_API_KEY`, `SCIDOC_OPENAI_API_KEY`, `SCIDOC_GEMINI_API_KEY`, or `SCIDOC_AI_<CONNECTION>_API_KEY` for one connection; the dialog shows each connection's variable. `SCIDOC_AI_CONFIG_DIR` moves the settings file.
+
 ## Edit in two windows
 
 Save the manuscript, then choose **Open live draft**. Open the same live draft URL in a second browser window. The header shows the number of connected editors, and both windows share edits to the manuscript, metadata, citation style, and reference library.
