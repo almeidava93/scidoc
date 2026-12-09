@@ -1,11 +1,15 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { useCallback, useRef, useState } from "react";
+import { TextSelection } from "@tiptap/pm/state";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
-import type { CommentAction, CommentThread } from "../../../shared/comments.ts";
+import type { CommentAction, CommentThread, EditProposal, ThreadComment } from "../../../shared/comments.ts";
 import { citationTexts } from "../citation-preview.ts";
 import { getTargets } from "../structure.ts";
-import { type AIConnectionSummary, AICheckError, defaultAIConnection, rangeToCheck, sectionAround, usageSummary } from "./aiCheck.ts";
+import {
+  type AIConnectionSummary, AICheckError, type AISuggestion, acceptAISuggestion, addAISuggestions, defaultAIConnection, ignoreAISuggestion,
+  listAISuggestions, onCommentEditDecided, placeholder, rangeText, rangeToCheck, sectionAround, usageSummary,
+} from "./aiCheck.ts";
 import { newCommentId } from "./comments.ts";
 
 /**
@@ -106,7 +110,7 @@ export function planAIReview(editor: Editor, scope: AIReviewScope, abstract: str
 type Act = (action: CommentAction) => Promise<boolean>;
 type ReviewAnswer = {
   error?: string; needsConnection?: boolean; connection?: AIConnectionSummary; usage?: UsageEntry;
-  comments?: { paragraph: string; quote: string; comment: string; found: boolean }[];
+  comments?: { paragraph: string; quote: string; comment: string; found: boolean; edit?: EditProposal }[];
 };
 
 export const aiAuthorName = (connection: { name: string; model: string }) => `${connection.name} (${connection.model})`.slice(0, 80);
@@ -138,7 +142,7 @@ export async function runAIReview(editor: Editor, options: {
   const type = editor.schema.marks.comment;
   const sent = new Map(plan.paragraphs.map(({ id, text }) => [id, text]));
   const current = readableSegments(editor);
-  const placed: { threadId: string; quote: string; body: string }[] = [];
+  const placed: { threadId: string; quote: string; body: string; edit?: EditProposal }[] = [];
   const transaction = editor.state.tr;
   for (const comment of result.comments ?? []) {
     let segment = current.find(({ text }) => text === sent.get(comment.paragraph));
@@ -168,15 +172,15 @@ export async function runAIReview(editor: Editor, options: {
     transaction.addMark(from, to, type.create({ threadId }));
     const quote = anchored ? comment.quote : comment.quote || editor.state.doc.textBetween(from, to, " ", " ");
     placed.push({ threadId, quote: quote.length > 500 ? `${quote.slice(0, 497)}…` : quote,
-      body: anchored || !comment.quote ? comment.comment : `About “${comment.quote}”:\n\n${comment.comment}` });
+      body: anchored || !comment.quote ? comment.comment : `About “${comment.quote}”:\n\n${comment.comment}`, edit: comment.edit });
   }
   // Anchors are not edits to undo; deleting a thread removes its anchor.
   if (placed.length && !editor.isDestroyed) editor.view.dispatch(transaction.setMeta("addToHistory", false));
 
   let count = 0;
-  for (const { threadId, quote, body } of placed) {
+  for (const { threadId, quote, body, edit } of placed) {
     const created = await options.act({ action: "create", threadId, commentId: newCommentId(), quote, author: aiAuthorName({ ...connection, model }),
-      body: body.slice(0, 5000), ai: { connectionId: connection.id, model, autoReply: true, context: "section" } });
+      body: body.slice(0, 5000), ai: { connectionId: connection.id, model, autoReply: true, context: "section" }, ...(edit && { edit }) });
     if (created) count++;
     else if (!editor.isDestroyed) {
       const removal = editor.state.tr;
@@ -245,11 +249,13 @@ export function useAIReplies({ editor, act, language, onNotice, onNeedsConnectio
           context: { kind, text: readableText(segments, range.from, range.to).slice(0, contextLimit) } }),
         signal: controller.signal,
       });
-      const result = await response.json().catch(() => ({})) as { error?: string; needsConnection?: boolean; reply?: string; usage?: UsageEntry };
+      const result = await response.json().catch(() => ({})) as {
+        error?: string; needsConnection?: boolean; reply?: string; edit?: EditProposal; usage?: UsageEntry;
+      };
       if (!response.ok || !result.reply) throw new AICheckError(result.error ?? `The AI reply failed (${response.status}).`, result.needsConnection);
       const model = result.usage?.model || connection.model;
       await act({ action: "reply", threadId: thread.id, commentId: newCommentId(), author: aiAuthorName({ name: connection.name, model }),
-        body: result.reply.slice(0, 5000), ai: { connectionId: connection.id, model } });
+        body: result.reply.slice(0, 5000), ai: { connectionId: connection.id, model }, ...(result.edit && { edit: result.edit }) });
     } catch (error) {
       if (controller.signal.aborted) onNotice("AI reply stopped.");
       else {
@@ -263,4 +269,139 @@ export function useAIReplies({ editor, act, language, onNotice, onNeedsConnectio
 
   const stop = useCallback((threadId: string) => controllers.current.get(threadId)?.abort(), []);
   return { replying, ask, stop };
+}
+
+/** The heading marker readable text starts heading blocks with, such as "## 2.1 ". */
+const headingPrefix = /^#{1,3} (?:[A-Z0-9.]+ )?/u;
+/** Inline atoms an edit can carry over: their readable labels in the edit become the atoms again. */
+const carried = new Set(["citation", "crossReference", "inlineMath"]);
+
+/**
+ * Turns an edit an AI comment proposes into an AI suggestion: finds its original text, as the AI read it,
+ * nearest the thread's passage, and maps the labels of citations, cross-references and maths in the
+ * replacement back to those atoms, so they stay linked. Null when the text is not there any more, or
+ * the edit would drop or cut through an atom, a footnote or code.
+ */
+export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
+  threadId: string; commentId: string; source: string; explanation: string; near?: { from: number; to: number } | null;
+}): AISuggestion | null {
+  const { doc } = editor.state;
+  const near = details.near;
+  const candidates: { segment: ReadableSegment; start: number }[] = [];
+  for (const segment of readableSegments(editor)) {
+    const skip = headingPrefix.exec(segment.text)?.[0].length ?? 0;
+    for (let start = segment.text.indexOf(edit.original, skip); start >= 0; start = segment.text.indexOf(edit.original, start + 1)) {
+      candidates.push({ segment, start });
+    }
+  }
+  const distance = ({ segment, start }: { segment: ReadableSegment; start: number }) => {
+    const position = segment.offsets[start];
+    return !near ? 0 : position >= near.from && position < near.to ? -1 : Math.abs(position - near.from);
+  };
+  const best = candidates.sort((a, b) => distance(a) - distance(b))[0];
+  if (!best) return null;
+
+  const { segment, start } = best;
+  const end = start + edit.original.length;
+  const atomAt = (index: number) => {
+    const node = doc.nodeAt(segment.offsets[index]);
+    return node?.isInline && !node.isText ? node : null;
+  };
+  // An atom's label must be inside the edit whole.
+  if (start > 0 && atomAt(start) && segment.offsets[start - 1] === segment.offsets[start]) return null;
+  if (end < segment.text.length && atomAt(end - 1) && segment.offsets[end] === segment.offsets[end - 1]) return null;
+  const labels: string[] = [];
+  for (let index = start; index < end;) {
+    const atom = atomAt(index);
+    if (!atom) { index++; continue; }
+    if (!carried.has(atom.type.name)) return null;
+    const offset = segment.offsets[index];
+    let label = "";
+    while (index < end && segment.offsets[index] === offset) label += segment.text[index++];
+    labels.push(label);
+  }
+  let replacement = "";
+  let rest = edit.replacement;
+  for (const label of labels) {
+    const at = rest.indexOf(label);
+    if (at < 0) return null;
+    replacement += `${rest.slice(0, at)}${placeholder}`;
+    rest = rest.slice(at + label.length);
+  }
+  replacement += rest;
+  const from = segment.offsets[start];
+  const to = segment.offsets[end - 1] + 1;
+  const original = rangeText(doc, from, to);
+  if (original.split(placeholder).length - 1 !== labels.length) return null;
+  return { from, to, original, replacement, category: "review", explanation: details.explanation, source: details.source,
+    threadId: details.threadId, commentId: details.commentId };
+}
+
+const explanationOf = (body: string) => body.length > 300 ? `${body.slice(0, 297)}…` : body;
+
+/**
+ * Edits AI comments propose, kept in step with their threads: each proposed edit shows as an AI suggestion
+ * linked to its comment, and accepting or ignoring it, in the text, the suggestions panel or the comment,
+ * is recorded in the comment.
+ */
+export function useCommentEdits({ editor, threads, act, onNotice }: {
+  editor: Editor | null; threads: CommentThread[]; act: Act; onNotice: (message: string) => void;
+}) {
+  const placed = useRef(new Set<string>());
+
+  useEffect(() => {
+    onCommentEditDecided(({ threadId, commentId }, status) => {
+      if (threadId && commentId) void act({ action: "decideEdit", threadId, commentId, status });
+    });
+    return () => onCommentEditDecided(null);
+  }, [act]);
+
+  const suggestionFor = useCallback((thread: CommentThread, comment: ThreadComment) => {
+    if (!editor || !comment.edit) return null;
+    return suggestionForEdit(editor, comment.edit, { threadId: thread.id, commentId: comment.id, source: comment.author,
+      explanation: explanationOf(comment.body), near: anchorRange(editor, thread.id) });
+  }, [editor]);
+
+  // Each proposed edit is placed once per session; one the text has since moved away from stays in its comment.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const shown = new Set(listAISuggestions(editor.state).map(({ commentId }) => commentId));
+    const add: AISuggestion[] = [];
+    for (const thread of threads) {
+      for (const comment of thread.comments) {
+        if (comment.edit?.status !== "proposed" || thread.resolved || shown.has(comment.id) || placed.current.has(comment.id)) continue;
+        placed.current.add(comment.id);
+        const suggestion = suggestionFor(thread, comment);
+        if (suggestion) add.push(suggestion);
+      }
+    }
+    addAISuggestions(editor, add);
+  }, [editor, threads, suggestionFor]);
+
+  const find = useCallback((comment: ThreadComment) =>
+    editor ? listAISuggestions(editor.state).find(({ commentId }) => commentId === comment.id) : undefined, [editor]);
+
+  const acceptEdit = useCallback((thread: CommentThread, comment: ThreadComment) => {
+    if (!editor) return;
+    const suggestion = find(comment) ?? suggestionFor(thread, comment);
+    if (!suggestion || !acceptAISuggestion(editor, suggestion)) {
+      onNotice("The text this edit changes is no longer there. Copy the suggested text from the comment instead.");
+    }
+  }, [editor, find, suggestionFor, onNotice]);
+
+  const ignoreEdit = useCallback((thread: CommentThread, comment: ThreadComment) => {
+    const suggestion = find(comment);
+    if (editor && suggestion) ignoreAISuggestion(editor, suggestion);
+    else void act({ action: "decideEdit", threadId: thread.id, commentId: comment.id, status: "ignored" });
+  }, [editor, find, act]);
+
+  const showEdit = useCallback((comment: ThreadComment) => {
+    const suggestion = find(comment);
+    if (!editor || !suggestion) return false;
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, suggestion.from, suggestion.to)).scrollIntoView());
+    editor.view.focus();
+    return true;
+  }, [editor, find]);
+
+  return { acceptEdit, ignoreEdit, showEdit };
 }

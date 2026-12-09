@@ -1,13 +1,35 @@
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { collectTargets, targetAnchor, targetHref, type Target } from "../../shared/structure.ts";
+
+const slots = new WeakMap<EditorView, HTMLElement>();
+
+/**
+ * Where the bibliography shows when the manuscript has an appendix: just before it, as in the exports.
+ * Each editor view has its own, since one element can only sit in one place.
+ */
+export function bibliographySlot(view: EditorView) {
+  let slot = slots.get(view);
+  if (!slot) {
+    slot = globalThis.document.createElement("div");
+    slot.className = "bibliography-slot";
+    slot.contentEditable = "false";
+    slots.set(view, slot);
+  }
+  return slot;
+}
 
 function structure(doc: DocumentNode) {
   const targets = collectTargets(doc);
   const decorations: Decoration[] = [];
+  const appendix = appendixPosition(doc);
+  if (appendix >= 0) {
+    decorations.push(Decoration.widget(appendix, bibliographySlot,
+      { key: "bibliography", side: -1, ignoreSelection: true, stopEvent: () => true }));
+  }
   for (const target of targets.values()) {
     const node = doc.nodeAt(target.pos);
     if (!node) continue;

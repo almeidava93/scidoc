@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CommentAction, CommentThread } from "../../../shared/comments.ts";
+import type { CommentAction, CommentThread, ThreadComment } from "../../../shared/comments.ts";
 import { anchorPositions, newCommentId, rememberAuthor, samePositions, savedAuthor } from "./comments.ts";
 
 export type PendingThread = { threadId: string; quote: string };
@@ -11,7 +11,33 @@ export type AIReplies = {
   replying: Record<string, string>;
   ask: (thread: CommentThread, latest?: { author: string; body: string }) => void;
   stop: (threadId: string) => void;
+  /** Edits AI comments propose: accept or ignore them, or select them in the text. */
+  acceptEdit: (thread: CommentThread, comment: ThreadComment) => void;
+  ignoreEdit: (thread: CommentThread, comment: ThreadComment) => void;
+  showEdit: (comment: ThreadComment) => boolean;
 };
+
+const editStatus = { proposed: "Proposed", accepted: "Accepted", ignored: "Ignored" } as const;
+
+/** The change an AI comment proposes, with Accept and Ignore while it is open. */
+function ProposedEditBox({ thread, comment, ai }: { thread: CommentThread; comment: ThreadComment; ai?: AIReplies }) {
+  const { edit } = comment;
+  if (!edit) return null;
+  const open = edit.status === "proposed";
+  return (
+    <fieldset className={`comment-edit${open ? "" : " decided"}`} aria-label="Suggested edit">
+      <button type="button" className="comment-edit-change" title={open ? "Show in the text" : undefined} disabled={!open || !ai}
+        onClick={(event) => { event.stopPropagation(); ai?.showEdit(comment); }}>
+        <del>{edit.original}</del>
+        {edit.replacement ? <ins>{edit.replacement}</ins> : <span className="ai-removal">Remove</span>}
+      </button>
+      {open ? ai && <div className="comment-edit-buttons">
+        <button type="button" onClick={(event) => { event.stopPropagation(); ai.acceptEdit(thread, comment); }}>Accept edit</button>
+        <button type="button" onClick={(event) => { event.stopPropagation(); ai.ignoreEdit(thread, comment); }}>Ignore</button>
+      </div> : <p className="comment-edit-status">{editStatus[edit.status]}</p>}
+    </fieldset>
+  );
+}
 
 const when = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -76,7 +102,7 @@ export function NewThreadCard({ pending, onCreate, onCancel }: {
   );
 }
 
-function CommentEntry({ thread, comment, act }: { thread: CommentThread; comment: CommentThread["comments"][number]; act: Act }) {
+function CommentEntry({ thread, comment, act, ai }: { thread: CommentThread; comment: ThreadComment; act: Act; ai?: AIReplies }) {
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(comment.body);
   return (
@@ -98,6 +124,7 @@ function CommentEntry({ thread, comment, act }: { thread: CommentThread; comment
           </div>
         </form>
       ) : <p>{comment.body}</p>}
+      <ProposedEditBox thread={thread} comment={comment} ai={ai} />
       {!editing && <div className="comment-entry-actions">
         <button type="button" className="link-button" onClick={() => setEditing(true)}>Edit</button>
         <button type="button" className="link-button" aria-label={`Delete comment by ${comment.author}`}
@@ -129,7 +156,7 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
           onClick={(event) => { event.stopPropagation(); ai.ask(thread); }}>Ask AI</button>}
         <button type="button" className="danger-button" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>
       </div>
-      {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} act={act} />)}
+      {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} act={act} ai={ai} />)}
       {replying && <p role="status" className="comment-ai-replying">
         {replying} is replying…
         <button type="button" className="link-button" onClick={(event) => { event.stopPropagation(); ai?.stop(thread.id); }}>Stop</button>

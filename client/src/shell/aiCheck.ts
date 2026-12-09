@@ -24,14 +24,30 @@ export type AISuggestion = {
   explanation: string;
   /** The connection's name and model, shown with the suggestion. */
   source: string;
+  /** For an edit an AI comment proposed: its thread and comment. */
+  threadId?: string;
+  commentId?: string;
 };
+
+type Decision = (suggestion: AISuggestion, status: "accepted" | "ignored") => void;
+let decided: Decision | null = null;
+
+/** Hears when the author accepts or ignores a suggestion that came from an AI comment, to record it there. */
+export function onCommentEditDecided(listener: Decision | null) {
+  decided = listener;
+}
+
+function decide(suggestion: AISuggestion, status: "accepted" | "ignored") {
+  if (suggestion.commentId) decided?.(suggestion, status);
+}
 
 export type AIConnectionSummary = {
   id: string; name: string; provider: string; model: string; host: string; local: boolean;
   inputPrice?: number | null; outputPrice?: number | null;
 };
 
-const placeholder = "￼";
+/** Stands for a citation, cross-reference, maths or other inline atom in suggestion text. */
+export const placeholder = "￼";
 export const aiSuggestionsKey = new PluginKey<DecorationSet>("aiSuggestions");
 /** Tells apart the pieces of one suggestion (split around a citation, say) from separate suggestions. */
 let nextId = 1;
@@ -40,7 +56,7 @@ type Meta = { add?: AISuggestion[]; remove?: AISuggestion; clear?: true };
 const isCode = (node: DocumentNode) => node.marks.some((mark) => mark.type.name === "code");
 
 /** The text of a range as the check saw it: atoms such as citations and maths are one placeholder each. */
-function rangeText(doc: DocumentNode, from: number, to: number) {
+export function rangeText(doc: DocumentNode, from: number, to: number) {
   let text = "";
   doc.nodesBetween(from, to, (node, position) => {
     if (node.isText && !isCode(node)) {
@@ -118,7 +134,13 @@ function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
 
 export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
   removeSuggestion(editor, suggestion);
+  decide(suggestion, "ignored");
   editor.commands.focus();
+}
+
+/** Shows suggestions, such as edits AI comments propose. */
+export function addAISuggestions(editor: Editor, suggestions: AISuggestion[]) {
+  if (suggestions.length && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { add: suggestions }));
 }
 
 /**
@@ -127,9 +149,11 @@ export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
  */
 export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
   const tr = editor.state.tr;
-  if (!applySuggestion(tr, suggestion)) return;
+  if (!applySuggestion(tr, suggestion)) return false;
   editor.view.dispatch(tr.scrollIntoView());
+  decide(suggestion, "accepted");
   editor.commands.focus();
+  return true;
 }
 
 /**
@@ -140,15 +164,18 @@ export function acceptAllAISuggestions(editor: Editor) {
   const tr = editor.state.tr;
   let applied = 0;
   let limit = Number.POSITIVE_INFINITY;
+  const accepted: AISuggestion[] = [];
   // From the end backwards, so each change leaves the positions before it untouched.
   for (const suggestion of listAISuggestions(editor.state).reverse()) {
     if (suggestion.to > limit) continue;
     if (applySuggestion(tr, suggestion)) {
       applied++;
       limit = suggestion.from;
+      accepted.push(suggestion);
     }
   }
   if (applied) editor.view.dispatch(tr);
+  for (const suggestion of accepted) decide(suggestion, "accepted");
   return applied;
 }
 

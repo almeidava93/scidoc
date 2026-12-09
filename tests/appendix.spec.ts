@@ -110,6 +110,28 @@ test("starts an appendix with lettered sections and numbers", async ({ page, req
   await expect(editor.getByRole("heading", { name: "A Sensitivity analysis" })).toBeVisible();
 });
 
+test("shows the bibliography before the appendix, as the exports do", async ({ page, request }) => {
+  await save(request, manuscript());
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  const bibliography = page.getByRole("region", { name: "Bibliography" });
+  await expect(bibliography).toContainText("Sampling Strategies for Bench Calibration");
+  const before = await bibliography.evaluate((section) => {
+    const divider = document.querySelector(".appendix-break");
+    return Boolean(divider && section.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(before).toBe(true);
+  // The outline takes you to the appendix heading, not the bibliography.
+  await page.getByRole("navigation", { name: "Manuscript outline" }).getByRole("link", { name: "B Code" }).click();
+  await expect(editor.getByRole("heading", { name: "B Code" })).toBeInViewport();
+  // Removing the appendix puts the bibliography back at the end.
+  await editor.locator(".appendix-break").click({ position: { x: 5, y: 60 } });
+  await page.keyboard.press("Delete");
+  await expect(editor.locator(".appendix-break")).toHaveCount(0);
+  await expect(bibliography).toBeVisible();
+  expect(await bibliography.evaluate((section) => section.closest(".ProseMirror") === null)).toBe(true);
+});
+
 test("rejects a second appendix or one inside other content", async ({ request }) => {
   const current = await request.get("/api/manuscript");
   for (const content of [

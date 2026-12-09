@@ -905,6 +905,16 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .comment-entry header { display: flex; flex-wrap: wrap; gap: 0.1rem 0.5rem; align-items: baseline; }
 .comment-entry time { color: var(--muted); font-size: 0.75rem; }
 .comment-entry p { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-edit { display: grid; gap: 0.35rem; min-width: 0; margin: 0.45rem 0 0; padding: 0; border: 0; }
+.comment-edit-change { display: grid; gap: 0.2rem; width: 100%; padding: 0.4rem 0.5rem; border: 0; border-inline-start: 3px solid #7b3fc4; border-radius: 0; background: #7b3fc40d; color: var(--text); text-align: left; overflow-wrap: anywhere; font: inherit; font-size: 0.85rem; }
+.comment-edit-change:where(:not(:disabled)) { cursor: pointer; }
+.comment-edit-change:where(:not(:disabled):hover) { background: #7b3fc41f; }
+.comment-edit-change del { color: var(--muted); }
+.comment-edit-change ins { text-decoration: none; font-weight: 550; }
+.comment-edit.decided .comment-edit-change { border-inline-start-color: var(--border-strong); background: var(--tint); }
+.comment-edit-buttons { display: flex; gap: 0.4rem; }
+.comment-edit .comment-edit-status { margin: 0; color: var(--muted); font-size: 0.8rem; }
+[data-theme="dark"] .comment-edit:not(.decided) .comment-edit-change { border-inline-start-color: #c39bff; background: #c39bff14; }
 .comment-entry-actions { display: flex; gap: 0.6rem; }
 .link-button { min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 0.75rem; cursor: pointer; }
 .link-button:hover { color: var(--accent); text-decoration: underline; }

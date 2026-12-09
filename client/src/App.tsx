@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { ReactNodeViewRenderer } from "@tiptap/react";
@@ -15,7 +16,7 @@ import { CitationPreview, getBibliography, updateCitationPreview } from "./citat
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { duplicateReference } from "./references.ts";
-import { appendixPosition, insertAppendix, ManuscriptStructure } from "./structure.ts";
+import { appendixPosition, bibliographySlot, insertAppendix, ManuscriptStructure } from "./structure.ts";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
 import { Versions } from "./Versions.tsx";
 import { FigureDialog } from "./FigureDialog.tsx";
@@ -40,7 +41,7 @@ import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, c
 import { AICheckDialog } from "./shell/AICheckDialog.tsx";
 import { AIReviewDialog } from "./shell/AIReviewDialog.tsx";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
-import { useAIReplies } from "./shell/aiReview.ts";
+import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
 import { AISuggestionsPanel } from "./shell/AISuggestionsPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
@@ -94,17 +95,20 @@ type RecoveryCopy = { baseEtag: string; savedAt: string; snapshot: ManuscriptSna
 
 function Bibliography({ editor }: { editor: Editor }) {
   const html = useEditorState({ editor, selector: ({ editor }) => getBibliography(editor) });
+  const beforeAppendix = useEditorState({ editor, selector: ({ editor }) => appendixPosition(editor.state.doc) >= 0 });
   if (!html) return null;
   const markup = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ["div", "i", "b", "em", "strong", "span", "sub", "sup"],
     ALLOWED_ATTR: ["class"],
   });
 
-  return <section className="bibliography" aria-label="Bibliography">
+  const section = <section className="bibliography" aria-label="Bibliography">
     <h2>Bibliography</h2>
     {/* biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify restricts citeproc output to formatting tags. */}
     <div dangerouslySetInnerHTML={{ __html: markup }} />
   </section>;
+  // With an appendix, the bibliography sits before it, where the exports put the references.
+  return beforeAppendix ? createPortal(section, bibliographySlot(editor.view)) : section;
 }
 
 type Panel = "versions" | "profiles" | "comments" | "ai";
@@ -652,7 +656,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setAnchorState(editor, { open, active: activeThread });
   }, [editor, comments.threads, pendingThread, activeThread]);
 
-  const aiReplies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
+  const replies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
+  const commentEdits = useCommentEdits({ editor, threads: comments.threads, act: comments.act, onNotice: showNotice });
+  const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
   const startComment = useCallback(() => {
     if (!editor || pendingThread) return;
@@ -977,7 +983,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
         onClose={() => setPanel(null)} />}
       {editor && panel === "ai" && <AISuggestionsPanel editor={editor} progress={aiProgress}
-        onStop={() => aiCheck.current?.abort()} onClose={() => setPanel(null)} />}
+        onStop={() => aiCheck.current?.abort()} onClose={() => setPanel(null)}
+        onOpenComment={(threadId) => {
+          setActiveThread(threadId);
+          if (!canvas || !railFits(canvas)) openPanel("comments");
+          else setPanel(null);
+        }} />}
       {editor && showAICheck && <AICheckDialog editor={editor} onClose={() => setShowAICheck(false)}
         onStart={(level) => void checkWithAI(level, "manuscript")}
         onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
