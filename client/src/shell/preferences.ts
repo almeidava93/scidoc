@@ -1,10 +1,12 @@
 import { useCallback, useState } from "react";
 
 /** View settings belong to this browser, never to the manuscript. */
-export type ViewPreferences = { zoom: number; pageless: boolean; outline: boolean };
+export type Theme = "system" | "light" | "dark";
+export type ViewPreferences = { zoom: number; pageless: boolean; outline: boolean; theme: Theme };
 
 const key = "scidoc-view";
-const defaults: ViewPreferences = { zoom: 100, pageless: false, outline: true };
+const defaults: ViewPreferences = { zoom: 100, pageless: false, outline: true, theme: "system" };
+const themes: Theme[] = ["system", "light", "dark"];
 export const zoomLevels = [50, 75, 90, 100, 110, 125, 150, 175, 200];
 
 function read(): ViewPreferences {
@@ -14,10 +16,17 @@ function read(): ViewPreferences {
       zoom: zoomLevels.includes(Number(stored.zoom)) ? Number(stored.zoom) : defaults.zoom,
       pageless: typeof stored.pageless === "boolean" ? stored.pageless : defaults.pageless,
       outline: typeof stored.outline === "boolean" ? stored.outline : defaults.outline,
+      theme: themes.includes(stored.theme as Theme) ? stored.theme as Theme : defaults.theme,
     };
   } catch {
     return defaults;
   }
+}
+
+/** Applies the theme to the page; "system" follows the operating system's light or dark setting. */
+export function applyTheme(theme: Theme = read().theme) {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
 }
 
 export function useViewPreferences() {

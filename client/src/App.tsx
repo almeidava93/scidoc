@@ -26,7 +26,11 @@ import { AuthorsField } from "./shell/AuthorsField.tsx";
 import { Icon } from "./shell/Icon.tsx";
 import { LinkDialog } from "./shell/LinkDialog.tsx";
 import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
-import { useViewPreferences } from "./shell/preferences.ts";
+import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
+import { CommandPalette } from "./shell/CommandPalette.tsx";
+import { EditorContextMenu } from "./shell/ContextMenu.tsx";
+import { BlockHandle } from "./shell/BlockHandle.tsx";
+import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
@@ -122,6 +126,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
+  const [showPalette, setShowPalette] = useState(false);
+  const [showRecent, setShowRecent] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [editorNotice, setEditorNotice] = useState("");
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
@@ -517,6 +525,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       if (key === "/") { event.preventDefault(); setShowShortcuts(true); }
       if (key === "f" && !event.shiftKey) { event.preventDefault(); setFindMode((mode) => mode ?? "find"); }
       if (key === "h" && !event.shiftKey) { event.preventDefault(); setFindMode("replace"); }
+      if (key === "p" && event.shiftKey) { event.preventDefault(); setShowPalette(true); }
+      if (key === "f" && event.shiftKey) { event.preventDefault(); setFocusMode((value) => !value); }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -544,6 +554,17 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [live, dirty]);
+
+  useEffect(() => { applyTheme(view.theme); }, [view.theme]);
+
+  async function newManuscript() {
+    setProjectBusy(true);
+    setProjectError("");
+    try { await switchProject("new=1"); } catch (reason) {
+      setProjectError(reason instanceof Error ? reason.message : "Could not create a manuscript.");
+      setProjectBusy(false);
+    }
+  }
 
   // Highlight anchors of open threads (and the one being written), and keep the clicked thread in view.
   useEffect(() => {
@@ -610,7 +631,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     { label: "File", items: [
       { label: live ? "Save manuscript" : "Save", shortcut: `${mod}S`, disabled: !canSave, onSelect: () => void save() },
       { label: "Save project", disabled: !editor || saving || projectBusy || !projectFileReady || !liveReady, onSelect: () => void saveProject() },
+      { label: "New manuscript", disabled: dirty || saving || projectBusy, onSelect: () => void newManuscript() },
       { label: "Open project…", disabled: dirty || saving || projectBusy, onSelect: () => void chooseProject() },
+      { label: "Open recent…", disabled: dirty || saving || projectBusy, onSelect: () => setShowRecent(true) },
       { separator: true },
       { heading: dirty && !autosave ? "Export (save first)" : "Export" },
       { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
@@ -635,6 +658,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     ] },
     { label: "View", items: [
       { label: "Outline", checked: view.outline, onSelect: () => updateView({ outline: !view.outline }) },
+      { label: "Focus mode", shortcut: `${mod}Shift+F`, checked: focusMode, onSelect: () => setFocusMode((value) => !value) },
       { label: "Comments", checked: panel === "comments", onSelect: () => panel === "comments" ? setPanel(null) : openPanel("comments") },
       { separator: true },
       { label: "Page layout", checked: !view.pageless, onSelect: () => updateView({ pageless: false }) },
@@ -643,6 +667,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Zoom in", disabled: view.zoom >= 200, onSelect: () => zoomBy(1) },
       { label: "Zoom out", disabled: view.zoom <= 50, onSelect: () => zoomBy(-1) },
       { label: "Actual size", checked: view.zoom === 100, onSelect: () => updateView({ zoom: 100 }) },
+      { separator: true },
+      { heading: "Theme" },
+      { label: "System theme", checked: view.theme === "system", onSelect: () => updateView({ theme: "system" }) },
+      { label: "Light theme", checked: view.theme === "light", onSelect: () => updateView({ theme: "light" }) },
+      { label: "Dark theme", checked: view.theme === "dark", onSelect: () => updateView({ theme: "dark" }) },
     ] },
     { label: "Insert", items: [
       { label: "Citation…", onSelect: () => openPanel("references") },
@@ -695,6 +724,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
     { label: "Help", items: [
+      { label: "Command palette", shortcut: `${mod}Shift+P`, onSelect: () => setShowPalette(true) },
       { label: "Keyboard shortcuts", shortcut: `${mod}/`, onSelect: () => setShowShortcuts(true) },
     ] },
   ];
@@ -706,7 +736,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     : diskOutdated ? "Project file needs saving" : "All changes saved";
 
   return (
-    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}`}>
+    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}${focusMode ? " focus-mode" : ""}`}>
       <header className="app-bar">
         <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
         <div className="app-bar-main">
@@ -719,6 +749,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           <MenuBar menus={menus} />
         </div>
         <div className="app-bar-actions">
+          {focusMode && <button type="button" className="focus-exit" onClick={() => setFocusMode(false)} title={`Exit focus mode (${mod}Shift+F)`}>
+            Exit focus mode</button>}
           <div className={`workspace-status${live ? " is-live" : ""}`} role="status">{workspaceStatus}</div>
           {!live && <a className="live-link" href="?live=1" target="_blank" rel="noopener"><Icon name="live" /><span>Open live draft</span></a>}
           <button type="button" className="save-button" disabled={!canSave} onClick={() => void save()}>
@@ -731,7 +763,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
         openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
       {editor && <TableToolbar editor={editor} />}
-      {(saveError || exportError || projectError || projectStatus || commentNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
+      {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
         {conflict && <div className="notice error conflict-banner" role="alert">
           <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
           <button type="button" onClick={reloadSavedVersion}>Discard my edits and reload</button>
@@ -742,6 +774,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         {projectError && <p role="alert" className="notice error">{projectError}</p>}
         {projectStatus && <p role="status" className="notice">{projectStatus}</p>}
         {commentNotice && <p role="status" className="notice">{commentNotice}</p>}
+        {editorNotice && <p role="status" className="notice">{editorNotice}</p>}
         {comments.error && panel !== "comments" && <p role="alert" className="notice error">{comments.error}</p>}
         {exporting && <p role="status" className="notice">Exporting…</p>}
         {recovery && <div className="notice recovery-banner" role="status">
@@ -776,6 +809,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             </CitationEdit.Provider>
             {editor && <Bibliography editor={editor} />}
           </article>
+          {editor && canvas && <BlockHandle editor={editor} canvas={canvas} />}
           {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
             pending={pendingThread} active={activeThread} act={comments.act} onActivate={setActiveThread} onDelete={deleteThread}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
@@ -803,6 +837,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         openReferences={() => openPanel("references")} addComment={startComment} />}
       {editor && canvas && <LinkCard editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)} />}
       {editor && <SlashMenu editor={editor} actions={slashActions} />}
+      {editor && <EditorContextMenu editor={editor} openLink={() => setShowLink(true)} addComment={startComment}
+        openReferences={() => openPanel("references")} onNotice={(message) => {
+          setEditorNotice(message);
+          window.setTimeout(() => setEditorNotice(""), 6000);
+        }} />}
+      {showPalette && <CommandPalette menus={menus} onClose={() => { setShowPalette(false); }} />}
+      {showRecent && <RecentProjects onClose={() => setShowRecent(false)} />}
     </div>
   );
 }

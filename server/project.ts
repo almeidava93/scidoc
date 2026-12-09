@@ -1,14 +1,14 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
-import { manuscriptDocument, readManuscript } from "../shared/manuscript.ts";
-import { loadManuscript } from "./manuscript.ts";
+import { manuscriptDocument, newManuscript, readManuscript } from "../shared/manuscript.ts";
+import { loadManuscript, serialize } from "./manuscript.ts";
 import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { commentsName, loadComments } from "./comments.ts";
 import type { createWriteQueue } from "./write-queue.ts";
@@ -187,12 +187,51 @@ async function unpackProject(data: Buffer, destination: string) {
   }
 }
 
-export function projectRoute(getWorkspace: () => string, projectParent: string, origin: string, enqueue: ReturnType<typeof createWriteQueue>, activate: (path: string) => Promise<void>) {
+export type ProjectEntry = { id: string; title: string; modified: string; active: boolean };
+const projectId = /^[a-f0-9-]{36}$/u;
+
+/** The default workspace and every opened or created project, most recently saved first. */
+async function listProjects(projectParent: string, defaultWorkspace: string, active: string): Promise<ProjectEntry[]> {
+  const parent = join(projectParent, "projects");
+  const names = await readdir(parent).catch(() => [] as string[]);
+  const candidates = [["default", defaultWorkspace], ...names.filter((name) => projectId.test(name)).map((name) => [name, join(parent, name)])];
+  const entries: ProjectEntry[] = [];
+  for (const [id, path] of candidates) {
+    const file = await stat(join(path, "manuscript.json")).catch(() => null);
+    if (!file) continue;
+    const title = await loadManuscript(path).then(({ snapshot }) => snapshot.metadata.title).catch(() => null);
+    if (title === null) continue;
+    entries.push({ id, title: title || "Untitled manuscript", modified: file.mtime.toISOString(), active: path === active });
+  }
+  return entries.sort((a, b) => b.modified.localeCompare(a.modified));
+}
+
+export function projectRoute(getWorkspace: () => string, projectParent: string, origin: string, enqueue: ReturnType<typeof createWriteQueue>,
+  activate: (path: string) => Promise<void>, defaultWorkspace = join(projectParent, "workspace")) {
   return async (request: IncomingMessage, response: ServerResponse, url: URL) => {
     const send = (status: number, body: unknown) => response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
     if (request.headers.origin && request.headers.origin !== origin) return send(403, { error: "Open SciDoc locally to manage projects." });
+    if (request.method === "GET" && url.searchParams.has("list")) {
+      return send(200, { projects: await listProjects(projectParent, defaultWorkspace, getWorkspace()).catch(() => []) });
+    }
     if (request.method !== "POST") return send(405, { error: "Use POST to save or open a project." });
     try {
+      const switchTo = url.searchParams.get("switch");
+      if (switchTo !== null) {
+        if (switchTo !== "default" && !projectId.test(switchTo)) return send(400, { error: "Choose a project from the list." });
+        const path = switchTo === "default" ? defaultWorkspace : join(projectParent, "projects", switchTo);
+        if (!await stat(join(path, "manuscript.json")).catch(() => null)) return send(404, { error: "This project is no longer on this computer." });
+        await enqueue(() => activate(path));
+        return send(200, { ok: true, projectId: switchTo });
+      }
+      if (url.searchParams.has("new")) {
+        const id = randomUUID();
+        const path = join(projectParent, "projects", id);
+        await mkdir(path, { recursive: true });
+        await writeFile(join(path, "manuscript.json"), serialize(newManuscript()).body, { flag: "wx" });
+        await enqueue(() => activate(path));
+        return send(200, { ok: true, projectId: id });
+      }
       if (url.searchParams.has("save")) {
         return await enqueue(async () => {
           const data = await packageProject(getWorkspace());
