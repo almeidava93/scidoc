@@ -57,7 +57,7 @@ SciDoc checks spelling and grammar as you type, on this computer only: the text 
 
 ## Connect an AI model
 
-The coming AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **Tools → AI connections…** to add one:
+The AI check sends text to a model you choose. Connections only say where text may go; nothing is sent until you ask for a check. Open **Tools → AI connections…** to add one:
 
 - **Anthropic**, **OpenAI**, or **Google Gemini** with an API key. A base URL is optional, for a gateway or proxy.
 - **OpenAI-compatible endpoint**: any server that speaks the OpenAI API, such as Mistral, OpenRouter, Azure OpenAI, vLLM, or LM Studio. Give its base URL, a key if it needs one, and any extra headers it requires.
@@ -66,6 +66,17 @@ The coming AI check sends text to a model you choose. Connections only say where
 **Load models** lists the models the provider offers, and **Test connection** checks the key, address, and model without sending any text: it lists the models instead, or sends one tiny request to endpoints that list none.
 
 API keys and header values are kept in the operating system's credential store (Windows Credential Manager, macOS Keychain, or the Secret Service on Linux) and are never shown again or sent back to the page. The other settings are stored in `ai-connections.json` in `%APPDATA%\SciDoc`, `~/Library/Application Support/SciDoc`, or `~/.config/scidoc`, outside every project, so they never enter a project, its history, or an export. Environment variables override saved keys, for computers without a credential store: `SCIDOC_ANTHROPIC_API_KEY`, `SCIDOC_OPENAI_API_KEY`, `SCIDOC_GEMINI_API_KEY`, or `SCIDOC_AI_<CONNECTION>_API_KEY` for one connection; the dialog shows each connection's variable. `SCIDOC_AI_CONFIG_DIR` moves the settings file.
+
+## Check with AI
+
+**Tools → Check with AI** sends the selected paragraphs, or the section around the cursor, to your default AI connection for a copy edit. **Check with AI, including clarity** also suggests clearer wording for awkward or ambiguous sentences. You can also select text and choose **Check with AI** from the right-click menu. While a check runs, the notice names the connection, the model, and where the text is going; **Tools → Stop AI check** stops it.
+
+- **What is sent.** Only the paragraphs being checked and the document language. Citations, cross-references, maths, footnote markers, and inline code are replaced by numbered placeholders. References, comments, author details, and other sections are never sent.
+- **Suggestions.** Each one gets a purple dotted underline. Right-click it to see the model's explanation, then **Change to …** or **Ignore**. A suggestion disappears when its text changes. **Tools → Clear AI suggestions** removes them all.
+- **Safe changes only.** SciDoc keeps a suggestion only if it quotes the paragraph exactly and keeps every citation and equation, so accepting one never removes or moves them.
+- **Not saved.** Suggestions are never saved, shared with collaborators, or exported.
+
+On Anthropic's own API, checks with Claude Fable 5.2, Fable 5.1, Opus 5.5, Opus 5, or Sonnet 5.5 use server-side fallbacks: if the model declines a request, Anthropic retries it on another model.
 
 ## Edit in two windows
 

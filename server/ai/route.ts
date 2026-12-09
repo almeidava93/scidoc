@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { check, checkRequest } from "./check.ts";
 import {
-  addConnection, changeConnection, connectionInput, describe, draft, loadSettings, makeDefault, NotFound,
-  removeConnection, secretStoreName,
+  addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
+  removeConnection, resolve, secretStoreName,
 } from "./connections.ts";
 import { ProviderError, listModels, testConnection } from "./providers.ts";
 
@@ -11,6 +12,7 @@ import { ProviderError, listModels, testConnection } from "./providers.ts";
  * /api/ai/connections/:id    PUT changes one; DELETE removes it and its key.
  * /api/ai/connections/:id/default   POST makes it the default.
  * /api/ai/models, /api/ai/test      POST a draft from the dialog (with connectionId when editing).
+ * /api/ai/check                     POST paragraphs to check with a connection (the default unless named).
  *
  * Keys only ever travel from the browser to this server. Every request must come from SciDoc's own
  * page, and writes must be JSON, so another website cannot add, change, or use a connection.
@@ -27,19 +29,19 @@ export function aiRoute(origin: string) {
       if (request.method !== "GET" && !request.headers["content-type"]?.startsWith("application/json") && request.method !== "DELETE") {
         return send(415, { error: "Send JSON." });
       }
-      const body = async () => {
+      const body = async (limit = 64 * 1024) => {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
           size += chunk.length;
-          if (size > 64 * 1024) throw new ProviderError("The request is too large.");
+          if (size > limit) throw new ProviderError("The request is too large.");
           chunks.push(chunk);
         }
         return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as unknown;
       };
       const list = async () => {
         const settings = await loadSettings();
-        return { defaultId: settings.defaultId, store: secretStoreName(), connections: settings.connections.map(describe) };
+        return { defaultId: settings.defaultId, store: secretStoreName(), connections: settings.connections.map(describeConnection) };
       };
 
       if (path === "/api/ai/connections") {
@@ -73,6 +75,18 @@ export function aiRoute(origin: string) {
         const resolved = draft(connection, existing);
         if (path === "/api/ai/models") return send(200, { models: await listModels(resolved) });
         return send(200, await testConnection(resolved));
+      }
+      if (path === "/api/ai/check") {
+        if (request.method !== "POST") return send(405, { error: "Use POST." });
+        const input = checkRequest.parse(await body(1024 * 1024));
+        const settings = await loadSettings();
+        const saved = settings.connections.find(({ id }) => id === (input.connectionId ?? settings.defaultId));
+        if (!saved) {
+          return send(409, { error: input.connectionId ? "That connection no longer exists." : "Add an AI connection first: Tools → AI connections.", needsConnection: true });
+        }
+        const { id, name, provider, model, host, local } = describeConnection(saved);
+        const suggestions = await check(resolve(saved), input);
+        return send(200, { connection: { id, name, provider, model, host, local }, suggestions });
       }
       return send(404, { error: "Unknown AI route." });
     } catch (error) {

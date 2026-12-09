@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
+import type { z } from "zod";
 import { providerNames, type ResolvedConnection } from "./connections.ts";
 
 /**
@@ -16,7 +18,9 @@ export interface ModelOption {
   name: string;
 }
 
+/** Listing models and testing are quick; a check of a few paragraphs can take a minute or two. */
 const timeout = 20_000;
+const checkTimeout = 180_000;
 
 /** Raised with a message that is safe to show: it never contains the connection's secrets. */
 export class ProviderError extends Error {}
@@ -26,29 +30,29 @@ function needKey(connection: ResolvedConnection) {
   return connection.secret.apiKey;
 }
 
-const anthropicClient = (connection: ResolvedConnection) => new Anthropic({
+const anthropicClient = (connection: ResolvedConnection, wait = timeout) => new Anthropic({
   apiKey: needKey(connection), authToken: null, profile: null, credentials: null,
-  baseURL: connection.baseUrl, timeout, maxRetries: 1,
+  baseURL: connection.baseUrl, timeout: wait, maxRetries: 1,
 });
 
-const openAIClient = (connection: ResolvedConnection) => new OpenAI({
+const openAIClient = (connection: ResolvedConnection, wait = timeout) => new OpenAI({
   // Many self-hosted endpoints take no key, but the SDK requires one.
   apiKey: connection.provider === "openai" ? needKey(connection) : connection.secret.apiKey || "no-key",
   organization: connection.organization || null, project: null, webhookSecret: null,
-  baseURL: connection.baseUrl, defaultHeaders: connection.secret.headers, timeout, maxRetries: 1,
+  baseURL: connection.baseUrl, defaultHeaders: connection.secret.headers, timeout: wait, maxRetries: 1,
 });
 
-const geminiClient = (connection: ResolvedConnection) => new GoogleGenAI({
-  apiKey: needKey(connection), vertexai: false, httpOptions: { baseUrl: connection.baseUrl, timeout },
+const geminiClient = (connection: ResolvedConnection, wait = timeout) => new GoogleGenAI({
+  apiKey: needKey(connection), vertexai: false, httpOptions: { baseUrl: connection.baseUrl, timeout: wait },
 });
 
 // OpenAI lists every model it serves; these cannot proofread text.
 const notForText = /embedding|tts|whisper|dall-e|image|audio|realtime|moderation|transcribe|search|computer-use|sora|babbage|davinci/u;
 
-async function ollama<T>(connection: ResolvedConnection, path: string, init?: RequestInit): Promise<T> {
+async function ollama<T>(connection: ResolvedConnection, path: string, init?: RequestInit, wait = timeout): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${connection.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(timeout) });
+    response = await fetch(`${connection.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(wait) });
   } catch {
     throw new ProviderError(`SciDoc could not reach Ollama at ${connection.baseUrl}. Is Ollama running?`);
   }
@@ -118,6 +122,117 @@ async function tinyRequest(connection: ResolvedConnection) {
       model: connection.model, max_tokens: 5, messages: [{ role: "user", content: "Reply with OK." }],
     });
   } catch (error) {
+    throw explain(error, connection);
+  }
+}
+
+export interface JSONRequest<T> {
+  system: string;
+  user: string;
+  schema: z.ZodType<T>;
+  /** The same schema as JSON Schema, for providers that take one. */
+  jsonSchema: Record<string, unknown>;
+}
+
+/** Claude models that accept server-side fallbacks: if one declines a request, the API retries it on another model. */
+const fallbackModels = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+const jsonOnly = "\n\nAnswer with one JSON object and nothing else, matching this JSON Schema:\n";
+const status = (error: unknown) => (error as { status?: number }).status;
+
+class Malformed extends Error {}
+
+/** Reads a JSON answer, allowing for a code fence or text around it, and checks it against the schema. */
+function parseAnswer<T>(text: string, schema: z.ZodType<T>): T {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) throw new Malformed();
+  let value: unknown;
+  try {
+    value = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new Malformed();
+  }
+  const result = schema.safeParse(value);
+  if (!result.success) throw new Malformed();
+  return result.data;
+}
+
+/** Asks the connection's model for JSON matching a schema, using the provider's structured output when it has one. */
+async function answerOnce<T>(connection: ResolvedConnection, request: JSONRequest<T>): Promise<T> {
+  const declined = () => new ProviderError(`${connection.model} declined to check this text.`);
+  const withSchema = `${request.system}${jsonOnly}${JSON.stringify(request.jsonSchema)}`;
+  switch (connection.provider) {
+    case "anthropic": {
+      const client = anthropicClient(connection, checkTimeout);
+      const base = { model: connection.model, max_tokens: 16_000, messages: [{ role: "user" as const, content: request.user }] };
+      const official = hostOf(connection.baseUrl) === "api.anthropic.com";
+      try {
+        const message = await client.beta.messages.parse({
+          ...base, system: request.system, output_config: { format: betaZodOutputFormat(request.schema) },
+          ...(official && fallbackModels.has(connection.model) && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+        });
+        if (message.stop_reason === "refusal") throw declined();
+        if (message.parsed_output) return message.parsed_output as T;
+        return parseAnswer(message.content.map((block) => block.type === "text" ? block.text : "").join(""), request.schema);
+      } catch (error) {
+        // Older models, and some gateways, have no structured output: ask for JSON in the prompt instead.
+        if (status(error) !== 400) throw error;
+        const message = await client.messages.create({ ...base, system: withSchema });
+        if (message.stop_reason === "refusal") throw declined();
+        return parseAnswer(message.content.map((block) => block.type === "text" ? block.text : "").join(""), request.schema);
+      }
+    }
+    case "openai":
+    case "openai-compatible": {
+      const client = openAIClient(connection, checkTimeout);
+      const messages = (system: string) => [{ role: "system" as const, content: system }, { role: "user" as const, content: request.user }];
+      let completion: OpenAI.Chat.Completions.ChatCompletion;
+      try {
+        completion = await client.chat.completions.create({
+          model: connection.model, messages: messages(request.system),
+          response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema: request.jsonSchema } },
+        });
+      } catch (error) {
+        // Some endpoints take no JSON Schema: ask for JSON in the prompt instead.
+        if (status(error) !== 400 && status(error) !== 422) throw error;
+        completion = await client.chat.completions.create({ model: connection.model, messages: messages(withSchema) });
+      }
+      const message = completion.choices[0]?.message;
+      if (message?.refusal) throw declined();
+      return parseAnswer(message?.content ?? "", request.schema);
+    }
+    case "gemini": {
+      const response = await geminiClient(connection, checkTimeout).models.generateContent({
+        model: connection.model, contents: request.user,
+        config: { systemInstruction: request.system, responseMimeType: "application/json", responseJsonSchema: request.jsonSchema },
+      });
+      return parseAnswer(response.text ?? "", request.schema);
+    }
+    case "ollama": {
+      const { message } = await ollama<{ message?: { content?: string } }>(connection, "/api/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: connection.model, stream: false, format: request.jsonSchema,
+          messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }] }),
+      }, checkTimeout);
+      return parseAnswer(message?.content ?? "", request.schema);
+    }
+  }
+}
+
+export async function askForJSON<T>(connection: ResolvedConnection, request: JSONRequest<T>): Promise<T> {
+  if (!connection.model) throw new ProviderError(`Choose a model for ${connection.name} in Tools → AI connections.`);
+  try {
+    try {
+      return await answerOnce(connection, request);
+    } catch (error) {
+      // A malformed answer is usually a one-off: ask once more.
+      if (!(error instanceof Malformed)) throw error;
+      return await answerOnce(connection, request);
+    }
+  } catch (error) {
+    if (error instanceof Malformed) {
+      throw new ProviderError(`${connection.model} did not answer in the expected form. Try again, or choose another model.`);
+    }
     throw explain(error, connection);
   }
 }

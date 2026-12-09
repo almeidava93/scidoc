@@ -1010,4 +1010,15 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 [data-theme="dark"] .proofing-grammar { text-decoration-color: #7ab4ff; }
 .focus-mode .proofing-spelling,
 .focus-mode .proofing-grammar { text-decoration-line: none; }
+/* AI suggestions: a purple dotted underline and a faint tint, so they never look like the checker's. */
+.ai-suggestion {
+  text-decoration: underline dotted #7b3fc4 2px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+  background: #7b3fc414;
+  border-radius: 2px;
+  cursor: context-menu;
+}
+[data-theme="dark"] .ai-suggestion { text-decoration-color: #c39bff; background: #c39bff1f; }
+.focus-mode .ai-suggestion { text-decoration-line: none; background: none; }
 .menu-note { max-width: 20rem; padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }
