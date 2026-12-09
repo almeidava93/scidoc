@@ -371,6 +371,6 @@ export function formatCost(cost: number) {
 export function describeUsage({ tokens, cost, local }: ReturnType<typeof usageSummary>) {
   const used = `Used ${new Intl.NumberFormat().format(tokens)} tokens`;
   if (local) return `${used}, free on this computer.`;
-  if (cost === null) return `${used}; add the model's price in Tools → AI connections to see the cost.`;
+  if (cost === null) return `${used}; add the model's price in AI → AI connections to see the cost.`;
   return `${used}, about ${formatCost(cost)}.`;
 }

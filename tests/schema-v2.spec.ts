@@ -75,7 +75,8 @@ test("writes superscript, subscript, inline math, and footnotes", async ({ page,
   await expect(math).toHaveAttribute("data-inline-math", "y_i");
 
   await page.getByRole("menuitem", { name: "Tools", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Portuguese (Brazil)" }).or(page.getByRole("menuitemcheckbox", { name: "Portuguese (Brazil)" })).click();
+  await page.getByRole("menuitem", { name: "Document language…" }).click();
+  await page.getByRole("dialog", { name: "Document language" }).getByRole("button", { name: /Portuguese \(Brazil\)/u }).click();
   await expect(page.locator("article.page")).toHaveAttribute("lang", "pt-BR");
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
 

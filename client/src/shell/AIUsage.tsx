@@ -3,7 +3,7 @@ import type { ShownUsageEntry, UsageGroup, UsageTotals } from "../../../shared/a
 import { formatCost } from "./aiCheck.ts";
 
 /**
- * Tools → AI usage in this document: what the document's AI requests used and cost, per provider
+ * AI → AI usage in this document: what the document's AI requests used and cost, per provider
  * and per model, from the log saved beside the manuscript (ai-usage.json).
  */
 
@@ -59,7 +59,7 @@ export function AIUsageDialog({ onClose }: { onClose: () => void }) {
           {usage.total.unpriced > 0 && (
             <p className="ai-note">
               {usage.total.unpriced === 1 ? "1 request has" : `${usage.total.unpriced} requests have`} no price, so the cost leaves {usage.total.unpriced === 1 ? "it" : "them"} out.
-              Add the model's price to its connection in Tools → AI connections to price future requests.
+              Add the model's price to its connection in AI → AI connections to price future requests.
             </p>
           )}
           <table className="ai-usage-table" aria-label="Usage by provider and model">

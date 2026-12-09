@@ -101,7 +101,7 @@ async function open(page: Page, request: APIRequestContext, snapshot = manuscrip
 }
 
 async function checkWithAI(page: Page) {
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "Check with AI", exact: true }).click();
 }
 
@@ -178,7 +178,8 @@ test("checks the current section with the default connection, and accepts or ign
   await page.keyboard.type("x");
   await expect(suggestions(page)).toHaveCount(0);
   await page.keyboard.press("Backspace");
-  await checkWithAI(page);
+  // Ctrl+Alt+K checks the section from the keyboard.
+  await page.keyboard.press("ControlOrMeta+Alt+KeyK");
   await expect.poll(() => suggestionTexts(page)).toEqual(["results was"]);
   await suggestions(page).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Ignore" }).click();
@@ -190,7 +191,7 @@ test("checks the current section with the default connection, and accepts or ign
   expect(usage.total).toEqual({ requests: 3, inputTokens: 30, outputTokens: 30, cost: expect.closeTo(0.00072, 10), unpriced: 0 });
   expect(usage.models).toEqual([expect.objectContaining({ provider: "anthropic", model: "claude-opus-5-5", requests: 3 })]);
   expect(usage.entries[0]).toEqual(expect.objectContaining({ kind: "check", connection: "Claude", priceSource: "list", ok: true }));
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "AI usage in this document…" }).click();
   const dialog = page.getByRole("dialog", { name: "AI usage in this document" });
   await expect(dialog.getByRole("definition").first()).toHaveText("$0.0007");
@@ -226,7 +227,7 @@ test("checks a selection with a local Ollama model, and asks for a connection wh
   await expect.poll(() => suggestionTexts(page)).toEqual(["results was"]);
 
   // Clearing removes every AI suggestion.
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "Clear AI suggestions" }).click();
   await expect(suggestions(page)).toHaveCount(0);
 });
@@ -235,7 +236,7 @@ const addClaude = async (request: APIRequestContext) => expect((await request.po
   name: "Claude", provider: "anthropic", baseUrl: `${base}/anthropic`, model: "claude-opus-5-5", apiKey: key } })).ok()).toBe(true);
 
 async function checkManuscript(page: Page) {
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "Check manuscript with AI…" }).click();
   return page.getByRole("dialog", { name: "Check manuscript with AI" });
 }

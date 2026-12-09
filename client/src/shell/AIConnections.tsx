@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * Tools → AI connections…: the providers, endpoints, and models SciDoc may send text to when the
+ * AI → AI connections…: the providers, endpoints, and models SciDoc may send text to when the
  * user asks for an AI check. Keys go to SciDoc's local server, which keeps them in the operating
  * system's credential store; the page never receives a saved key back.
  */

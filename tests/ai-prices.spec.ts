@@ -64,7 +64,7 @@ test("prices checks from the bundled list, or from the latest one after Update p
 
   // Update prices works before any connection exists, when there is no settings folder yet.
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "AI connections…" }).click();
   const dialog = page.getByRole("dialog", { name: "AI connections" });
   await expect(dialog).toContainText("community price list, included with SciDoc on");
@@ -80,7 +80,7 @@ test("prices checks from the bundled list, or from the latest one after Update p
   // Now that the list knows the model, the earlier request is priced, and marked as priced later.
   expect(await earlyEntry()).toEqual(expect.objectContaining({ cost: expect.closeTo(0.00084, 10), priceSource: "list", pricedLater: true }));
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "AI usage in this document…" }).click();
   const usage = page.getByRole("dialog", { name: "AI usage in this document" });
   await expect(usage.getByRole("listitem").filter({ hasText: "Gateway" })).toContainText("$0.0008 (priced later)");
@@ -107,7 +107,7 @@ test("prices checks from the bundled list, or from the latest one after Update p
 
   // The connection form shows the list's price as the default.
   await page.reload();
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "AI connections…" }).click();
   await dialog.getByRole("listitem", { name: "Gateway" }).getByRole("button", { name: "Edit" }).click();
   const prices = page.getByRole("group", { name: /^Price/u });

@@ -91,7 +91,7 @@ async function open(page: Page, request: APIRequestContext) {
 }
 
 async function reviewSection(page: Page, instruction: string) {
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "Review with AI…" }).click();
   const dialog = page.getByRole("dialog", { name: "Review with AI" });
   await dialog.getByRole("textbox", { name: "What should the review look at?" }).fill(instruction);
@@ -118,7 +118,7 @@ test.afterEach(async ({ request }) => {
 
 test("reviews a section with AI comments anchored to the passages they quote", async ({ page, request }) => {
   await open(page, request);
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await page.getByRole("menuitem", { name: "Review with AI…" }).click();
   const dialog = page.getByRole("dialog", { name: "Review with AI" });
   await expect(dialog.getByRole("radio", { name: /This section: .*Methods/u })).toBeChecked();
@@ -127,6 +127,12 @@ test("reviews a section with AI comments anchored to the passages they quote", a
   await expect(dialog).toContainText("16 words in 3 paragraphs");
   await dialog.getByRole("button", { name: "Does the discussion follow from the results?" }).click();
   await expect(dialog.getByRole("textbox", { name: "What should the review look at?" })).toHaveValue("Does the discussion follow from the results?");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // Ctrl+Alt+V works wherever the focus is, such as on the menu bar after using a menu.
+  await expect(page.locator(".ai-review-dialog")).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "AI", exact: true }).focus();
+  await page.keyboard.press("ControlOrMeta+Alt+KeyV");
+  await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
   const panel = await reviewSection(page, "Critique the methods.");

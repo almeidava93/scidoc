@@ -8,7 +8,7 @@ import { configDirectory } from "./connections.ts";
  * https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json
  *
  * SciDoc ships a trimmed copy (prices.json beside this file, refreshed with `npm run prices`) so costs
- * work offline. Tools → AI connections → Update prices downloads the latest list into the settings
+ * work offline. AI → AI connections → Update prices downloads the latest list into the settings
  * folder; that download is the only network request this module makes, and it sends nothing about the
  * user or the document.
  */

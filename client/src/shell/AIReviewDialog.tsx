@@ -6,7 +6,7 @@ import { type AIReviewScope, planAIReview, runAIReview } from "./aiReview.ts";
 import { currentSection } from "./StatusBar.tsx";
 
 /**
- * Tools → Review with AI…: the user asks for a review in their own words; the model answers with
+ * AI → Review with AI…: the user asks for a review in their own words; the model answers with
  * comments on the passages they are about. Says where the text goes and roughly what it costs first.
  */
 

@@ -58,6 +58,19 @@ test.afterEach(async ({ request }) => {
   await request.put("/api/manuscript", { headers: { "If-Match": response.headers().etag }, data: newManuscript() });
 });
 
+/** Tools → Document language…: searches for the language and picks the first match with Enter. */
+async function chooseLanguage(page: Page, name: string) {
+  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await page.getByRole("menuitem", { name: "Document language…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Document language" });
+  // Parts of the first and last words, in any case, narrow the list to one language.
+  const words = name.replace(/[()]/gu, "").split(" ");
+  await dialog.getByRole("searchbox", { name: "Search languages" }).fill(`${words[0].slice(0, 4).toLowerCase()} ${words[words.length - 1]}`);
+  await expect(dialog.getByRole("list", { name: "Languages" }).getByRole("button")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+}
+
 const spelling = (page: Page) => page.locator(".ProseMirror .proofing-spelling");
 const grammar = (page: Page) => page.locator(".ProseMirror .proofing-grammar");
 
@@ -101,8 +114,7 @@ test("checks other languages with LanguageTool, or leaves them to the browser, a
   const editor = page.getByRole("textbox", { name: "Manuscript" });
   await expect(spelling(page).first()).toBeVisible({ timeout: 30_000 });
 
-  await page.getByRole("menuitem", { name: "Tools" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Portuguese (Brazil)" }).click();
+  await chooseLanguage(page, "Portuguese (Brazil)");
   if (languageTool) {
     // LanguageTool checks Portuguese too, so SciDoc's checker stays on instead of the browser's.
     await expect(editor).toHaveAttribute("spellcheck", "false");
@@ -114,12 +126,12 @@ test("checks other languages with LanguageTool, or leaves them to the browser, a
     await expect(spelling(page)).toHaveCount(0);
     await expect(editor).toHaveAttribute("spellcheck", "true");
     await page.getByRole("menuitem", { name: "Tools" }).click();
-    await expect(page.getByRole("menuitemcheckbox", { name: "Check spelling and grammar (not for this language)" })).toBeVisible();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Check spelling and grammar", exact: true }))
+      .toHaveAccessibleDescription("Not available for this language");
     await page.keyboard.press("Escape");
   }
 
-  await page.getByRole("menuitem", { name: "Tools" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "English (United Kingdom)" }).click();
+  await chooseLanguage(page, "English (United Kingdom)");
   await expect(spelling(page)).toHaveText(["recieved", "mispeled"]);
 
   await page.getByRole("menuitem", { name: "Tools" }).click();
@@ -142,8 +154,7 @@ test("LanguageTool catches agreement errors in English and Portuguese", async ({
   await page.getByRole("menu", { name: /^Grammar: / }).getByRole("menuitem", { name: "were", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Manuscript" })).toContainText("The results were consistent");
 
-  await page.getByRole("menuitem", { name: "Tools" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Portuguese (Brazil)" }).click();
+  await chooseLanguage(page, "Portuguese (Brazil)");
   const editor = page.getByRole("textbox", { name: "Manuscript" });
   await editor.press("ControlOrMeta+a");
   await editor.pressSequentially("Os resultados foi consistentes entre os centros.");
