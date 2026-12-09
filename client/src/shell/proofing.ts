@@ -7,9 +7,12 @@ import type { Lint, WorkerLinter } from "harper.js";
 import type { Reference } from "../../../shared/manuscript.ts";
 
 /**
- * Spelling and grammar checking with Harper (https://writewithharper.com), which ships with SciDoc as
- * WebAssembly and runs in a worker in the browser: no server, no network, and the text never leaves
- * the computer. Harper covers English; for other languages the browser's own spellcheck stays on.
+ * Spelling and grammar checking, on this computer only:
+ * - LanguageTool (https://languagetool.org), bundled with SciDoc and run by its server, checks about
+ *   30 languages and catches more grammar. It takes a few seconds to start.
+ * - Harper (https://writewithharper.com) runs as WebAssembly in a browser worker. It checks English
+ *   while LanguageTool starts, and whenever LanguageTool is not installed.
+ * For a language neither covers, the browser's own spellcheck stays on.
  *
  * Issues are decorations only. They are never saved, shared with collaborators, or exported.
  */
@@ -27,6 +30,58 @@ const placeholder = "￼";
 const skippedBlocks = new Set(["codeBlock", "equation"]);
 /** Rules that do not suit scientific writing: long sentences are normal, and numbers are written as numerals. */
 const disabledRules = ["LongSentences", "SpelledNumbers"];
+
+/** The languages LanguageTool 6.6 checks, by their primary subtag. */
+const languageToolLanguages = new Set(["ar", "ast", "be", "br", "ca", "crh", "da", "de", "el", "en", "eo", "es", "fa", "fr",
+  "ga", "gl", "it", "ja", "km", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "ta", "tl", "uk", "zh"]);
+/** Regional variants LanguageTool knows; another region falls back to the language itself. */
+const languageToolVariants = new Set(["en-us", "en-gb", "en-au", "en-ca", "en-nz", "en-za", "de-de", "de-at", "de-ch",
+  "pt-pt", "pt-br", "pt-ao", "pt-mz", "ca-es", "nl-be"]);
+type LanguageToolState = "unknown" | "missing" | "starting" | "ready" | "failed";
+let languageTool: LanguageToolState = "unknown";
+
+function languageToolLanguage(language: string) {
+  const tag = language.toLowerCase();
+  const primary = tag.split("-")[0] ?? tag;
+  if (!languageToolLanguages.has(primary)) return null;
+  return languageToolVariants.has(tag) ? `${primary}-${tag.split("-")[1]?.toUpperCase()}` : primary;
+}
+
+/** Whether SciDoc can check this language: with LanguageTool when installed, or Harper for English. */
+export function proofingAvailable(language: string) {
+  return proofingDialect(language) !== null || (languageToolLanguage(language) !== null && languageTool !== "missing" && languageTool !== "failed");
+}
+
+async function languageToolStatus(): Promise<LanguageToolState> {
+  if (languageTool === "missing" || languageTool === "failed" || languageTool === "ready") return languageTool;
+  try {
+    const response = await fetch("/api/proofing/status");
+    languageTool = response.ok ? ((await response.json()) as { state: LanguageToolState }).state : "missing";
+  } catch {
+    languageTool = "missing";
+  }
+  return languageTool;
+}
+
+type Match = { offset: number; length: number; message: string; kind: IssueKind; replacements: string[] };
+
+/** Checks one piece of text with LanguageTool, or returns null when it cannot right now. */
+async function checkWithLanguageTool(language: string, text: string): Promise<Found[] | null> {
+  const response = await fetch("/api/proofing/check", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language, text }),
+  }).catch(() => null);
+  if (!response) return null;
+  const body = await response.json().catch(() => ({})) as { state?: LanguageToolState; matches?: Match[] };
+  if (body.state) languageTool = body.state;
+  if (!response.ok || !body.matches) return null;
+  return body.matches.flatMap((match) => {
+    const start = match.offset;
+    const end = match.offset + match.length;
+    const problem = text.slice(start, end);
+    if (!problem.trim() || problem.includes(placeholder)) return [];
+    return [{ start, end, kind: match.kind, message: match.message, problem, suggestions: match.replacements }];
+  });
+}
 
 /** Harper's English dialects, by its enum's values. Another language returns null. */
 export function proofingDialect(language: string): number | null {
@@ -191,7 +246,7 @@ export const Proofing = Extension.create<object, ProofingStorage>({
       },
       props: {
         decorations: (state) => proofingKey.getState(state)?.decorations,
-        // Harper replaces the browser's spellcheck, so the two never underline the same word.
+        // SciDoc's checker replaces the browser's spellcheck, so the two never underline the same word.
         attributes: (state): Record<string, string> => ({ spellcheck: proofingKey.getState(state)?.active ? "false" : "true" }),
       },
       view(view) {
@@ -200,35 +255,54 @@ export const Proofing = Extension.create<object, ProofingStorage>({
         const publish = (state: ProofingState) => {
           if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(proofingKey, state).setMeta("addToHistory", false));
         };
+        let retry = 0;
         async function check() {
           const token = ++run;
+          window.clearTimeout(retry);
           const { enabled, language, words } = storage.options;
-          const dialect = enabled ? proofingDialect(language) : null;
-          if (dialect === null) {
+          const dialect = proofingDialect(language);
+          const ltLanguage = languageToolLanguage(language);
+          // LanguageTool when it is ready; Harper for English while it starts or when it is not installed.
+          const state = enabled && ltLanguage ? await languageToolStatus() : "missing";
+          if (token !== run || view.isDestroyed) return;
+          const engine = state === "ready" && ltLanguage ? "languagetool" : enabled && dialect !== null ? "harper" : null;
+          if (state === "starting") retry = window.setTimeout(() => { languageTool = "unknown"; void check(); }, 2000);
+          if (!engine) {
             publish({ decorations: DecorationSet.empty, active: false });
             return;
           }
-          let instance: WorkerLinter;
-          try {
-            instance = await harper(dialect);
-          } catch (error) {
-            console.warn("SciDoc could not start the spelling and grammar checker.", error);
-            publish({ decorations: DecorationSet.empty, active: false });
-            return;
+          let instance: WorkerLinter | undefined;
+          if (engine === "harper") {
+            try {
+              instance = await harper(dialect ?? 0);
+            } catch (error) {
+              console.warn("SciDoc could not start the spelling and grammar checker.", error);
+              publish({ decorations: DecorationSet.empty, active: false });
+              return;
+            }
           }
+          const prefix = engine === "languagetool" ? `lt\u0000${ltLanguage}` : `harper\u0000${dialect}`;
           for (const segment of proofingSegments(view.state.doc)) {
-            const key = `${dialect}\u0000${segment.text}`;
+            const key = `${prefix}\u0000${segment.text}`;
             if (cache.has(key)) continue;
-            const lints = await instance.lint(segment.text, { language: "plaintext" });
-            if (cache.size > 5000) cache.clear();
-            cache.set(key, found(segment.text, lints));
+            const issues = instance
+              ? found(segment.text, await instance.lint(segment.text, { language: "plaintext" }))
+              : await checkWithLanguageTool(ltLanguage ?? language, segment.text);
             if (token !== run || view.isDestroyed) return;
+            if (!issues) {
+              // LanguageTool stopped or failed: check again, with Harper if it is English.
+              languageTool = "unknown";
+              schedule(1000);
+              return;
+            }
+            if (cache.size > 5000) cache.clear();
+            cache.set(key, issues);
           }
           const accepted = new Set(words.map((word) => word.toLowerCase()));
           const decorations: Decoration[] = [];
           // Build against the document as it is now: anything typed meanwhile gets its own check.
           for (const segment of proofingSegments(view.state.doc)) {
-            for (const issue of cache.get(`${dialect}\u0000${segment.text}`) ?? []) {
+            for (const issue of cache.get(`${prefix}\u0000${segment.text}`) ?? []) {
               if (storage.ignored.has(issueKey(issue))) continue;
               if (issue.kind === "spelling" && acceptedSpelling(issue.problem, accepted)) continue;
               const from = segment.offsets[issue.start];
@@ -249,7 +323,7 @@ export const Proofing = Extension.create<object, ProofingStorage>({
         schedule(0);
         return {
           update(updated: EditorView, previous: EditorState) { if (updated.state.doc !== previous.doc) schedule(500); },
-          destroy() { window.clearTimeout(timer); run++; storage.refresh = () => {}; },
+          destroy() { window.clearTimeout(timer); window.clearTimeout(retry); run++; storage.refresh = () => {}; },
         };
       },
     })];

@@ -30,7 +30,7 @@ import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
 import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
 import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
-import { libraryWords, personalWords, Proofing, proofingDialect } from "./shell/proofing.ts";
+import { libraryWords, personalWords, Proofing, proofingAvailable } from "./shell/proofing.ts";
 import { BlockHandle } from "./shell/BlockHandle.tsx";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
@@ -742,7 +742,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => updateField("citationStyle", style) })),
     ] },
     { label: "Tools", items: [
-      { label: proofingDialect(language) === null ? "Check spelling and grammar (English only)" : "Check spelling and grammar",
+      { label: proofingAvailable(language) ? "Check spelling and grammar" : "Check spelling and grammar (not for this language)",
         checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }) },
       { separator: true },
       { heading: "Document language" },
