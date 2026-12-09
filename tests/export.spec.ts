@@ -52,6 +52,23 @@ async function save(request: APIRequestContext, snapshot: ManuscriptSnapshot) {
   expect(response.ok(), await response.text()).toBe(true);
 }
 
+test("exports older DOI entries that include registry-only arrays", async ({ request }) => {
+  test.skip(!pandocAvailable && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
+  const snapshot = newManuscript();
+  snapshot.references = [{ id: "doi:10.1234/example", type: "article-journal", title: "A study of digital care",
+    author: [{ given: "Mira", family: "Chen" }], issued: { "date-parts": [[2024]] },
+    license: [{ URL: "https://example.org/license" }], reference: [{ key: "registry-only" }],
+    ISSN: ["1234-5678"], subject: [] }];
+  snapshot.document = { type: "doc", content: [{ type: "paragraph", content: [
+    { type: "text", text: "A citation " }, { type: "citation", attrs: { items: [{ referenceId: "doi:10.1234/example" }] } },
+  ] }] };
+  await save(request, snapshot);
+  const response = await request.post("/api/export?format=docx");
+  expect(response.ok(), response.ok() ? undefined : await response.text()).toBe(true);
+  const xml = strFromU8(unzipSync(await response.body())["word/document.xml"]);
+  expect(xml).toContain("A study of digital care");
+});
+
 test("exports the saved calibration fixture as Word, LaTeX, and PDF", async ({ request }) => {
   test.skip(!pandocAvailable && !process.env.SCIDOC_TEST_EXPORTS, "Requires Pandoc.");
   test.setTimeout(150_000);

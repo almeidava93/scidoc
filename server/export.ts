@@ -11,6 +11,7 @@ import { loadManuscript } from "./manuscript.ts";
 import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { toPandoc } from "./pandoc.ts";
 import { updateableWordFields } from "./word-fields.ts";
+import { cslReference } from "./csl-reference.ts";
 
 const formats = {
   docx: { name: "manuscript.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -57,7 +58,7 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
   const { document, assets } = toPandoc(snapshot, version, format === "docx");
   await stageFigures(workspace, directory, assets);
 
-  const bibliography = JSON.stringify(snapshot.references, null, 2);
+  const bibliography = JSON.stringify(snapshot.references.map(cslReference), null, 2);
   await writeFile(join(directory, "references.json"), bibliography);
   const style = profile.citationStyle ?? snapshot.citationStyle ?? "apa";
   let csl = profile.cslFile && await profileFile(workspace, profile.cslFile, [".csl"]);
