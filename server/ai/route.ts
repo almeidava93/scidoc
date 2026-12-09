@@ -9,7 +9,7 @@ import {
 } from "./connections.ts";
 import { currentPriceList, listPrice, updatePriceList } from "./price-list.ts";
 import { ProviderError, listModels, newUsage, testConnection } from "./providers.ts";
-import { loadUsage, logUsage } from "./usage.ts";
+import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
 
 /**
  * /api/ai/connections        GET lists connections; POST adds one.
@@ -109,7 +109,8 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
       }
       if (path === "/api/ai/usage" && request.method === "GET") {
         const { file } = await loadUsage(getWorkspace());
-        return send(200, { ...summarizeUsage(file), entries: file.entries.slice(-200).reverse() });
+        const entries = await priceUnpriced(file.entries);
+        return send(200, { ...summarizeUsage({ entries }), entries: entries.slice(-200).reverse() });
       }
       if (path === "/api/ai/prices") {
         if (request.method === "POST") {

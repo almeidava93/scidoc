@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { emptyUsage, type UsageEntry, usageFile } from "../../shared/ai-usage.ts";
+import { emptyUsage, type ShownUsageEntry, type UsageEntry, usageFile } from "../../shared/ai-usage.ts";
 import type { createWriteQueue } from "../write-queue.ts";
 import { describe as describeConnection, type SavedConnection } from "./connections.ts";
+import { listPrice } from "./price-list.ts";
 import { costOf, priceFor } from "./pricing.ts";
 import type { TokenUsage } from "./providers.ts";
 
@@ -17,6 +18,20 @@ export async function loadUsage(workspace: string) {
   });
   const file = text === null ? emptyUsage() : usageFile.parse(JSON.parse(text));
   return { file, exists: text !== null, body: `${JSON.stringify(file, null, 2)}\n` };
+}
+
+/**
+ * Prices requests that were logged without a price, using the current price list. Requests that had a
+ * price keep it, so a later price change never rewrites a cost that was known.
+ */
+export async function priceUnpriced(entries: UsageEntry[]): Promise<ShownUsageEntry[]> {
+  return Promise.all(entries.map(async (entry) => {
+    if (entry.cost !== null || entry.inputTokens === null || entry.outputTokens === null || entry.provider === "ollama") return entry;
+    const listed = await listPrice(entry.provider, entry.model);
+    if (!listed) return entry;
+    const cost = costOf({ ...listed, source: "list" }, entry);
+    return { ...entry, cost, priceSource: "list" as const, pricedLater: true as const };
+  }));
 }
 
 /** Prices the request and adds it to the log of the document it was made for. */

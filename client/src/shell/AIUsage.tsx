@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { UsageEntry, UsageGroup, UsageTotals } from "../../../shared/ai-usage.ts";
+import type { ShownUsageEntry, UsageGroup, UsageTotals } from "../../../shared/ai-usage.ts";
 import { formatCost } from "./aiCheck.ts";
 
 /**
@@ -11,7 +11,7 @@ type Usage = {
   total: UsageTotals;
   providers: (UsageTotals & { provider: string })[];
   models: UsageGroup[];
-  entries: UsageEntry[];
+  entries: ShownUsageEntry[];
 };
 
 const providerNames: Record<string, string> = {
@@ -93,10 +93,14 @@ export function AIUsageDialog({ onClose }: { onClose: () => void }) {
                 <span className="ai-usage-spent">
                   {entry.inputTokens === null ? "tokens not reported" : `${number.format(entry.inputTokens)} in, ${number.format(entry.outputTokens ?? 0)} out`}
                   {" · "}{entry.cost === null ? "cost unknown" : entry.priceSource === "local" ? "free" : formatCost(entry.cost)}
+                  {entry.pricedLater && " (priced later)"}
                 </span>
               </li>
             ))}
           </ol>
+          {usage.entries.some((entry) => entry.pricedLater) && (
+            <p className="ai-note">Requests marked “priced later” were logged without a price and are priced with the current price list.</p>
+          )}
           <p className="ai-note">
             Costs are estimates from the tokens each provider reported and the prices when the request was made: the price on the
             connection, or else LiteLLM's community price list. Your provider's bill is the final word. The log is saved with this document.

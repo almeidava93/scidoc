@@ -34,6 +34,12 @@ export const usageEntry = z.strictObject({
 });
 export type UsageEntry = z.infer<typeof usageEntry>;
 
+/**
+ * An entry as the usage view shows it. A request logged without a price, for example before its model
+ * was in the price list, is priced with the current list when shown; the log itself is not changed.
+ */
+export type ShownUsageEntry = UsageEntry & { pricedLater?: true };
+
 export const usageFile = z.strictObject({ version: z.literal(1), entries: z.array(usageEntry) });
 export type UsageFile = z.infer<typeof usageFile>;
 export const emptyUsage = (): UsageFile => ({ version: 1, entries: [] });
@@ -63,7 +69,7 @@ function add(totals: UsageTotals, entry: UsageEntry) {
 const zero = (): UsageTotals => ({ requests: 0, inputTokens: 0, outputTokens: 0, cost: 0, unpriced: 0 });
 
 /** Totals for the document, per provider, and per model within each provider, most expensive first. */
-export function summarizeUsage(file: UsageFile) {
+export function summarizeUsage(file: { entries: UsageEntry[] }) {
   const total = zero();
   const providers = new Map<string, UsageTotals>();
   const models = new Map<string, UsageGroup>();
