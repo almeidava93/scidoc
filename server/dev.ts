@@ -50,7 +50,7 @@ const handleProject = projectRoute(() => workspacePath, dirname(defaultWorkspace
   handleVersions = versionsRoute(path, `http://${address}`, enqueue, collaboration.rotate);
   handleProfiles = profilesRoute(path, `http://${address}`, enqueue);
   handleExport = exportRoute(path, `http://${address}`);
-});
+}, defaultWorkspace);
 const handleRecovery = recoveryRoute(() => workspacePath, `http://${address}`, enqueue);
 const handleComments = commentsRoute(() => workspacePath, `http://${address}`, enqueue);
 const vite = await createViteServer({

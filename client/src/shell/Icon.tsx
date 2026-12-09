@@ -16,6 +16,8 @@ const paths = {
   equation: <path d="M5 5h9M9 3 5 21M3 17h10M16 10h6M19 7v6M16 18h6" />,
   sigma: <path d="M18 5H6l6 7-6 7h12" />,
   comment: <path d="M5 5h14v10H10l-4 4v-4H5z" />,
+  grip: <path strokeWidth={3} d="M9 6h0M15 6h0M9 12h0M15 12h0M9 18h0M15 18h0" />,
+  command: <path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z" />,
   superscript: <path d="m4 8 8 10M12 8 4 18M15 4h3.5a1.5 1.5 0 0 1 0 3L15 10h5" />,
   subscript: <path d="m4 6 8 10M12 6 4 16M15 15h3.5a1.5 1.5 0 0 1 0 3L15 21h5" />,
   footnote: <path d="M4 6h11M4 11h11M4 16h6M18 4v6M16 6l2-2" />,

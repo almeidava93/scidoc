@@ -132,7 +132,7 @@ export function CommentRail({ editor, canvas, threads, pending, active, act, onA
   const positions = useEditorState({ editor, selector: ({ editor }) => anchorPositions(editor.state.doc),
     equalityFn: samePositions });
   const cards = useRef(new Map<string, HTMLElement>());
-  const [layout, setLayout] = useState<{ left: number; tops: Record<string, number> }>({ left: 0, tops: {} });
+  const [layout, setLayout] = useState<{ left: number; tops: Record<string, number>; fits: boolean }>({ left: 0, tops: {}, fits: false });
   const [tick, setTick] = useState(0);
   const shown = threads.filter((thread) => !thread.resolved && positions.has(thread.id));
 
@@ -168,11 +168,14 @@ export function CommentRail({ editor, canvas, threads, pending, active, act, onA
       tops[id] = placed;
       bottom = placed + (cards.current.get(id)?.offsetHeight ?? 96);
     }
-    setLayout((previous) => previous.left === left && JSON.stringify(previous.tops) === JSON.stringify(tops) ? previous : { left, tops });
+    const fits = railFits(canvas);
+    setLayout((previous) => previous.left === left && previous.fits === fits && JSON.stringify(previous.tops) === JSON.stringify(tops)
+      ? previous : { left, tops, fits });
   }, [canvas, editor, positions, shown, pending, active, tick]);
 
   return (
-    <aside className="comment-rail" aria-label="Comments" style={{ left: layout.left }}>
+    // Without room beside the page the rail is hidden rather than overflowing; threads stay in the panel.
+    <aside className="comment-rail" aria-label="Comments" hidden={!layout.fits} style={{ left: layout.left }}>
       {pending && <div className="comment-slot" style={{ top: layout.tops[pending.threadId] ?? 0 }}
         ref={(element) => { if (element) cards.current.set(pending.threadId, element); else cards.current.delete(pending.threadId); }}>
         {newThread}
