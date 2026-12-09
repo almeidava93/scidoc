@@ -1,14 +1,12 @@
 import type { Editor } from "@tiptap/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type AIConnectionSummary, AICheckError, defaultAIConnection, formatCost, planAICheck } from "./aiCheck.ts";
+import { type AIConnectionSummary, AICheckError, connectionPrice, defaultAIConnection, formatCost, type ModelPrice, planAICheck } from "./aiCheck.ts";
 
 /**
  * Tools → Check manuscript with AI…: before sending the whole manuscript, says where it goes, how much
  * text that is, and roughly what it will use and cost, then asks to continue.
  */
 
-type Connection = AIConnectionSummary & { inputPrice?: number | null; outputPrice?: number | null };
-type Price = { input: number; output: number };
 const number = new Intl.NumberFormat();
 
 export function AICheckDialog({ editor, onStart, onNeedsConnection, onClose }: {
@@ -19,21 +17,17 @@ export function AICheckDialog({ editor, onStart, onNeedsConnection, onClose }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const plan = useMemo(() => planAICheck(editor, "manuscript"), [editor]);
-  const [connection, setConnection] = useState<Connection | null>(null);
-  const [price, setPrice] = useState<Price | null | undefined>(undefined);
+  const [connection, setConnection] = useState<AIConnectionSummary | null>(null);
+  const [price, setPrice] = useState<ModelPrice | null | undefined>(undefined);
   const [level, setLevel] = useState<"grammar" | "clarity">("grammar");
   const [error, setError] = useState("");
   const needsConnection = useRef(onNeedsConnection);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
-    defaultAIConnection().then(async (found: Connection) => {
+    defaultAIConnection().then(async (found) => {
       setConnection(found);
-      if (found.inputPrice != null && found.outputPrice != null) return setPrice({ input: found.inputPrice, output: found.outputPrice });
-      if (found.local && found.provider === "ollama") return setPrice({ input: 0, output: 0 });
-      const response = await fetch(`/api/ai/prices?${new URLSearchParams({ provider: found.provider, model: found.model })}`);
-      const listed = response.ok ? (await response.json()).price as Price | null : null;
-      setPrice(listed ?? (found.local ? { input: 0, output: 0 } : null));
+      setPrice(await connectionPrice(found));
     }).catch((failure: Error) => {
       if (failure instanceof AICheckError && failure.needsConnection) {
         dialog.current?.close();

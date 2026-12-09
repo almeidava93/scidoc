@@ -6,6 +6,12 @@ import { anchorPositions, newCommentId, rememberAuthor, samePositions, savedAuth
 
 export type PendingThread = { threadId: string; quote: string };
 type Act = (action: CommentAction) => Promise<boolean>;
+/** AI replies in threads: who is writing one in each thread, and how to ask for or stop one. */
+export type AIReplies = {
+  replying: Record<string, string>;
+  ask: (thread: CommentThread, latest?: { author: string; body: string }) => void;
+  stop: (threadId: string) => void;
+};
 
 const when = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -77,6 +83,7 @@ function CommentEntry({ thread, comment, act }: { thread: CommentThread; comment
     <div className="comment-entry">
       <header>
         <strong>{comment.author}</strong>
+        {comment.ai && <span className="ai-badge" title={`Written by ${comment.ai.model}`}>AI</span>}
         <time dateTime={comment.createdAt}>{when(comment.createdAt)}{comment.editedAt ? " (edited)" : ""}</time>
       </header>
       {editing ? (
@@ -100,14 +107,17 @@ function CommentEntry({ thread, comment, act }: { thread: CommentThread; comment
   );
 }
 
-export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate, onDelete, cardRef, style }: {
+export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate, onDelete, cardRef, style, ai }: {
   thread: CommentThread; act: Act; active: boolean; orphan?: boolean; showQuote?: boolean;
   onActivate: () => void; onDelete: () => void; cardRef?: (element: HTMLElement | null) => void; style?: React.CSSProperties;
+  ai?: AIReplies;
 }) {
+  const replying = ai?.replying[thread.id];
+  const expanded = active || showQuote;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the card's buttons are the keyboard path; clicking anywhere also selects it.
     <section ref={cardRef} style={style} aria-label={`Comment thread on "${thread.quote}"`}
-      className={`comment-card${active ? " active" : ""}${thread.resolved ? " resolved" : ""}`} onClick={onActivate}>
+      className={`comment-card${active ? " active" : ""}${thread.resolved ? " resolved" : ""}${thread.ai ? " ai-thread" : ""}`} onClick={onActivate}>
       {(showQuote || orphan) && <blockquote className="comment-quote">
         {orphan && <span className="comment-orphan">The commented text was deleted. </span>}{thread.quote}
       </blockquote>}
@@ -115,25 +125,53 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
         {thread.resolved
           ? <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "reopen", threadId: thread.id }); }}>Reopen</button>
           : <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "resolve", threadId: thread.id }); }}>Resolve</button>}
+        {ai && !replying && <button type="button" title="Ask the AI to reply, seeing this passage and its section as they are now"
+          onClick={(event) => { event.stopPropagation(); ai.ask(thread); }}>Ask AI</button>}
         <button type="button" className="danger-button" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>
       </div>
       {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} act={act} />)}
-      {(active || showQuote) && <Composer label="Reply" placeholder="Reply…" submitLabel="Reply"
-        onSubmit={(body, author) => act({ action: "reply", threadId: thread.id, commentId: newCommentId(), author, body })} />}
+      {replying && <p role="status" className="comment-ai-replying">
+        {replying} is replying…
+        <button type="button" className="link-button" onClick={(event) => { event.stopPropagation(); ai?.stop(thread.id); }}>Stop</button>
+      </p>}
+      {expanded && <Composer label="Reply" placeholder={thread.ai?.autoReply && ai ? "Reply; the AI answers…" : "Reply…"} submitLabel="Reply"
+        onSubmit={async (body, author) => {
+          const sent = await act({ action: "reply", threadId: thread.id, commentId: newCommentId(), author, body });
+          if (sent && thread.ai?.autoReply && ai) ai.ask(thread, { author, body });
+          return sent;
+        }} />}
+      {expanded && thread.ai && <div className="comment-ai-settings">
+        <label className="comment-ai-option"><input type="checkbox" checked={thread.ai.autoReply}
+          onChange={(event) => void act({ action: "setAI", threadId: thread.id, autoReply: event.target.checked })} /> AI answers replies</label>
+        <label className="comment-ai-option">Sees
+          <select value={thread.ai.context} aria-label="What the AI sees when it replies"
+            onChange={(event) => void act({ action: "setAI", threadId: thread.id, context: event.target.value as "section" | "manuscript" })}>
+            <option value="section">this section</option>
+            <option value="manuscript">the whole manuscript</option>
+          </select>
+        </label>
+      </div>}
     </section>
   );
 }
 
 /** Thread cards in the right margin, each beside its text and pushed down when they would overlap. */
-export function CommentRail({ editor, canvas, threads, pending, active, act, onActivate, onDelete, newThread }: {
+export function CommentRail({ editor, canvas, threads, pending, active, act, onActivate, onDelete, newThread, ai }: {
   editor: Editor; canvas: HTMLElement; threads: CommentThread[]; pending: PendingThread | null; active: string | null; act: Act;
-  onActivate: (id: string) => void; onDelete: (thread: CommentThread) => void; newThread: ReactNode;
+  onActivate: (id: string) => void; onDelete: (thread: CommentThread) => void; newThread: ReactNode; ai?: AIReplies;
 }) {
   const positions = useEditorState({ editor, selector: ({ editor }) => anchorPositions(editor.state.doc),
     equalityFn: samePositions });
   const cards = useRef(new Map<string, HTMLElement>());
   const [layout, setLayout] = useState<{ left: number; tops: Record<string, number>; fits: boolean }>({ left: 0, tops: {}, fits: false });
   const [tick, setTick] = useState(0);
+  // Cards grow when a reply arrives, which moves the cards below them.
+  const resizes = useRef<ResizeObserver | null>(null);
+  const keepCard = (id: string, element: HTMLElement | null) => {
+    const previous = cards.current.get(id);
+    if (previous && previous !== element) resizes.current?.unobserve(previous);
+    if (element) { cards.current.set(id, element); resizes.current?.observe(element); } else cards.current.delete(id);
+  };
   const shown = threads.filter((thread) => !thread.resolved && positions.has(thread.id));
 
   useEffect(() => {
@@ -142,8 +180,10 @@ export function CommentRail({ editor, canvas, threads, pending, active, act, onA
     const page = canvas.querySelector(".page");
     if (page) observer.observe(page);
     observer.observe(canvas);
+    for (const card of cards.current.values()) observer.observe(card);
+    resizes.current = observer;
     editor.on("update", bump);
-    return () => { observer.disconnect(); editor.off("update", bump); };
+    return () => { observer.disconnect(); resizes.current = null; editor.off("update", bump); };
   }, [editor, canvas]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-measures after edits and resizes.
@@ -177,13 +217,13 @@ export function CommentRail({ editor, canvas, threads, pending, active, act, onA
     // Without room beside the page the rail is hidden rather than overflowing; threads stay in the panel.
     <aside className="comment-rail" aria-label="Comments" hidden={!layout.fits} style={{ left: layout.left }}>
       {pending && <div className="comment-slot" style={{ top: layout.tops[pending.threadId] ?? 0 }}
-        ref={(element) => { if (element) cards.current.set(pending.threadId, element); else cards.current.delete(pending.threadId); }}>
+        ref={(element) => keepCard(pending.threadId, element)}>
         {newThread}
       </div>}
       {shown.map((thread) => (
-        <ThreadCard key={thread.id} thread={thread} act={act} active={active === thread.id}
+        <ThreadCard key={thread.id} thread={thread} act={act} active={active === thread.id} ai={ai}
           style={{ top: layout.tops[thread.id] ?? 0 }}
-          cardRef={(element) => { if (element) cards.current.set(thread.id, element); else cards.current.delete(thread.id); }}
+          cardRef={(element) => keepCard(thread.id, element)}
           onActivate={() => onActivate(thread.id)} onDelete={() => onDelete(thread)} />
       ))}
     </aside>
@@ -191,9 +231,9 @@ export function CommentRail({ editor, canvas, threads, pending, active, act, onA
 }
 
 /** Every thread in a side panel: open, resolved, or anchored to text that was deleted. */
-export function CommentsPanel({ editor, threads, error, pending, act, active, onActivate, onDelete, newThread, onClose }: {
+export function CommentsPanel({ editor, threads, error, pending, act, active, onActivate, onDelete, newThread, onClose, ai }: {
   editor: Editor; threads: CommentThread[]; error: string; pending: PendingThread | null; act: Act; active: string | null;
-  onActivate: (id: string) => void; onDelete: (thread: CommentThread) => void; newThread: ReactNode; onClose: () => void;
+  onActivate: (id: string) => void; onDelete: (thread: CommentThread) => void; newThread: ReactNode; onClose: () => void; ai?: AIReplies;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [filter, setFilter] = useState<"open" | "resolved">("open");
@@ -221,7 +261,7 @@ export function CommentsPanel({ editor, threads, error, pending, act, active, on
         {filter === "open" ? "Select text and choose Comment (Ctrl+Alt+M) to start a discussion." : "Resolved comments appear here."}
       </p>}
       {visible.map((thread) => (
-        <ThreadCard key={thread.id} thread={thread} act={act} active={active === thread.id} showQuote
+        <ThreadCard key={thread.id} thread={thread} act={act} active={active === thread.id} showQuote ai={ai}
           orphan={!positions.has(thread.id)} onActivate={() => onActivate(thread.id)} onDelete={() => onDelete(thread)} />
       ))}
     </dialog>

@@ -42,7 +42,7 @@ For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier 
 
 Choose **Webpage** from the **Source** menu in **References** and enter a public page URL. When you leave the URL field, SciDoc fills in the details the page publishes. **Retrieve details** retries the lookup. Review the title, website name, author, publication date, and access date before adding the webpage. You can fill in missing details manually.
 
-Use **Filter library** to find a saved entry by title, author, year, journal, DOI, PMID, or citation key; punctuation and "et al." are ignored, so `Silva et al. (2023)` works. The bin button removes an entry from the library; if it is cited, SciDoc says how often and removes it from those citations too. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu in the toolbar, or **References → Citation style**, formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
+Press Ctrl+Alt+C (⌘⌥C on a Mac), or choose **Insert → Citation…**, to open the library with the filter ready for typing. Use **Filter library** to find a saved entry by title, author, year, journal, DOI, PMID, or citation key; punctuation and "et al." are ignored, so `Silva et al. (2023)` works. The pencil button edits an entry's type, title, authors, date, journal, volume, issue, pages, publisher, DOI, PMID, or URL. **Edit as CSL JSON** opens every field, for anything the form doesn't show. The citation key never changes, so citations of the entry stay linked and update at once. The bin button removes an entry from the library; if it is cited, SciDoc says how often and removes it from those citations too. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu in the toolbar, or **References → Citation style**, formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
 
 ## Check spelling and grammar
 
@@ -78,9 +78,18 @@ API keys and header values are kept in the operating system's credential store (
 - **Safe changes only.** SciDoc keeps a suggestion only if it quotes the paragraph exactly and keeps every citation and equation, so accepting one never removes or moves them.
 - **Not saved.** Suggestions are never saved, shared with collaborators, or exported.
 
+## Review with AI
+
+**Tools → Review with AI…** asks a model to review the content, not just the wording, such as "Critique the methods for rigour and reproducibility" or "Does the discussion follow from the results?". Write the request in your own words, or start from an example. Then choose what to review: the selection, the section around the cursor, or the whole manuscript. The dialog names the connection and where the text goes, and gives a rough token count and cost. You can pick another connection there.
+
+- **What is sent.** The request, the language, and the text being reviewed. Citations and cross-references are sent as they read, such as (Silva, 2021) or Figure 2, so the model can follow the argument. For a selection or section, the headings and the abstract are sent too, for context. References, other comments, and author details are never sent.
+- **The answer.** At most 15 comments, each anchored to the passage it quotes. A comment whose quote isn't in the text is attached to the start of its paragraph, with the quote in the comment. AI comments never change the manuscript.
+- **AI threads.** They are ordinary comment threads, saved and shared with the manuscript and never exported. The author is the connection and model, such as "Claude (claude-opus-5-5)", and an **AI** badge marks each comment a model wrote.
+- **Replies.** Replying in an AI thread gets an answer from the same connection. To stop that for a thread, untick **AI answers replies**. **Ask AI** asks for an answer in any thread, including your own. Each reply sends the thread, the commented passage as it is now, and its section; choose **Sees: the whole manuscript** to send everything. A reply being written shows "… is replying" with **Stop**.
+
 ### What AI checks cost
 
-When a check finishes, its notice says how many tokens it used and about what it cost. **Tools → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
+When a check or review finishes, its notice says how many tokens it used and about what it cost. **Tools → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.
 
 - **Log.** Every request, including failed ones and retries, is logged in `ai-usage.json` beside the manuscript and saved in the project file. The log keeps token counts, model, connection, time, and cost, never any text.
 - **Prices.** SciDoc estimates costs from [LiteLLM](https://github.com/BerriAI/litellm)'s community price list (MIT licence), which covers thousands of text models from OpenAI, Anthropic, Google, and many gateways, including cheaper rates for cached input. A copy ships with SciDoc, so prices work offline. **Tools → AI connections → Update prices** downloads the latest list from GitHub; that is the only request SciDoc makes for prices, and it sends nothing about you or your documents.

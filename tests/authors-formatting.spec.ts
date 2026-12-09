@@ -165,6 +165,75 @@ test("filters the library by author and year and removes a cited reference", asy
   ]);
 });
 
+test("opens the library with Ctrl+Alt+C and edits an entry without breaking its citations", async ({ page, request }) => {
+  const snapshot = newManuscript();
+  snapshot.references = [
+    { id: "chen2021", type: "article-journal", title: "Sampling Strategies for Bench Calibration",
+      author: [{ given: "Mira", family: "Chen" }], editor: [{ given: "Ana", family: "Ruiz" }],
+      issued: { "date-parts": [[2021]] }, "container-title": "Journal of Bench Science" },
+    { id: "silva2023", type: "article-journal", title: "Comparing Repeated Measurements Across Protocols",
+      author: [{ given: "Rafael", family: "Silva" }], issued: { "date-parts": [[2023]] } },
+  ];
+  snapshot.document = { type: "doc", content: [{ type: "paragraph", content: [
+    { type: "text", text: "As shown " },
+    { type: "citation", attrs: { items: [{ referenceId: "chen2021" }] } },
+    { type: "text", text: "." },
+  ] }] };
+  await reset(request, snapshot);
+  await page.goto("/");
+  const manuscript = page.getByRole("textbox", { name: "Manuscript" });
+  await manuscript.getByText("As shown").click();
+  await expect(manuscript).toContainText("(Chen, 2021)");
+
+  // The shortcut opens the library ready to filter.
+  await page.keyboard.press("ControlOrMeta+Alt+KeyC");
+  const library = page.getByRole("dialog", { name: "Reference library" });
+  await expect(library.getByLabel("Filter library")).toBeFocused();
+  await page.keyboard.type("calibration");
+  const results = library.getByRole("list", { name: "References" }).getByRole("listitem");
+  await expect(results.locator("strong")).toHaveText(["Sampling Strategies for Bench Calibration"]);
+
+  await library.getByRole("button", { name: "Edit Sampling Strategies for Bench Calibration" }).click();
+  const form = library.getByRole("form", { name: "Edit Sampling Strategies for Bench Calibration" });
+  await expect(form.getByLabel("Authors", { exact: false })).toHaveValue("Chen, Mira");
+  await expect(form.getByLabel("Date")).toHaveValue("2021");
+  await form.getByLabel("Title").fill("Sampling Strategies for Bench Calibration, Revised");
+  await form.getByLabel("Authors", { exact: false }).fill(["Chen, Mira", "Bench Consortium"].join("\n"));
+  await form.getByLabel("Date").fill("March 2022");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Enter the date as a year, or as YYYY-MM or YYYY-MM-DD.");
+  await form.getByLabel("Date").fill("2022-03");
+  await form.getByLabel("Pages").fill("12-19");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(library.getByText("Saved changes to Sampling Strategies for Bench Calibration, Revised.")).toBeVisible();
+  // The citation follows the edit.
+  await expect(manuscript).toContainText("(Chen & Bench Consortium, 2022)");
+
+  // Fields without a box, such as the editor, are kept, and show in the CSL JSON; the key cannot change.
+  await library.getByLabel("Filter library").fill("");
+  await library.getByRole("button", { name: "Edit Sampling Strategies for Bench Calibration, Revised" }).click();
+  const again = library.getByRole("form", { name: "Edit Sampling Strategies for Bench Calibration, Revised" });
+  await again.getByRole("button", { name: "Edit as CSL JSON" }).click();
+  const csl = again.getByLabel("CSL JSON");
+  await expect(csl).toHaveValue(/"editor"/u);
+  const json = await csl.inputValue();
+  await csl.fill(json.replace('"id": "chen2021"', '"id": "chen2022"'));
+  await again.getByRole("button", { name: "Save" }).click();
+  await expect(again.getByRole("alert")).toHaveText('Keep the citation key "chen2021" as the id, so citations stay linked.');
+  await csl.fill(json.replace('"Journal of Bench Science"', '"Bench Science"'));
+  await again.getByRole("button", { name: "Save" }).click();
+  await expect(again).toBeHidden();
+
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  const saved = await savedManuscript();
+  expect(saved.references[0]).toEqual({ id: "chen2021", type: "article-journal", title: "Sampling Strategies for Bench Calibration, Revised",
+    author: [{ family: "Chen", given: "Mira" }, { literal: "Bench Consortium" }], editor: [{ given: "Ana", family: "Ruiz" }],
+    issued: { "date-parts": [[2022, 3]] }, "container-title": "Bench Science", page: "12-19" });
+  expect(saved.references[1].id).toBe("silva2023");
+  expect(saved.document.content?.[0].content?.[1]).toEqual({ type: "citation", attrs: { items: [{ referenceId: "chen2021" }] } });
+});
+
 test("sets font size, text colour, and highlight", async ({ page, request }) => {
   await reset(request);
   await page.goto("/");

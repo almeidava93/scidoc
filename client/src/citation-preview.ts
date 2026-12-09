@@ -64,3 +64,16 @@ export function updateCitationPreview(editor: Editor, options: PreviewOptions) {
 export function getBibliography(editor: Editor) {
   return key.getState(editor.state)?.formatted.bibliography ?? "";
 }
+
+/** Each citation's formatted text, such as "(Silva, 2021)" or "[3]", by its position in the document. */
+export function citationTexts(editor: Editor) {
+  const preview = key.getState(editor.state);
+  const texts = new Map<number, string>();
+  let index = 0;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "citation") return;
+    const html = preview?.formatted.labels.get(index++);
+    if (html) texts.set(pos, new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() ?? "");
+  });
+  return texts;
+}

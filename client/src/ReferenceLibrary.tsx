@@ -2,6 +2,7 @@ import { type Editor, useEditorState } from "@tiptap/react";
 import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
 import { changeCitation, citationCount, type CitationTarget } from "./CitationNode.tsx";
+import { ReferenceEditor } from "./ReferenceEditor.tsx";
 import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
 import { WebpageEntry } from "./WebpageEntry.tsx";
@@ -45,10 +46,12 @@ function LocatorHelp() {
   );
 }
 
-export function ReferenceLibrary({ editor, references, onImport, onRemove, onClose, target }: {
+export function ReferenceLibrary({ editor, references, onImport, onRemove, onUpdate, onClose, target }: {
   editor: Editor;
   references: Reference[];
   onImport: (added: Reference[]) => void;
+  /** Replaces a library entry with an edited copy; its citation key stays the same. */
+  onUpdate: (reference: Reference) => void;
   /** Removes a reference from the library and from every citation of it. */
   onRemove: (referenceId: string) => void;
   onClose: () => void;
@@ -62,6 +65,8 @@ export function ReferenceLibrary({ editor, references, onImport, onRemove, onClo
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const filter = useRef<HTMLInputElement>(null);
   const results = searchReferences(references, query);
   // The panel is not modal, so follow the selection as the author moves around the manuscript.
   const canInsert = useEditorState({ editor, selector: ({ editor }) =>
@@ -70,7 +75,9 @@ export function ReferenceLibrary({ editor, references, onImport, onRemove, onClo
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.show();
-  }, []);
+    // Opened to cite, so typing filters the library straight away.
+    if (!target) filter.current?.focus();
+  }, [target]);
 
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -121,7 +128,7 @@ export function ReferenceLibrary({ editor, references, onImport, onRemove, onClo
         report={<ReportEntry references={references} onAdd={(reference) => { onImport([reference]); setQuery(""); }} />} />
       <div className="reference-fields">
         <label>Import bibliography<input type="file" accept=".bib,.bibtex,.ris,.json,.nbib,.xml" onChange={readFile} disabled={importing} /></label>
-        <label>Filter library<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, PMID, or key" /></label>
+        <label>Filter library<input ref={filter} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, author, year, DOI, PMID, or key" /></label>
       </div>
       {importing && <p role="status">Importing…</p>}
       {message && <p role="status">{message}</p>}
@@ -131,6 +138,17 @@ export function ReferenceLibrary({ editor, references, onImport, onRemove, onClo
         {results.map((reference) => {
           const { title, authors, year } = referenceInfo(reference);
           const checked = selection.some(({ referenceId }) => referenceId === reference.id);
+          if (editing === reference.id) {
+            return (
+              <li key={reference.id}>
+                <ReferenceEditor reference={reference} onCancel={() => setEditing(null)} onSave={(updated) => {
+                  onUpdate(updated);
+                  setEditing(null);
+                  setMessage(`Saved changes to ${referenceInfo(updated).title}.`);
+                }} />
+              </li>
+            );
+          }
           if (removing === reference.id) {
             const cited = citationCount(editor.state.doc, reference.id);
             return (
@@ -160,8 +178,12 @@ export function ReferenceLibrary({ editor, references, onImport, onRemove, onClo
                 }} />
                 <span><strong>{title}</strong><small>{[authors, year, reference.id].filter(Boolean).join(" · ")}</small></span>
               </label>
+              <button type="button" className="reference-delete" aria-label={`Edit ${title}`} title="Edit details"
+                disabled={!editor.isEditable} onClick={() => { setMessage(""); setRemoving(null); setEditing(reference.id); }}>
+                <Icon name="pencil" size={14} />
+              </button>
               <button type="button" className="reference-delete" aria-label={`Remove ${title} from the library`} title="Remove from library"
-                disabled={!editor.isEditable} onClick={() => { setMessage(""); setRemoving(reference.id); }}>
+                disabled={!editor.isEditable} onClick={() => { setMessage(""); setEditing(null); setRemoving(reference.id); }}>
                 <Icon name="trash" size={14} />
               </button>
             </li>

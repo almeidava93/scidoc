@@ -59,7 +59,7 @@ export const answerJSONSchema = {
   },
 } as const;
 
-function languageName(tag: string) {
+export function languageName(tag: string) {
   try {
     const [language, region] = tag.split("-");
     const name = new Intl.DisplayNames(["en"], { type: "language" }).of(language) ?? tag;

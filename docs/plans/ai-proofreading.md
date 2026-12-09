@@ -1,6 +1,6 @@
 # Plan: AI proofreading with any provider
 
-Status: phases 1 to 3 are built: connections, checking a selection or section, and checking the whole manuscript with an estimate, progress, and the AI suggestions panel, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **Tools → AI usage in this document**), priced from a bundled copy of LiteLLM's price list that **Update prices** can refresh. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
+Status: all four phases are built: connections, checking a selection or section, checking the whole manuscript with an estimate, progress, and the AI suggestions panel, and AI review comments with replies, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **Tools → AI usage in this document**), priced from a bundled copy of LiteLLM's price list that **Update prices** can refresh. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
 
 ## Goal
 
@@ -163,10 +163,10 @@ Each phase is its own PR:
 
 ## Decisions for you
 
-For review comments:
+For review comments (decided as proposed):
 
-- Whether replying in an AI thread asks the model automatically (proposed: yes, with a per-thread switch), or only when the user chooses **Ask AI**.
-- How much of the document a reply sends by default: the passage's section (proposed), or the whole manuscript.
+- Replying in an AI thread asks the model automatically, with a per-thread switch (**AI answers replies**); **Ask AI** works in any thread.
+- A reply sends the passage's section by default; a per-thread choice sends the whole manuscript instead.
 
 
 1. **Library:** the Vercel AI SDK (recommended) or hand-written adapters.
