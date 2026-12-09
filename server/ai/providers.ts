@@ -18,6 +18,16 @@ export interface ModelOption {
   name: string;
 }
 
+/**
+ * Newest first: by the release (or, for Ollama, install) date where the API gives one, otherwise
+ * by the version in the name, so gemini-3 comes before gemini-2.5.
+ */
+function newestFirst(models: (ModelOption & { date?: number })[]): ModelOption[] {
+  return models
+    .sort((a, b) => (b.date ?? 0) - (a.date ?? 0) || b.id.localeCompare(a.id, "en", { numeric: true }))
+    .map(({ id, name }) => ({ id, name }));
+}
+
 /** Listing models and testing are quick; a check of a few paragraphs can take a minute or two. */
 const timeout = 20_000;
 const checkTimeout = 180_000;
@@ -62,30 +72,31 @@ async function ollama<T>(connection: ResolvedConnection, path: string, init?: Re
 
 export async function listModels(connection: ResolvedConnection): Promise<ModelOption[]> {
   try {
-    const models: ModelOption[] = [];
+    const models: (ModelOption & { date?: number })[] = [];
     switch (connection.provider) {
       case "anthropic":
         for await (const model of anthropicClient(connection).models.list({ limit: 100 })) {
-          models.push({ id: model.id, name: model.display_name });
+          models.push({ id: model.id, name: model.display_name, date: Date.parse(model.created_at) || undefined });
         }
-        return models;
+        return newestFirst(models);
       case "openai":
       case "openai-compatible":
         for await (const model of openAIClient(connection).models.list()) {
           if (connection.provider === "openai" && notForText.test(model.id)) continue;
-          models.push({ id: model.id, name: model.id });
+          // Some compatible servers leave out or zero the date.
+          models.push({ id: model.id, name: model.id, date: model.created ? model.created * 1000 : undefined });
         }
-        return models.sort((a, b) => a.id.localeCompare(b.id));
+        return newestFirst(models);
       case "gemini":
         for await (const model of await geminiClient(connection).models.list({ config: { pageSize: 100 } })) {
           if (!model.name || !model.supportedActions?.includes("generateContent")) continue;
           const id = model.name.replace(/^models\//u, "");
           models.push({ id, name: model.displayName || id });
         }
-        return models;
+        return newestFirst(models);
       case "ollama": {
-        const { models: installed } = await ollama<{ models: { name: string }[] }>(connection, "/api/tags");
-        return installed.map(({ name }) => ({ id: name, name }));
+        const { models: installed } = await ollama<{ models: { name: string; modified_at?: string }[] }>(connection, "/api/tags");
+        return newestFirst(installed.map(({ name, modified_at }) => ({ id: name, name, date: modified_at ? Date.parse(modified_at) || undefined : undefined })));
       }
     }
   } catch (error) {

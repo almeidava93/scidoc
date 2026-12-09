@@ -32,7 +32,8 @@ test.beforeAll(async () => {
     }
     if (path === "/openai/v1/models") {
       if (request.headers.authorization !== `Bearer ${openAIKey}`) return json(401, { error: { message: "Incorrect API key provided", type: "invalid_request_error" } });
-      return json(200, { object: "list", data: ["gpt-test", "text-embedding-test", "tts-test"].map((id) => ({ id, object: "model", created: 0, owned_by: "test" })) });
+      return json(200, { object: "list", data: [["gpt-old", 1_600_000_000], ["text-embedding-test", 1_700_000_000], ["gpt-test", 1_780_000_000], ["tts-test", 0]]
+        .map(([id, created]) => ({ id, object: "model", created, owned_by: "test" })) });
     }
     if (path === "/gemini/v1/models" || path === "/gemini/v1beta/models") {
       if (request.headers["x-goog-api-key"] !== geminiKey) return json(400, { error: { code: 400, message: "API key not valid.", status: "INVALID_ARGUMENT" } });
@@ -41,7 +42,9 @@ test.beforeAll(async () => {
         { name: "models/embedding-test", displayName: "Embedding Test", supportedGenerationMethods: ["embedContent"] },
       ] });
     }
-    if (path === "/ollama/api/tags") return json(200, { models: [{ name: "llama-test:latest" }, { name: "qwen-test:7b" }] });
+    if (path === "/ollama/api/tags") {
+      return json(200, { models: [{ name: "qwen-test:7b", modified_at: "2026-03-01T10:00:00Z" }, { name: "llama-test:latest", modified_at: "2026-11-20T10:00:00Z" }] });
+    }
     if (path === "/gateway/v1/chat/completions") {
       if (request.headers["api-key"] !== gatewayHeader) return json(401, { error: { message: "missing api-key header" } });
       return json(200, { id: "chat-1", object: "chat.completion", created: 0, model: "house-model",
@@ -116,8 +119,9 @@ test("adds an Anthropic connection, keeps its key out of the page and the settin
   const edit = page.getByRole("dialog", { name: "Edit Anthropic" });
   await expect(edit.getByText("Saved in test memory store · ends in 7890")).toBeVisible();
   await expect(edit.getByLabel("API key")).toHaveValue("");
-  await expect(edit.locator("datalist option")).toHaveCount(1);
-  await edit.getByLabel("Name").fill("Claude");
+  await expect(edit.getByLabel("Model")).toHaveValue("claude-opus-5-5");
+  await expect(edit.getByLabel("Model").locator("option")).toHaveText(["Claude Opus 5.5 (claude-opus-5-5)", "Other: type a model name…"]);
+  await edit.getByLabel("Name", { exact: true }).fill("Claude");
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByRole("listitem", { name: "Claude" }).getByRole("button", { name: "Test" })).toBeVisible();
   await dialog.getByRole("listitem", { name: "Claude" }).getByRole("button", { name: "Test" }).click();
@@ -143,7 +147,17 @@ test("connects to Ollama on this computer and to an OpenAI-compatible gateway wi
   await form.getByLabel(/^Base URL/u).fill(`${base.replace("127.0.0.1", "localhost")}/ollama`);
   await form.getByRole("button", { name: "Load models" }).click();
   await expect(form.getByRole("status")).toHaveText("2 models available.");
-  await form.getByLabel("Model").fill("qwen-test:7b");
+  // Newest first: the model installed most recently leads the list.
+  await expect(form.getByLabel("Model").locator("option")).toHaveText(["Choose a model", "llama-test:latest", "qwen-test:7b", "Other: type a model name…"]);
+  await form.getByLabel("Model").selectOption("qwen-test:7b");
+  // A model the provider does not list can still be typed.
+  await form.getByLabel("Model").selectOption("Other: type a model name…");
+  await expect(form.getByLabel("Model")).toBeFocused();
+  await form.getByLabel("Model").fill("qwen-test:14b");
+  await form.getByRole("button", { name: "Choose from list" }).click();
+  await expect(form.getByLabel("Model")).toHaveValue("qwen-test:14b");
+  await expect(form.getByLabel("Model").locator("option").first()).toHaveText("qwen-test:14b (not in the provider's list)");
+  await form.getByLabel("Model").selectOption("qwen-test:7b");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByRole("listitem", { name: "Ollama" })).toContainText("On this computer");
 
@@ -182,7 +196,8 @@ test("lists only text models from OpenAI and Gemini, and refuses requests from o
     return { status: response.status(), body: await response.json() as { models?: { id: string; name: string }[]; error?: string } };
   };
   const openAI = await models({ name: "OpenAI", provider: "openai", baseUrl: `${base}/openai/v1`, apiKey: openAIKey });
-  expect(openAI.body.models).toEqual([{ id: "gpt-test", name: "gpt-test" }]);
+  // Text models only, newest first.
+  expect(openAI.body.models).toEqual([{ id: "gpt-test", name: "gpt-test" }, { id: "gpt-old", name: "gpt-old" }]);
   const gemini = await models({ name: "Gemini", provider: "gemini", baseUrl: `${base}/gemini`, apiKey: geminiKey });
   expect(gemini.body.models).toEqual([{ id: "gemini-test", name: "Gemini Test" }]);
   const wrong = await models({ name: "Gemini", provider: "gemini", baseUrl: `${base}/gemini`, apiKey: "AIzaWrongGeminiKey99999" });

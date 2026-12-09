@@ -564,7 +564,6 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ai-form textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 0.85rem; }
 .ai-key-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: -0.4rem 0 0.5rem; color: var(--muted); font-size: 0.8rem; }
 .ai-model { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.5rem; }
-.ai-model datalist { display: none; }
 .ai-model > button { margin-block: 0.75rem; }
 .link-button { padding: 0; border: 0; background: none; color: var(--accent-strong); text-decoration: underline; cursor: pointer; font: inherit; }
 .shortcuts-dialog h3 { margin: 1.1rem 0 0.35rem; color: var(--muted); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
