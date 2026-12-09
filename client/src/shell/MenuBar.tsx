@@ -4,7 +4,7 @@ import { Icon } from "./Icon.tsx";
 export type MenuItem =
   | { label: string; shortcut?: string; disabled?: boolean; checked?: boolean; onSelect: () => void }
   | { separator: true }
-  | { heading: string };
+  | { heading: string; note?: boolean };
 
 export type Menu = { label: string; items: MenuItem[] };
 

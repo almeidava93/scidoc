@@ -2,10 +2,10 @@ import { useCallback, useState } from "react";
 
 /** View settings belong to this browser, never to the manuscript. */
 export type Theme = "system" | "light" | "dark";
-export type ViewPreferences = { zoom: number; pageless: boolean; outline: boolean; theme: Theme };
+export type ViewPreferences = { zoom: number; pageless: boolean; outline: boolean; theme: Theme; proofing: boolean };
 
 const key = "scidoc-view";
-const defaults: ViewPreferences = { zoom: 100, pageless: false, outline: true, theme: "system" };
+const defaults: ViewPreferences = { zoom: 100, pageless: false, outline: true, theme: "system", proofing: true };
 const themes: Theme[] = ["system", "light", "dark"];
 export const zoomLevels = [50, 75, 90, 100, 110, 125, 150, 175, 200];
 
@@ -17,6 +17,7 @@ function read(): ViewPreferences {
       pageless: typeof stored.pageless === "boolean" ? stored.pageless : defaults.pageless,
       outline: typeof stored.outline === "boolean" ? stored.outline : defaults.outline,
       theme: themes.includes(stored.theme as Theme) ? stored.theme as Theme : defaults.theme,
+      proofing: typeof stored.proofing === "boolean" ? stored.proofing : defaults.proofing,
     };
   } catch {
     return defaults;

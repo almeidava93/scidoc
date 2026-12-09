@@ -44,6 +44,14 @@ Choose **Webpage** from the **Source** menu in **References** and enter a public
 
 Use **Filter library** to find a saved entry by title, author, year, journal, DOI, PMID, or citation key; punctuation and "et al." are ignored, so `Silva et al. (2023)` works. The bin button removes an entry from the library; if it is cited, SciDoc says how often and removes it from those citations too. Select one or more entries, add page, chapter, or section locators as needed, and choose **Insert citation**. The **Citation style** menu in the toolbar, or **References → Citation style**, formats citations and the bibliography. Click **Save** to keep the library, citation groups, and style with the manuscript.
 
+## Check spelling and grammar
+
+SciDoc checks English spelling and grammar as you type, with [Harper](https://writewithharper.com) (Apache-2.0). Harper ships with SciDoc and runs in the browser, so checking works offline and the text never leaves the computer. Spelling mistakes get a red wavy underline and grammar issues a blue one; right-click one for suggestions, **Ignore**, or **Add to dictionary**.
+
+- The checker follows **Tools → Document language**: American, British, Canadian, Australian, or Indian English. For other languages the browser's own spellcheck stays on.
+- Citations, cross-references, maths, code, and figure files are not checked. Acronyms, codes with digits (HbA1c, SGLT2), initials, and names and words from the reference library and author details are accepted.
+- The personal dictionary and the on/off setting (**Tools → Check spelling and grammar**) belong to this browser. Underlines are never saved, shared, or exported.
+
 ## Edit in two windows
 
 Save the manuscript, then choose **Open live draft**. Open the same live draft URL in a second browser window. The header shows the number of connected editors, and both windows share edits to the manuscript, metadata, citation style, and reference library.

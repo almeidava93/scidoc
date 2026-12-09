@@ -30,6 +30,7 @@ import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
 import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
 import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
+import { libraryWords, personalWords, Proofing, proofingDialect } from "./shell/proofing.ts";
 import { BlockHandle } from "./shell/BlockHandle.tsx";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
@@ -68,6 +69,7 @@ const extensions = [
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
   ManuscriptStructure,
+  Proofing,
   CitationPreview,
   SlashCommands,
   FindReplace,
@@ -190,7 +192,6 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         return false;
       },
       attributes: {
-        spellcheck: "true",
         "aria-label": "Manuscript",
         "aria-multiline": "true",
         role: "textbox",
@@ -201,6 +202,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   useEffect(() => {
     if (editor) updateCitationPreview(editor, { references, style: citationStyle });
   }, [editor, references, citationStyle]);
+
+  // Names and terms from the reference library and author details are not spelling mistakes.
+  const knownWords = useMemo(() => {
+    let people: { name: string; affiliations?: string[] }[] = [];
+    try { people = parseAuthors(authors); } catch { /* An unfinished edit; keep the library words. */ }
+    return [...personalWords(), ...libraryWords(references, people)];
+  }, [references, authors]);
+  useEffect(() => {
+    editor?.commands.setProofing({ enabled: view.proofing, language, words: knownWords });
+  }, [editor, view.proofing, language, knownWords]);
 
   useEffect(() => {
     if (live) return;
@@ -731,6 +742,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => updateField("citationStyle", style) })),
     ] },
     { label: "Tools", items: [
+      { label: proofingDialect(language) === null ? "Check spelling and grammar (English only)" : "Check spelling and grammar",
+        checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }) },
+      { separator: true },
       { heading: "Document language" },
       ...documentLanguages(language).map(([tag, name]) => ({ label: name, checked: language === tag,
         onSelect: () => updateField("language", tag) })),
