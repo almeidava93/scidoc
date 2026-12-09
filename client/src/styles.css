@@ -90,6 +90,12 @@
 /* Highlights keep their light colours, so their text stays dark. */
 :root:where([data-theme="dark"]) :is(.comment-anchor, .find-match) { color: #1f2321; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.comment-anchor, .find-match) { color: #1f2321; } }
+/* Highlighted text keeps the colour the author chose, unlightened, since it sits on a light highlight. */
+:root:where([data-theme="dark"]) mark[data-highlight] { color: var(--text-color, #1f2321); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) mark[data-highlight] { color: var(--text-color, #1f2321); } }
+/* Text colours are chosen for the white page of an export; on a dark page they are lightened to stay readable. */
+:root:where([data-theme="dark"]) .tiptap [data-text-color] { --text-color-view: color-mix(in srgb, var(--text-color) 55%, white); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tiptap [data-text-color] { --text-color-view: color-mix(in srgb, var(--text-color) 55%, white); } }
 
 * { box-sizing: border-box; }
 
@@ -300,6 +306,15 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .icon-button svg { display: block; }
 .text-button { display: inline-flex; align-items: center; gap: 0.35rem; }
 .style-select { width: 8.25rem; }
+.size-select { width: 3.6rem; }
+.color-button { position: relative; }
+.color-bar { position: absolute; inset: auto 0.45rem 0.2rem; height: 3px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--border); }
+.color-menu { z-index: 40; display: grid; gap: 0.5rem; padding: 0.6rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-pop); }
+.color-none { justify-self: stretch; font-size: 0.85rem; }
+.color-swatches { display: grid; grid-template-columns: repeat(4, 1.75rem); gap: 0.35rem; }
+.color-swatch { width: 1.75rem; min-height: 1.75rem; padding: 0; border: 1px solid #0003; border-radius: 6px; }
+.color-swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(mark[data-highlight]) { padding: 0 0.05em; border-radius: 2px; color: inherit; }
 .reference-select { max-width: 10rem; }
 .citation-style-select { max-width: 12rem; color: var(--accent-strong); }
 
@@ -579,7 +594,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .webpage-entry { margin-block-start: 1rem; }
 .reference-results { max-height: min(20rem, 40dvh); overflow: auto; padding: 0; margin: 0; list-style: none; }
 .reference-results li { border-bottom: 1px solid var(--border); }
-.reference-results label { display: flex; gap: 0.6rem; padding-block: 0.55rem; cursor: pointer; }
+.reference-results label { display: flex; flex: 1; min-width: 0; gap: 0.6rem; padding-block: 0.55rem; cursor: pointer; }
 .reference-results small { display: block; margin-top: 0.15rem; color: var(--muted); }
 .pubmed-search { margin-top: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
 .pubmed-form { display: flex; align-items: end; gap: 0.5rem; }
@@ -778,7 +793,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   .page { width: auto; min-height: 0; padding: 0; box-shadow: none; zoom: 1; }
   .document-header { border-bottom: 0; }
   .author-chip { border: 0; background: none; padding: 0; }
-  .author-chip button, .author-input { display: none; }
+  .author-chip button:not(.author-name), .author-input { display: none; }
 }
 
 /* Comments: anchors in the text, cards in the margin rail and the comments panel */
@@ -929,3 +944,27 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
     --border-strong: #cdd6cf;
   }
 }
+
+/* Author details and library removal (after the generic form rules they refine) */
+.author-chip .author-name { display: inline; width: auto; padding: 0 0.15rem; border-radius: 4px; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.author-chip .author-name:where(:hover:not(:disabled)) { text-decoration: underline; }
+.author-name sup { margin-inline-start: 0.1em; color: var(--accent); font-size: 0.7em; }
+.affiliation-list { margin: 0.45rem 0 0; padding-inline-start: 1.4rem; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.author-dialog { width: min(36rem, calc(100vw - 2rem)); }
+.author-dialog form { margin: 0; }
+.author-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); column-gap: 0.75rem; }
+.author-affiliations { display: grid; gap: 0.4rem; margin: 0.5rem 0; padding: 0; border: 0; }
+.author-affiliations legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.875rem; }
+.add-affiliation { justify-self: start; }
+.author-affiliation { display: flex; align-items: center; gap: 0.35rem; }
+.affiliation-remove { display: grid; place-items: center; width: 1.9rem; min-height: 1.9rem; padding: 0; color: var(--muted); }
+.small-dialog .author-corresponding { display: flex; align-items: center; gap: 0.5rem; color: var(--text); }
+.small-dialog .author-corresponding input { width: auto; }
+.author-dialog-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1rem; }
+.author-dialog-footer .spacer { flex: 1; }
+.reference-row, .reference-remove { display: flex; align-items: center; gap: 0.4rem; }
+.reference-delete { display: grid; place-items: center; flex: none; width: 1.9rem; min-height: 1.9rem; padding: 0; color: var(--muted); opacity: 0.55; }
+.reference-delete:where(:hover:not(:disabled)) { color: var(--danger); }
+.reference-row:where(:hover, :focus-within) .reference-delete { opacity: 1; }
+.reference-remove { padding: 0.55rem; background: var(--danger-soft); }
+.reference-remove > span { flex: 1; min-width: 0; }

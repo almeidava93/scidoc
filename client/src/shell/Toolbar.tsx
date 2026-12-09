@@ -4,6 +4,7 @@ import { type CitationStyle, citationStyleSchema } from "../../../shared/manuscr
 import { getTargets } from "../structure.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 import { mod } from "./MenuBar.tsx";
+import { TextFormattingControls } from "./TextFormatting.tsx";
 
 export const citationStyleLabels: Record<CitationStyle, string> = {
   apa: "APA (author–date)",
@@ -96,6 +97,9 @@ export function Toolbar({ editor, disabled, citationStyle, onCitationStyle, open
         <ToolButton icon="superscript" label="Superscript" shortcut={`${mod}.`} active={state.superscript} onClick={() => run().toggleMark("superscript").run()} />
         <ToolButton icon="subscript" label="Subscript" shortcut={`${mod},`} active={state.subscript} onClick={() => run().toggleMark("subscript").run()} />
         <ToolButton icon="clear" label="Clear formatting" shortcut={`${mod}\\`} onClick={() => run().unsetAllMarks().run()} />
+      </div>
+      <div className="toolbar-group">
+        <TextFormattingControls editor={editor} />
       </div>
       <div className="toolbar-group">
         <ToolButton icon="link" label="Link" shortcut={`${mod}K`} active={state.link} onClick={openLink} />

@@ -3,6 +3,7 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import { NodeSelection } from "@tiptap/pm/state";
 import { Icon, type IconName } from "./Icon.tsx";
 import { mod } from "./MenuBar.tsx";
+import { highlightColors } from "./TextFormatting.tsx";
 
 const noInlineFormatting = ["codeBlock", "equation"];
 
@@ -29,6 +30,7 @@ export function SelectionMenu({ editor, scrollTarget, openLink, openReferences, 
       underline: editor.isActive("underline"),
       strike: editor.isActive("strike"),
       code: editor.isActive("code"),
+      highlight: editor.isActive("highlight"),
       link: editor.isActive("link"),
     }),
   });
@@ -47,6 +49,8 @@ export function SelectionMenu({ editor, scrollTarget, openLink, openReferences, 
       <MenuButton icon="underline" label="Underline" shortcut={`${mod}U`} active={state.underline} onClick={() => run().toggleUnderline().run()} />
       <MenuButton icon="strike" label="Strikethrough" active={state.strike} onClick={() => run().toggleStrike().run()} />
       <MenuButton icon="code" label="Inline code" active={state.code} onClick={() => run().toggleCode().run()} />
+      <MenuButton icon="highlight" label="Highlight" shortcut={`${mod}Shift+H`} active={state.highlight}
+        onClick={() => run().toggleMark("highlight", { color: highlightColors[0][1] }).run()} />
       <span className="floating-menu-divider" />
       <MenuButton icon="link" label="Link" shortcut={`${mod}K`} active={state.link} onClick={openLink} />
       <MenuButton icon="references" label="Cite" onClick={() => {

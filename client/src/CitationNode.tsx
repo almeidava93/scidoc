@@ -19,6 +19,35 @@ export function changeCitation(editor: Editor, target: CitationTarget, items: Ci
   });
 }
 
+/** How many citations in the manuscript cite a reference. */
+export function citationCount(doc: Node, referenceId: string) {
+  let count = 0;
+  doc.descendants((node) => {
+    if (node.type.name === "citation" && (node.attrs.items as CitationItem[]).some((item) => item.referenceId === referenceId)) count++;
+  });
+  return count;
+}
+
+/**
+ * Takes a reference out of every citation in one step that undo reverses. A citation left with
+ * no references is deleted.
+ */
+export function removeCitationsOf(editor: Editor, referenceId: string) {
+  return editor.commands.command(({ tr }) => {
+    const found: { pos: number; node: Node }[] = [];
+    tr.doc.descendants((node, pos) => {
+      if (node.type.name === "citation" && (node.attrs.items as CitationItem[]).some((item) => item.referenceId === referenceId)) found.push({ pos, node });
+    });
+    // From the end, so earlier positions stay valid.
+    for (const { pos, node } of found.reverse()) {
+      const items = (node.attrs.items as CitationItem[]).filter((item) => item.referenceId !== referenceId);
+      if (items.length) tr.setNodeMarkup(pos, undefined, { ...node.attrs, items });
+      else tr.delete(pos, pos + node.nodeSize);
+    }
+    return true;
+  });
+}
+
 export function CitationNode({ node, decorations, getPos, editor }: NodeViewProps) {
   const edit = useContext(CitationEdit);
   const [open, setOpen] = useState(false);

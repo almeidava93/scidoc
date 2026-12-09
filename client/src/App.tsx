@@ -6,11 +6,11 @@ import UniqueID from "@tiptap/extension-unique-id";
 import Collaboration, { isChangeOrigin } from "@tiptap/extension-collaboration";
 import DOMPurify from "dompurify";
 import type { YMapEvent } from "yjs";
-import { Citation, citationStyleSchema, currentSchemaVersion, languageTag, manuscriptExtensions, type ManuscriptSnapshot, type Reference } from "../../shared/manuscript.ts";
+import { Citation, citationStyleSchema, currentSchemaVersion, languageTag, manuscriptExtensions, type ManuscriptSnapshot, parseAuthors, type Reference } from "../../shared/manuscript.ts";
 import { documentLanguages } from "./shell/languages.ts";
 import { editInlineMath, FootnoteNode, InlineMathDialog, InlineMathNode, insertFootnote, SubscriptMark, SuperscriptMark } from "./shell/scientific.tsx";
 import { liveBody, liveDraft } from "../../shared/live-draft.ts";
-import { CitationEdit, CitationNode, type CitationTarget } from "./CitationNode.tsx";
+import { CitationEdit, CitationNode, type CitationTarget, removeCitationsOf } from "./CitationNode.tsx";
 import { CitationPreview, getBibliography, updateCitationPreview } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
@@ -23,6 +23,7 @@ import { Profiles } from "./Profiles.tsx";
 import { projectFile, rememberProjectFile, type ProjectFileHandle } from "./project-file.ts";
 import { Placeholder } from "@tiptap/extensions";
 import { AuthorsField } from "./shell/AuthorsField.tsx";
+import { highlightColors, stepFontSize } from "./shell/TextFormatting.tsx";
 import { Icon } from "./shell/Icon.tsx";
 import { LinkDialog } from "./shell/LinkDialog.tsx";
 import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
@@ -100,7 +101,8 @@ type Panel = "versions" | "profiles" | "comments";
 function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedManuscript; live?: LiveSession; workspaceStatus: string }) {
   const [etag, setEtag] = useState(initial.etag);
   const [title, setTitle] = useState(initial.snapshot.metadata.title);
-  const [authors, setAuthors] = useState(initial.snapshot.metadata.authors.join("\n"));
+  // Authors are kept as JSON text, the form a live draft stores them in (see parseAuthors).
+  const [authors, setAuthors] = useState(JSON.stringify(initial.snapshot.metadata.authors));
   const [abstract, setAbstract] = useState(initial.snapshot.metadata.abstract);
   const [references, setReferences] = useState(initial.snapshot.references);
   const [citationStyle, setCitationStyle] = useState(initial.snapshot.citationStyle ?? "apa");
@@ -214,7 +216,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     const snapshot: ManuscriptSnapshot = {
       schemaVersion: currentSchemaVersion,
       citationStyle,
-      metadata: { title, authors: authors.split("\n").map((author) => author.trim()).filter(Boolean), abstract, language },
+      metadata: { title, authors: parseAuthors(authors), abstract, language },
       document: editor.getJSON(), references,
     };
     const body = JSON.stringify({ baseEtag: etag, savedAt: new Date().toISOString(), snapshot });
@@ -289,6 +291,17 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     markDirty();
   }
 
+  /** Removes a reference from the library and from every citation of it, as one undoable step in the text. */
+  function removeReference(referenceId: string) {
+    if (editor) removeCitationsOf(editor, referenceId);
+    if (document) {
+      liveDraft(document).references.delete(referenceId);
+      return;
+    }
+    setReferences((current) => current.filter((reference) => reference.id !== referenceId));
+    markDirty();
+  }
+
   /**
    * Saves the manuscript. An automatic save only writes `manuscript.json` and never locks the editor;
    * a save the user asks for (Ctrl+S, Save) also updates a linked .scidoc project file.
@@ -304,7 +317,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       citationStyle,
       metadata: {
         title,
-        authors: authors.split("\n").map((author) => author.trim()).filter(Boolean),
+        authors: parseAuthors(authors),
         abstract,
         language,
       },
@@ -495,7 +508,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   function restoreRecovery() {
     if (!recovery || !editor) return;
     setTitle(recovery.snapshot.metadata.title);
-    setAuthors(recovery.snapshot.metadata.authors.join("\n"));
+    setAuthors(JSON.stringify(recovery.snapshot.metadata.authors));
     setAbstract(recovery.snapshot.metadata.abstract);
     setCitationStyle(recovery.snapshot.citationStyle ?? "apa");
     setLanguage(recovery.snapshot.metadata.language);
@@ -705,6 +718,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Bulleted list", shortcut: `${mod}Shift+8`, onSelect: () => run()?.toggleBulletList().run() },
       { label: "Numbered list", shortcut: `${mod}Shift+7`, onSelect: () => run()?.toggleOrderedList().run() },
       { separator: true },
+      { label: "Highlight", shortcut: `${mod}Shift+H`, onSelect: () => run()?.toggleMark("highlight", { color: highlightColors[0][1] }).run() },
+      { label: "Increase font size", shortcut: `${mod}Shift+>`, onSelect: () => editor && stepFontSize(editor, 1) },
+      { label: "Decrease font size", shortcut: `${mod}Shift+<`, onSelect: () => editor && stepFontSize(editor, -1) },
       { label: "Clear formatting", shortcut: `${mod}\\`, onSelect: () => run()?.unsetAllMarks().run() },
     ] },
     { label: "References", items: [
@@ -820,7 +836,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         void openProject(event.target.files?.[0]);
         event.target.value = "";
       }} />
-      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences}
+      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences} onRemove={removeReference}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {panel === "versions" && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}

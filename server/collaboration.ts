@@ -43,7 +43,7 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
         const { settings, references } = liveDraft(document);
         settings.set("title", snapshot.metadata.title);
         settings.set("abstract", snapshot.metadata.abstract);
-        settings.set("authors", snapshot.metadata.authors.join("\n"));
+        settings.set("authors", JSON.stringify(snapshot.metadata.authors));
         settings.set("citationStyle", snapshot.citationStyle ?? "apa");
         settings.set("language", snapshot.metadata.language);
         settings.set("savedVersion", etag);

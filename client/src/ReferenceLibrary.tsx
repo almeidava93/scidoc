@@ -1,11 +1,12 @@
 import { type Editor, useEditorState } from "@tiptap/react";
 import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import type { CitationItem, Reference } from "../../shared/manuscript.ts";
-import { changeCitation, type CitationTarget } from "./CitationNode.tsx";
+import { changeCitation, citationCount, type CitationTarget } from "./CitationNode.tsx";
 import { PubMedSearch } from "./PubMedSearch.tsx";
 import { referenceInfo, searchReferences } from "./references.ts";
 import { WebpageEntry } from "./WebpageEntry.tsx";
 import { ReportEntry } from "./ReportEntry.tsx";
+import { Icon } from "./shell/Icon.tsx";
 
 function LocatorHelp() {
   const description = useId();
@@ -44,10 +45,12 @@ function LocatorHelp() {
   );
 }
 
-export function ReferenceLibrary({ editor, references, onImport, onClose, target }: {
+export function ReferenceLibrary({ editor, references, onImport, onRemove, onClose, target }: {
   editor: Editor;
   references: Reference[];
   onImport: (added: Reference[]) => void;
+  /** Removes a reference from the library and from every citation of it. */
+  onRemove: (referenceId: string) => void;
   onClose: () => void;
   target?: CitationTarget;
 }) {
@@ -58,6 +61,7 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
   const [message, setMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [removing, setRemoving] = useState<string | null>(null);
   const results = searchReferences(references, query);
   // The panel is not modal, so follow the selection as the author moves around the manuscript.
   const canInsert = useEditorState({ editor, selector: ({ editor }) =>
@@ -127,8 +131,26 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
         {results.map((reference) => {
           const { title, authors, year } = referenceInfo(reference);
           const checked = selection.some(({ referenceId }) => referenceId === reference.id);
+          if (removing === reference.id) {
+            const cited = citationCount(editor.state.doc, reference.id);
+            return (
+              <li key={reference.id} className="reference-remove">
+                <span>
+                  <strong>Remove “{title}” from the library?</strong>
+                  <small>{cited ? `It is cited ${cited === 1 ? "once" : `${cited} times`}. Those citations are removed from the text too.` : "It is not cited in the manuscript."}</small>
+                </span>
+                <button type="button" className="danger-button" onClick={() => {
+                  onRemove(reference.id);
+                  setSelection((current) => current.filter(({ referenceId }) => referenceId !== reference.id));
+                  setRemoving(null);
+                  setMessage(`Removed ${title}.`);
+                }}>Remove</button>
+                <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
+              </li>
+            );
+          }
           return (
-            <li key={reference.id}>
+            <li key={reference.id} className="reference-row">
               <label>
                 <input type="checkbox" checked={checked} onChange={(event) => {
                   const selected = event.target.checked;
@@ -138,6 +160,10 @@ export function ReferenceLibrary({ editor, references, onImport, onClose, target
                 }} />
                 <span><strong>{title}</strong><small>{[authors, year, reference.id].filter(Boolean).join(" · ")}</small></span>
               </label>
+              <button type="button" className="reference-delete" aria-label={`Remove ${title} from the library`} title="Remove from library"
+                disabled={!editor.isEditable} onClick={() => { setMessage(""); setRemoving(reference.id); }}>
+                <Icon name="trash" size={14} />
+              </button>
             </li>
           );
         })}

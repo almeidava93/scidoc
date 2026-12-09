@@ -11,6 +11,7 @@ import { loadManuscript } from "./manuscript.ts";
 import { loadExportProfile, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { toPandoc } from "./pandoc.ts";
 import { updateableWordFields } from "./word-fields.ts";
+import { styleWordDocument } from "./house-style.ts";
 import { cslReference } from "./csl-reference.ts";
 import { bibliographyFile, bibliographyKeys, latexBibliographyStyle } from "./latex-bibliography.ts";
 
@@ -64,12 +65,12 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
     // The LaTeX bundle keeps live citations: \autocite or \citep commands that resolve against references.bib.
     const mode = profile.latexCitations ?? "biblatex";
     const keys = bibliographyKeys(references);
-    const { document, assets } = toPandoc(snapshot, version, false, (id) => keys.get(id) ?? id);
+    const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
+    const { document, assets } = toPandoc(snapshot, version, false, (id) => keys.get(id) ?? id, "latex", !template);
     await stageFigures(workspace, directory, assets);
     await writeFile(join(directory, "references.bib"), bibliographyFile(references, keys, mode));
     const bibliographyStyle = profile.latexBibliographyStyle
       ?? latexBibliographyStyle(mode, style, customCsl ? await readFile(customCsl, "utf8") : undefined);
-    const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
     await run("pandoc", ["--from=json", "--standalone", `--${mode}`, "--bibliography=references.bib",
       `--metadata=biblio-style:${bibliographyStyle}`, "--to=latex", "--output=main.tex",
       ...(template ? [`--template=${template}`] : [])], directory, JSON.stringify(document));
@@ -78,7 +79,10 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
     return zipSync(Object.fromEntries(files), { level: 0 });
   }
 
-  const { document, assets } = toPandoc(snapshot, version, format === "docx");
+  const template = format === "pdf" && profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
+  const reference = format === "docx" && profile.wordReference && await profileFile(workspace, profile.wordReference, [".docx"]);
+  const { document, assets, runStyles } = toPandoc(snapshot, version, format === "docx", undefined,
+    format === "docx" ? "docx" : "latex", format === "pdf" && !template);
   await stageFigures(workspace, directory, assets);
   await writeFile(join(directory, "references.json"), JSON.stringify(references, null, 2));
   let csl = customCsl;
@@ -95,12 +99,12 @@ async function exportManuscript(workspace: string, directory: string, format: Fo
   const input = JSON.stringify(document);
   const flags = ["--from=json", "--standalone", "--citeproc", "--bibliography=references.json", `--csl=${csl}`];
   if (format === "docx") {
-    const reference = profile.wordReference && await profileFile(workspace, profile.wordReference, [".docx"]);
     await run("pandoc", [...flags, "--to=docx", "--output=manuscript.docx", ...(reference ? [`--reference-doc=${reference}`] : [])], directory, input);
-    return updateableWordFields(await readFile(join(directory, "manuscript.docx")), snapshot);
+    // SciDoc's house style applies unless the profile brings its own reference document.
+    const styled = styleWordDocument(await readFile(join(directory, "manuscript.docx")), { runStyles, house: !reference });
+    return updateableWordFields(Buffer.from(styled), snapshot);
   }
 
-  const template = profile.latexTemplate && await profileFile(workspace, profile.latexTemplate, [".latex", ".tex"]);
   // Tectonic bundles no Biber, so the PDF keeps citeproc-rendered citations.
   await run("pandoc", [...flags, "--to=latex", "--output=main.tex", ...(template ? [`--template=${template}`] : [])], directory, input);
   await run("tectonic", ["--untrusted", "main.tex"], directory);
