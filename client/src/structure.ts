@@ -1,3 +1,4 @@
+import { tableLabelSpec } from "./shell/tableView.ts";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
@@ -33,10 +34,12 @@ function structure(doc: DocumentNode) {
   for (const target of targets.values()) {
     const node = doc.nodeAt(target.pos);
     if (!node) continue;
-    decorations.push(Decoration.node(target.pos, target.pos + node.nodeSize, { id: targetAnchor(target.id) }));
+    // A table draws its own number and caption line, from the label passed here.
+    decorations.push(Decoration.node(target.pos, target.pos + node.nodeSize, { id: targetAnchor(target.id) },
+      target.kind === "table" ? { [tableLabelSpec]: target.label } : undefined));
+    if (target.kind === "table") continue;
     const section = target.kind === "heading";
-    const text = section ? target.number
-      : target.kind === "table" && target.title ? `${target.label}. ${target.title}` : target.label;
+    const text = section ? target.number : target.label;
     decorations.push(Decoration.widget(target.pos + (section ? 1 : 0), () => {
       const label = globalThis.document.createElement(section ? "span" : "div");
       label.className = section ? "section-number" : "target-number";

@@ -137,7 +137,8 @@ test("filters the library by author and year and removes a cited reference", asy
     ["Chen", ["Sampling Strategies for Bench Calibration"]],
     ["Silva et al. (2023)", ["Comparing Repeated Measurements Across Protocols"]],
     ["2021", ["Sampling Strategies for Bench Calibration"]],
-    ["202", ["Sampling Strategies for Bench Calibration", "Comparing Repeated Measurements Across Protocols"]],
+    // The newest reference comes first.
+    ["202", ["Comparing Repeated Measurements Across Protocols", "Sampling Strategies for Bench Calibration"]],
     ["bench science", ["Sampling Strategies for Bench Calibration"]],
     ["Chen 2023", []],
   ] as const) {
@@ -145,6 +146,15 @@ test("filters the library by author and year and removes a cited reference", asy
     await expect(results.locator("strong")).toHaveText([...titles]);
   }
   await filter.fill("");
+
+  // A reference added to the library goes to the top of the list, ready to cite.
+  await library.getByLabel("Import bibliography").setInputFiles({ name: "new.bib", mimeType: "application/x-bibtex",
+    buffer: Buffer.from("@article{ortiz2024, title={Newest Field Notes}, author={Ortiz, Ana}, journal={Notes}, year={2024}}") });
+  await expect(library.getByText("Imported 1 reference.")).toBeVisible();
+  await expect(results.locator("strong")).toHaveText(["Newest Field Notes", "Comparing Repeated Measurements Across Protocols", "Sampling Strategies for Bench Calibration"]);
+  await library.getByRole("button", { name: "Remove Newest Field Notes from the library" }).click();
+  await library.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(results).toHaveCount(2);
 
   await library.getByRole("button", { name: "Remove Sampling Strategies for Bench Calibration from the library" }).click();
   await expect(library.getByText("It is cited 2 times. Those citations are removed from the text too.")).toBeVisible();

@@ -1,15 +1,11 @@
 import { type Editor, useEditorState } from "@tiptap/react";
+import { currentTable, tableCommands, hasHeaderColumn, hasHeaderRow } from "./tableActions.ts";
+import { ToolButton } from "./Toolbar.tsx";
 
-function currentTable(editor: Editor) {
-  const { $from } = editor.state.selection;
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const node = $from.node(depth);
-    if (node.type.name === "table") return node;
-  }
-  return null;
-}
-
-/** Contextual table controls, shown while the cursor is in a table (like Word's Table Layout tab). */
+/**
+ * Table controls, shown while the cursor is in a table, as icons with their names on hover like Google
+ * Docs, so they fit on one line. The caption is edited above the table itself.
+ */
 export function TableToolbar({ editor }: { editor: Editor }) {
   const state = useEditorState({
     editor,
@@ -18,42 +14,41 @@ export function TableToolbar({ editor }: { editor: Editor }) {
       if (!table) return null;
       const can = editor.can();
       return {
-        caption: String(table.attrs.caption ?? ""),
         mergeCells: can.mergeCells(),
         splitCell: can.splitCell(),
         deleteRow: can.deleteRow(),
         deleteColumn: can.deleteColumn(),
-        header: table.firstChild?.firstChild?.type.name === "tableHeader",
+        headerRow: hasHeaderRow(table),
+        headerColumn: hasHeaderColumn(table),
       };
     },
   });
   if (!state) return null;
-  const run = () => editor.chain().focus();
+  const run = tableCommands(editor);
 
   return (
-    <fieldset className="table-toolbar">
+    <fieldset className="table-toolbar" aria-label="Table">
       <legend>Table</legend>
       <div className="toolbar-group">
-        <button type="button" onClick={() => run().addRowBefore().run()}>Row above</button>
-        <button type="button" onClick={() => run().addRowAfter().run()}>Row below</button>
-        <button type="button" onClick={() => run().addColumnBefore().run()}>Column left</button>
-        <button type="button" onClick={() => run().addColumnAfter().run()}>Column right</button>
+        <ToolButton icon="rowAbove" label="Insert row above" onClick={() => run.addRowBefore()} />
+        <ToolButton icon="rowBelow" label="Insert row below" onClick={() => run.addRowAfter()} />
+        <ToolButton icon="columnLeft" label="Insert column left" onClick={() => run.addColumnBefore()} />
+        <ToolButton icon="columnRight" label="Insert column right" onClick={() => run.addColumnAfter()} />
       </div>
       <div className="toolbar-group">
-        <button type="button" disabled={!state.deleteRow} onClick={() => run().deleteRow().run()}>Delete row</button>
-        <button type="button" disabled={!state.deleteColumn} onClick={() => run().deleteColumn().run()}>Delete column</button>
+        <ToolButton icon="deleteRow" label="Delete row" disabled={!state.deleteRow} onClick={() => run.deleteRow()} />
+        <ToolButton icon="deleteColumn" label="Delete column" disabled={!state.deleteColumn} onClick={() => run.deleteColumn()} />
       </div>
       <div className="toolbar-group">
-        <button type="button" aria-pressed={state.header} onClick={() => run().toggleHeaderRow().run()}>Header row</button>
-        <button type="button" disabled={!state.mergeCells} onClick={() => run().mergeCells().run()}>Merge cells</button>
-        <button type="button" disabled={!state.splitCell} onClick={() => run().splitCell().run()}>Split cell</button>
+        <ToolButton icon="mergeCells" label="Merge cells" disabled={!state.mergeCells} onClick={() => run.mergeCells()} />
+        <ToolButton icon="splitCell" label="Split cell" disabled={!state.splitCell} onClick={() => run.splitCell()} />
       </div>
-      <label className="table-caption">Caption
-        <input value={state.caption} placeholder="Describe the table" onChange={(event) =>
-          editor.chain().updateAttributes("table", { caption: event.target.value }).run()} />
-      </label>
       <div className="toolbar-group">
-        <button type="button" className="danger-button" onClick={() => run().deleteTable().run()}>Delete table</button>
+        <ToolButton icon="headerRow" label="Header row" active={state.headerRow} onClick={() => run.toggleHeaderRow()} />
+        <ToolButton icon="headerColumn" label="Header column" active={state.headerColumn} onClick={() => run.toggleHeaderColumn()} />
+      </div>
+      <div className="toolbar-group">
+        <ToolButton icon="trash" label="Delete table" onClick={() => run.deleteTable()} />
       </div>
     </fieldset>
   );

@@ -15,6 +15,24 @@ const field = (instruction: string, cached: string) => [
   '<w:r><w:fldChar w:fldCharType="end" /></w:r>',
 ].join("");
 
+/** Makes every run bold, field results included, so the number stays bold when Word updates it. */
+const bold = (runs: string) => runs.replaceAll("<w:r>", "<w:r><w:rPr><w:b /><w:bCs /></w:rPr>");
+
+/**
+ * A cross-reference's number looks like a link. Word drops character styles from a REF field's result
+ * when it updates the field, so the link's colour and underline are also set directly: CHARFORMAT gives
+ * the result the field code's formatting instead of copying the bold of the caption it points to.
+ */
+function linkStyled(runs: string, look: string) {
+  return runs.replaceAll("<w:r>", `<w:r><w:rPr><w:rStyle w:val="Hyperlink" />${look}</w:rPr>`);
+}
+
+/** The colour and underline of the Hyperlink style, from the export's own styles. */
+function linkLook(styles: string) {
+  const style = /<w:style\b[^>]*w:styleId="Hyperlink"[^>]*>[\s\S]*?<\/w:style>/u.exec(styles)?.[0] ?? "";
+  return [/<w:color\b[^>]*\/>/u.exec(style)?.[0], /<w:u\b[^>]*\/>/u.exec(style)?.[0]].filter(Boolean).join("");
+}
+
 function numberedField(target: Target, parent?: Target) {
   if (target.appendix && target.kind === "heading" && target.level === 1) {
     // Appendices count A, B, C in a sequence of their own, apart from the body's sections.
@@ -43,6 +61,15 @@ function replaceNumber(paragraph: string, target: Target, numeric: string) {
   if (target.kind === "heading") {
     return paragraph.replace(pattern, (_match, open: string) => `${open}</w:t></w:r>${numeric}<w:r><w:t xml:space="preserve"> `);
   }
+  if (target.kind === "figure" || target.kind === "table") {
+    // A caption's label is bold, as in the PDF: "Table 1." then the caption in plain text.
+    const name = `${target.kind[0].toUpperCase()}${target.kind.slice(1)}`;
+    const caption = new RegExp(`<w:r>(<w:t[^>]*>)${name} ${escaped}(\\.?)`, "u");
+    if (caption.test(paragraph)) {
+      return paragraph.replace(caption, (_match, open: string, period: string) => `${bold(`<w:r><w:t xml:space="preserve">${name} </w:t></w:r>${numeric}`)}`
+        + `${period ? bold(`<w:r><w:t>${period}</w:t></w:r>`) : ""}<w:r>${open.replace(/^<w:t>/u, '<w:t xml:space="preserve">')}`);
+    }
+  }
   return paragraph.replace(pattern, (_match, open: string) => `${open}</w:t></w:r>${numeric}<w:r><w:t xml:space="preserve">`);
 }
 
@@ -51,6 +78,7 @@ export function updateableWordFields(docx: Buffer, snapshot: ManuscriptSnapshot)
   const xml = members["word/document.xml"];
   if (!xml) throw new Error("The Word export has no document body.");
   let document = strFromU8(xml);
+  const look = linkLook(members["word/styles.xml"] ? strFromU8(members["word/styles.xml"]) : "");
   const targets = [...collectTargets(manuscriptDocument(snapshot.document)).values()];
   let bookmarkId = Math.max(0, ...[...document.matchAll(/<w:bookmarkStart\b[^>]*w:id="(\d+)"/gu)].map((match) => Number(match[1]))) + 1;
   const ancestors: Partial<Record<1 | 2 | 3, Target>> = {};
@@ -93,7 +121,7 @@ export function updateableWordFields(docx: Buffer, snapshot: ManuscriptSnapshot)
     // "Section", "Appendix", "Figure" and so on: the label without its number.
     const kind = target.label.slice(0, -target.number.length).trim();
     const display = target.label;
-    document = document.replace(pattern, `<w:hyperlink w:anchor="${anchor}"><w:r><w:rPr><w:rStyle w:val="Hyperlink" /></w:rPr><w:t xml:space="preserve">${kind} </w:t></w:r>${field(`REF ${numberBookmark(target.id)} \\h`, target.number)}</w:hyperlink>`);
+    document = document.replace(pattern, `<w:hyperlink w:anchor="${anchor}"><w:r><w:rPr><w:rStyle w:val="Hyperlink" /></w:rPr><w:t xml:space="preserve">${kind} </w:t></w:r>${linkStyled(field(`REF ${numberBookmark(target.id)} \\h \\* CHARFORMAT`, target.number), look)}</w:hyperlink>`);
     if (document.includes(`<w:hyperlink w:anchor="${anchor}">`) && !document.includes(`REF ${numberBookmark(target.id)}`)) {
       throw new Error(`Word export could not create the cross-reference ${display}.`);
     }

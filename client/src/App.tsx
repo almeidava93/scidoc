@@ -33,8 +33,11 @@ import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
 import { libraryWords, personalWords, Proofing, proofingAvailable } from "./shell/proofing.ts";
 import { BlockHandle } from "./shell/BlockHandle.tsx";
+import { TableHandles } from "./shell/TableHandles.tsx";
+import { CaptionedTable, CaptionedTableKit } from "./shell/tableView.ts";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
+import { WordCountDialog } from "./shell/WordCountDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
 import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
@@ -60,7 +63,7 @@ import { TableToolbar } from "./shell/TableToolbar.tsx";
 // The shared schema has no browser code; the editor swaps in versions with shortcuts and KaTeX views.
 const clientVersions = new Map<string, AnyExtension>([
   ["superscript", SuperscriptMark], ["subscript", SubscriptMark], ["inlineMath", InlineMathNode], ["footnote", FootnoteNode],
-  ["comment", CommentAnchorMark],
+  ["comment", CommentAnchorMark], ["tableKit", CaptionedTableKit],
 ]);
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation).map((extension) =>
@@ -77,6 +80,8 @@ const extensions = [
   }),
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
+  // Columns resize by dragging the borders between them; the table keeps the page width.
+  CaptionedTable.configure({ resizable: true, lastColumnResizable: false }),
   ManuscriptStructure,
   Proofing,
   AISuggestions,
@@ -141,6 +146,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showFigure, setShowFigure] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showWordCount, setShowWordCount] = useState(false);
   const [showAIConnections, setShowAIConnections] = useState(false);
   const [showAIUsage, setShowAIUsage] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
@@ -609,6 +615,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       if (key === "h" && !event.shiftKey) { event.preventDefault(); setFindMode("replace"); }
       if (key === "p" && event.shiftKey) { event.preventDefault(); setShowPalette(true); }
       if (key === "f" && event.shiftKey) { event.preventDefault(); setFocusMode((value) => !value); }
+      if (key === "c" && event.shiftKey) { event.preventDefault(); setShowWordCount(true); }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -864,6 +871,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         description: proofingAvailable(language) ? "Underlines mistakes as you type, on this computer" : "Not available for this language" },
       { label: "Document language…", description: documentLanguages(language).find(([tag]) => tag === language)?.[1] ?? language,
         onSelect: () => setShowLanguage(true) },
+      { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
       { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
@@ -928,7 +936,6 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onCitationStyle={(style) => updateField("citationStyle", style)} openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
         openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
-      {editor && <TableToolbar editor={editor} />}
       {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
         {conflict && <div className="notice error conflict-banner" role="alert">
           <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
@@ -949,6 +956,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           <button type="button" onClick={discardRecovery}>Discard draft</button>
         </div>}
       </div>}
+      {/* The table toolbar floats over the page, so clicking into a table doesn't move the text under the pointer. */}
+      {editor && <div className="table-toolbar-slot"><TableToolbar editor={editor} /></div>}
       <div className="workspace-body">
         {view.outline && <aside className="outline-panel" aria-label="Workspace navigation">
           <div className="panel-title">
@@ -976,12 +985,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             {editor && <Bibliography editor={editor} />}
           </article>
           {editor && canvas && <BlockHandle editor={editor} canvas={canvas} />}
+          {editor && canvas && <TableHandles editor={editor} canvas={canvas} />}
           {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
             pending={pendingThread} active={activeThread} act={comments.act} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
         </main>
       </div>
-      {editor && <StatusBar editor={editor} abstract={abstract} view={view} onView={updateView} zoomBy={zoomBy} />}
+      {editor && <StatusBar editor={editor} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
       <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
         void openProject(event.target.files?.[0]);
         event.target.value = "";
@@ -1018,6 +1028,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {editor && showWordCount && <WordCountDialog editor={editor} abstract={abstract} onClose={() => setShowWordCount(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}
       {showAIUsage && <AIUsageDialog onClose={() => setShowAIUsage(false)} />}
       {editor && <InlineMathDialog editor={editor} />}

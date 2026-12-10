@@ -76,7 +76,7 @@ test("starts an appendix with lettered sections and numbers", async ({ page, req
   await expect(editor.getByRole("heading", { name: "A Sensitivity analysis" })).toBeVisible();
   await expect(editor.locator(".appendix-break")).toContainText("Sections below are lettered A, B, C.");
   // The body's table now follows the appendix, so it is numbered A1.
-  await expect(editor.getByText("Table A1. Main results.", { exact: true })).toBeVisible();
+  await expect(editor.getByRole("textbox", { name: "Table A1 caption" })).toHaveValue("Main results.");
   await expect(editor.getByText("Figure A1", { exact: true })).toBeVisible();
   await expect(editor.getByText("Equation A1", { exact: true })).toBeVisible();
   await expect(outline.locator(".outline-appendix")).toHaveText("Appendix");

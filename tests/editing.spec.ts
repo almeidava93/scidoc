@@ -113,7 +113,7 @@ test("finds and replaces text without touching citations", async ({ page }) => {
   await expect(editor).toHaveText("Bench drift. The bench was calibrated; benchmarks differ.");
 });
 
-test("edits tables from the contextual table toolbar", async ({ page }) => {
+test("edits tables from the contextual table toolbar and the caption line", async ({ page }) => {
   const editor = await openEditor(page, "Table intro");
   await editor.press("End");
   await page.getByRole("button", { name: "Table", exact: true }).click();
@@ -123,14 +123,16 @@ test("edits tables from the contextual table toolbar", async ({ page }) => {
   const startRows = await rows.count();
   const startColumns = await rows.first().getByRole("cell").or(rows.first().getByRole("columnheader")).count();
 
-  await toolbar.getByRole("button", { name: "Row below" }).click();
+  await toolbar.getByRole("button", { name: "Insert row below" }).click();
   await expect(rows).toHaveCount(startRows + 1);
-  await toolbar.getByRole("button", { name: "Column right" }).click();
+  await toolbar.getByRole("button", { name: "Insert column right" }).click();
   await expect(rows.first().getByRole("cell").or(rows.first().getByRole("columnheader"))).toHaveCount(startColumns + 1);
   await toolbar.getByRole("button", { name: "Delete column" }).click();
   await expect(rows.first().getByRole("cell").or(rows.first().getByRole("columnheader"))).toHaveCount(startColumns);
 
-  await toolbar.getByLabel("Caption").fill("Calibration offsets");
+  // The caption is typed on the line above the table, after its bold number.
+  await expect(editor.locator(".table-label")).toHaveText("Table 1.");
+  await editor.getByRole("textbox", { name: "Table 1 caption" }).fill("Calibration offsets");
   await expect(editor.getByRole("table")).toHaveAttribute("data-caption", "Calibration offsets");
 
   await toolbar.getByRole("button", { name: "Delete table" }).click();
@@ -227,14 +229,14 @@ test("keeps table edits made in the toolbar in the export", async ({ page, reque
   await page.keyboard.insertText("Protocol");
   await page.keyboard.press("Tab");
   await page.keyboard.insertText("Offset");
-  await toolbar.getByRole("button", { name: "Row below" }).click();
+  await toolbar.getByRole("button", { name: "Insert row below" }).click();
   // Like Word, adding a row keeps the cursor where it was; Tab moves into the new row.
   await expect(editor).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.insertText("Cross-check");
   await page.keyboard.press("Tab");
   await page.keyboard.insertText("0.12");
-  await toolbar.getByLabel("Caption").fill("Calibration offsets");
+  await editor.getByRole("textbox", { name: "Table 1 caption" }).fill("Calibration offsets");
   await page.keyboard.press("Control+s");
   await expect(page.getByText("All changes saved")).toBeVisible();
 
@@ -247,7 +249,8 @@ test("keeps table edits made in the toolbar in the export", async ({ page, reque
   expect(latex.ok(), latex.ok() ? undefined : await latex.text()).toBe(true);
   const tex = strFromU8(unzipSync(await latex.body())["main.tex"]);
   expect(tex).toMatch(/\\caption\{Calibration\s+offsets\}/u);
-  expect(tex).toMatch(/Protocol\s*&\s*Offset/u);
+  // The header row is bold.
+  expect(tex).toMatch(/\\bfseries\s+Protocol\s*&\s*\\bfseries\s+Offset/u);
   expect(tex).toMatch(/Cross-check\s*&\s*0\.12/u);
 });
 
