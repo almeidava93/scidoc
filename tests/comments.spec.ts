@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { applyCommentAction, byLatestResolved, emptyComments } from "../shared/comments.ts";
 import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
 
@@ -41,6 +42,24 @@ test.describe("on the shared test workspace", () => {
     expect(reset.ok()).toBe(true);
   });
   test.afterAll(async () => { await rm(`${workspace}/comments.json`, { force: true }); });
+
+  test("shows the most recently resolved thread first in the panel", async ({ page, request }) => {
+    for (const id of ["thread-alpha", "thread-bravo", "thread-charlie"]) {
+      const created = await request.post("/api/comments", { data: { action: "create", threadId: id, commentId: `${id}-c`, quote: id,
+        author: "Mira Chen", body: `About ${id}.` } });
+      expect(created.ok(), await created.text()).toBe(true);
+    }
+    for (const id of ["thread-bravo", "thread-alpha", "thread-charlie"]) {
+      expect((await request.post("/api/comments", { data: { action: "resolve", threadId: id } })).ok()).toBe(true);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    await page.goto("/");
+    await page.getByRole("button", { name: "Comments (0 open)" }).click();
+    const panel = page.getByRole("dialog", { name: "Comments" });
+    await panel.getByRole("button", { name: "Resolved (3)" }).click();
+    const order = () => panel.getByRole("region", { name: /^Comment thread on/u }).evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label")));
+    await expect.poll(order).toEqual(["thread-charlie", "thread-alpha", "thread-bravo"].map((id) => `Comment thread on "${id}"`));
+  });
 
   test("comments on text, replies, resolves, reopens, and deletes a thread", async ({ page, request }) => {
     await page.goto("/");
@@ -156,6 +175,25 @@ test.describe("on the shared test workspace", () => {
     await expect(rail.getByRole("region", { name: "New comment" })).toHaveCount(0);
     await expect(page.locator(".ProseMirror [data-comment-thread]")).toHaveCount(1);
   });
+});
+
+test("lists resolved threads with the most recently resolved first", () => {
+  let file = emptyComments();
+  for (const [index, id] of ["thread-first", "thread-second", "thread-third"].entries()) {
+    file = applyCommentAction(file, { action: "create", threadId: id, commentId: `${id}-c`, quote: id, author: "Mira Chen", body: "Check this." },
+      `2026-12-0${index + 1}T10:00:00.000Z`);
+  }
+  file = applyCommentAction(file, { action: "resolve", threadId: "thread-second" }, "2026-12-05T10:00:00.000Z");
+  file = applyCommentAction(file, { action: "resolve", threadId: "thread-first" }, "2026-12-06T10:00:00.000Z");
+  file = applyCommentAction(file, { action: "resolve", threadId: "thread-third" }, "2026-12-07T10:00:00.000Z");
+  // Reopening forgets the time; resolving again makes the thread the latest.
+  file = applyCommentAction(file, { action: "reopen", threadId: "thread-first" }, "2026-12-08T10:00:00.000Z");
+  expect(file.threads[0].resolvedAt).toBeUndefined();
+  file = applyCommentAction(file, { action: "resolve", threadId: "thread-first" }, "2026-12-09T10:00:00.000Z");
+  // A thread resolved before the time was recorded comes after the rest.
+  const legacy = { ...file.threads[0], id: "thread-legacy", resolvedAt: undefined };
+  const order = [...file.threads, legacy].filter(({ resolved }) => resolved).sort(byLatestResolved).map(({ id }) => id);
+  expect(order).toEqual(["thread-first", "thread-third", "thread-second", "thread-legacy"]);
 });
 
 test("syncs comments between live drafts and keeps them through versions and projects", async ({ browser, playwright }) => {

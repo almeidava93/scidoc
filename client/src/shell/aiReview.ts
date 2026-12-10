@@ -195,7 +195,7 @@ export async function runAIReview(editor: Editor, options: {
 }
 
 /** Where a thread's anchor is now, or null when its text was deleted. */
-function anchorRange(editor: Editor, threadId: string) {
+export function anchorRange(editor: Editor, threadId: string) {
   let from = -1;
   let to = -1;
   editor.state.doc.descendants((node, pos) => {
@@ -273,6 +273,8 @@ export function useAIReplies({ editor, act, language, onNotice, onNeedsConnectio
 
 /** The heading marker readable text starts heading blocks with, such as "## 2.1 ". */
 const headingPrefix = /^#{1,3} (?:[A-Z0-9.]+ )?/u;
+/** A heading marker or number an AI may write at the start of a new title, such as "## 2.1 " or "3 ". */
+const looseHeadingPrefix = /^(?:#{1,3} (?:[A-Z0-9.]+ )?|[A-Z]?\d+(?:\.\d+)*\.? )/u;
 /** Inline atoms an edit can carry over: their readable labels in the edit become the atoms again. */
 const carried = new Set(["citation", "crossReference", "inlineMath"]);
 
@@ -283,18 +285,31 @@ const carried = new Set(["citation", "crossReference", "inlineMath"]);
  * the edit would drop or cut through an atom, a footnote or code.
  */
 export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
-  threadId: string; commentId: string; source: string; explanation: string; near?: { from: number; to: number } | null;
+  threadId?: string; commentId?: string; chatEditId?: string; category?: string;
+  source: string; explanation: string; near?: { from: number; to: number } | null;
 }): AISuggestion | null {
   const { doc } = editor.state;
   const near = details.near;
-  const candidates: { segment: ReadableSegment; start: number }[] = [];
+  type Candidate = { segment: ReadableSegment; start: number; original: string; replacement: string };
+  const candidates: Candidate[] = [];
   for (const segment of readableSegments(editor)) {
     const skip = headingPrefix.exec(segment.text)?.[0].length ?? 0;
-    for (let start = segment.text.indexOf(edit.original, skip); start >= 0; start = segment.text.indexOf(edit.original, start + 1)) {
-      candidates.push({ segment, start });
+    for (let start = segment.text.indexOf(edit.original); start >= 0; start = segment.text.indexOf(edit.original, start + 1)) {
+      if (start >= skip) {
+        candidates.push({ segment, start, original: edit.original, replacement: edit.replacement });
+        continue;
+      }
+      // The AI reads a heading as "## 2.1 Title" and may quote its marker or number. They are not text in the
+      // document, so the edit applies to the title after them; a new marker or number in the replacement is dropped.
+      const cut = skip - start;
+      if (edit.original.length <= cut) continue;
+      const quoted = edit.original.slice(0, cut);
+      const replacement = edit.replacement.startsWith(quoted) ? edit.replacement.slice(cut)
+        : edit.replacement.replace(looseHeadingPrefix, "");
+      candidates.push({ segment, start: skip, original: edit.original.slice(cut), replacement });
     }
   }
-  const distance = ({ segment, start }: { segment: ReadableSegment; start: number }) => {
+  const distance = ({ segment, start }: Candidate) => {
     const position = segment.offsets[start];
     return !near ? 0 : position >= near.from && position < near.to ? -1 : Math.abs(position - near.from);
   };
@@ -302,7 +317,7 @@ export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
   if (!best) return null;
 
   const { segment, start } = best;
-  const end = start + edit.original.length;
+  const end = start + best.original.length;
   const atomAt = (index: number) => {
     const node = doc.nodeAt(segment.offsets[index]);
     return node?.isInline && !node.isText ? node : null;
@@ -321,7 +336,7 @@ export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
     labels.push(label);
   }
   let replacement = "";
-  let rest = edit.replacement;
+  let rest = best.replacement;
   for (const label of labels) {
     const at = rest.indexOf(label);
     if (at < 0) return null;
@@ -333,8 +348,9 @@ export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
   const to = segment.offsets[end - 1] + 1;
   const original = rangeText(doc, from, to);
   if (original.split(placeholder).length - 1 !== labels.length) return null;
-  return { from, to, original, replacement, category: "review", explanation: details.explanation, source: details.source,
-    threadId: details.threadId, commentId: details.commentId };
+  return { from, to, original, replacement, category: details.category ?? "review", explanation: details.explanation, source: details.source,
+    ...(details.threadId && { threadId: details.threadId }), ...(details.commentId && { commentId: details.commentId }),
+    ...(details.chatEditId && { chatEditId: details.chatEditId }) };
 }
 
 const explanationOf = (body: string) => body.length > 300 ? `${body.slice(0, 297)}…` : body;

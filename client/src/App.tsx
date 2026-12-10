@@ -46,6 +46,8 @@ import { AIReviewDialog } from "./shell/AIReviewDialog.tsx";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
 import { AISuggestionsPanel } from "./shell/AISuggestionsPanel.tsx";
+import { useAIChat } from "./shell/aiChat.ts";
+import { ChatPanel } from "./shell/ChatPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
@@ -116,7 +118,7 @@ function Bibliography({ editor }: { editor: Editor }) {
   return beforeAppendix ? createPortal(section, bibliographySlot(editor.view)) : section;
 }
 
-type Panel = "versions" | "profiles" | "comments" | "ai";
+type Panel = "versions" | "profiles" | "comments" | "ai" | "chat";
 
 function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedManuscript; live?: LiveSession; workspaceStatus: string }) {
   const [etag, setEtag] = useState(initial.etag);
@@ -169,14 +171,15 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showAIReview, setShowAIReview] = useState(false);
   const [showLanguage, setShowLanguage] = useState(false);
   /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
-  const shortcuts = useRef({ cite: () => {}, checkWithAI: () => {}, reviewWithAI: () => {} });
+  const shortcuts = useRef({ cite: () => {}, checkWithAI: () => {}, reviewWithAI: () => {}, chatWithAI: () => {} });
 
-  // Ctrl+Alt+C cites, +K checks with AI, +V reviews with AI, wherever the focus is (after using a menu, say),
+  // Ctrl+Alt+C cites, +K checks with AI, +V reviews with AI, +J opens the AI chat, wherever the focus is (after using a menu, say),
   // unless a dialog is open. AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.getModifierState("AltGraph")) return;
-      const action = { KeyC: shortcuts.current.cite, KeyK: shortcuts.current.checkWithAI, KeyV: shortcuts.current.reviewWithAI }[event.code];
+      const action = { KeyC: shortcuts.current.cite, KeyK: shortcuts.current.checkWithAI, KeyV: shortcuts.current.reviewWithAI,
+        KeyJ: shortcuts.current.chatWithAI }[event.code];
       if (!action || window.document.querySelector("dialog:modal")) return;
       // Caught before the editor, whose code block also claims Ctrl+Alt+C.
       event.preventDefault();
@@ -665,6 +668,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
   const replies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
   const commentEdits = useCommentEdits({ editor, threads: comments.threads, act: comments.act, onNotice: showNotice });
+  const chat = useAIChat({ editor, threads: comments.threads, title, abstract, language, act: comments.act, onNotice: showNotice,
+    onNeedsConnection: needsAIConnection });
   const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
   /** Clicking a card selects its thread and scrolls its passage into view, unless it is already in view. */
@@ -762,6 +767,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     cite: () => { setPanel(null); setReferenceDialog("insert"); },
     checkWithAI: () => void checkWithAI("grammar"),
     reviewWithAI: () => setShowAIReview(true),
+    chatWithAI: () => openPanel("chat"),
   };
 
   const slashActions = useMemo(() => ({
@@ -893,6 +899,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { heading: "Comment on content" },
       { label: "Review with AI…", shortcut: `${mod}Alt+V`, description: "Comments on methods, argument, or what you ask",
         onSelect: () => setShowAIReview(true) },
+      { heading: "Discuss" },
+      { label: "Chat with AI", shortcut: `${mod}Alt+J`, checked: panel === "chat", description: "Ask about the manuscript; answers can suggest edits",
+        onSelect: () => panel === "chat" ? setPanel(null) : openPanel("chat") },
       { separator: true },
       { label: "AI connections…", description: "Providers, models and keys", onSelect: () => setShowAIConnections(true) },
       { label: "AI usage in this document…", description: "Tokens and cost per model", onSelect: () => setShowAIUsage(true) },
@@ -1011,6 +1020,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           if (!canvas || !railFits(canvas)) openPanel("comments");
           else setPanel(null);
         }} />}
+      {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat}
+        onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} />}
       {editor && showAICheck && <AICheckDialog editor={editor} onClose={() => setShowAICheck(false)}
         onStart={(level) => void checkWithAI(level, "manuscript")}
         onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}

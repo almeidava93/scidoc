@@ -166,6 +166,14 @@ export interface JSONRequest<T> {
   jsonSchema: Record<string, unknown>;
   /** How long to wait for an answer; a whole-manuscript review can take several minutes. */
   timeout?: number;
+  /** Earlier turns of a conversation, oldest first, before `user`. They alternate, starting with the user. */
+  history?: { role: "user" | "assistant"; content: string }[];
+  /**
+   * Marks the system prompt and the conversation so far for caching where the provider asks for it (Anthropic),
+   * so each turn of a conversation pays full price only for what is new. Other providers cache long prefixes on
+   * their own.
+   */
+  cache?: boolean;
 }
 
 /** Claude models that accept server-side fallbacks: if one declines a request, the API retries it on another model. */
@@ -200,16 +208,21 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
     output: message.usage.output_tokens, cached: message.usage.cache_read_input_tokens ?? undefined, model: message.model,
   });
   const declined = () => new ProviderError(`${connection.model} declined this request.`);
+  const history = request.history ?? [];
   const wait = request.timeout ?? checkTimeout;
   const withSchema = `${request.system}${jsonOnly}${JSON.stringify(request.jsonSchema)}`;
   switch (connection.provider) {
     case "anthropic": {
       const client = anthropicClient(connection, wait);
-      const base = { model: connection.model, max_tokens: 16_000, messages: [{ role: "user" as const, content: request.user }] };
+      const breakpoint = { cache_control: { type: "ephemeral" as const } };
+      // With caching, the breakpoint on the newest message lets the next turn reuse everything up to here.
+      const latest = request.cache ? [{ type: "text" as const, text: request.user, ...breakpoint }] : request.user;
+      const base = { model: connection.model, max_tokens: 16_000, messages: [...history, { role: "user" as const, content: latest }] };
       const official = hostOf(connection.baseUrl) === "api.anthropic.com";
+      const system = (text: string) => request.cache ? [{ type: "text" as const, text, ...breakpoint }] : text;
       try {
         const message = await client.beta.messages.parse({
-          ...base, system: request.system, output_config: { format: betaZodOutputFormat(request.schema) },
+          ...base, system: system(request.system), output_config: { format: betaZodOutputFormat(request.schema) },
           ...(official && fallbackModels.has(connection.model) && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
         });
         fromAnthropic(message);
@@ -219,7 +232,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
       } catch (error) {
         // Older models, and some gateways, have no structured output: ask for JSON in the prompt instead.
         if (status(error) !== 400) throw error;
-        const message = await client.messages.create({ ...base, system: withSchema });
+        const message = await client.messages.create({ ...base, system: system(withSchema) });
         fromAnthropic(message);
         if (message.stop_reason === "refusal") throw declined();
         return parseAnswer(message.content.map((block) => block.type === "text" ? block.text : "").join(""), request.schema);
@@ -228,7 +241,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
     case "openai":
     case "openai-compatible": {
       const client = openAIClient(connection, wait);
-      const messages = (system: string) => [{ role: "system" as const, content: system }, { role: "user" as const, content: request.user }];
+      const messages = (system: string) => [{ role: "system" as const, content: system }, ...history, { role: "user" as const, content: request.user }];
       let completion: OpenAI.Chat.Completions.ChatCompletion;
       try {
         completion = await client.chat.completions.create({
@@ -249,7 +262,9 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
     }
     case "gemini": {
       const response = await geminiClient(connection, wait).models.generateContent({
-        model: connection.model, contents: request.user,
+        model: connection.model,
+        contents: [...history, { role: "user" as const, content: request.user }]
+          .map(({ role, content }) => ({ role: role === "assistant" ? "model" : "user", parts: [{ text: content }] })),
         config: { systemInstruction: request.system, responseMimeType: "application/json", responseJsonSchema: request.jsonSchema },
       });
       const counts = response.usageMetadata;
@@ -263,7 +278,7 @@ async function answerOnce<T>(connection: ResolvedConnection, request: JSONReques
       const { message, prompt_eval_count, eval_count } = await ollama<{ message?: { content?: string }; prompt_eval_count?: number; eval_count?: number }>(connection, "/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: connection.model, stream: false, format: request.jsonSchema,
-          messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }] }),
+          messages: [{ role: "system", content: request.system }, ...history, { role: "user", content: request.user }] }),
       }, wait);
       record(usage, { input: prompt_eval_count, output: eval_count });
       return parseAnswer(message?.content ?? "", request.schema);

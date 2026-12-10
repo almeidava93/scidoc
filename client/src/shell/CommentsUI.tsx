@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CommentAction, CommentThread, ThreadComment } from "../../../shared/comments.ts";
+import { byLatestResolved, type CommentAction, type CommentThread, type ThreadComment } from "../../../shared/comments.ts";
 import { anchorPositions, newCommentId, rememberAuthor, samePositions, savedAuthor } from "./comments.ts";
 
 export type PendingThread = { threadId: string; quote: string };
@@ -249,8 +249,10 @@ export function CommentsPanel({ editor, threads, error, pending, act, active, on
   const [filter, setFilter] = useState<"open" | "resolved">("open");
   const positions = useEditorState({ editor, selector: ({ editor }) => anchorPositions(editor.state.doc),
     equalityFn: samePositions });
+  // Open threads follow the text; resolved ones start with the latest, to undo an accidental resolve quickly.
   const visible = threads.filter((thread) => thread.resolved === (filter === "resolved"))
-    .sort((a, b) => (positions.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    .sort(filter === "resolved" ? byLatestResolved
+      : (a, b) => (positions.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER));
   const openCount = threads.filter((thread) => !thread.resolved).length;
 
   return (
