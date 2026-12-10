@@ -158,7 +158,16 @@ Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `
 
 Install Git and start SciDoc with it on PATH. Save the manuscript, choose **File → Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
 
-Choose **Compare** next to a version to see how it differs from the saved manuscript. The comparison lists added, removed, edited, and moved sections and shows when manuscript metadata, the reference library, or the citation style changed. Save any edits you want included in the comparison.
+Choose **Compare** next to a version to compare it with the saved manuscript, or **Compare two versions…** to start from the two newest versions. The comparison opens full screen, like a code review:
+
+- Pick any two versions, or the current manuscript, in **From** and **To**, and swap them with the arrows between the lists.
+- Read the changes **Side by side** or in **One column**. Changed paragraphs mark removed words with a strikethrough and added words with an underline, and every changed line carries a − or + marker, so the highlights don't rely on colour alone.
+- Sections are marked as added, removed, moved (with their old and new numbers) or edited. A paragraph removed in one place and added in another is marked as moved, and a paragraph whose text is unchanged but whose formatting, figure or links changed says so.
+- Unchanged paragraphs fold into a **Show N unchanged paragraphs** line and unchanged sections into one line, until you open them. **Show unchanged sections** opens all of them.
+- The **What changed** list jumps to each changed section. The arrow buttons, or N and P, step from change to change.
+- Changes to the title, abstract, language and authors (added, removed, reordered, or with new details) and to the reference library (added, removed, and edited fields) are shown in detail, as is a change of citation style.
+
+The current manuscript means the last saved copy: save any edits you want included in the comparison.
 
 Choose **Restore** next to a version to make it the saved manuscript again. The restore creates another Git commit and reopens the editor. Open live drafts must be reloaded after a restore.
 
