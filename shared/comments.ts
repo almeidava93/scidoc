@@ -35,6 +35,8 @@ const thread = z.strictObject({
   quote: z.string().max(500),
   createdAt: timestamp,
   resolved: z.boolean(),
+  /** When the thread was last resolved, so the resolved list can show the latest first. Older files lack it. */
+  resolvedAt: timestamp.optional(),
   comments: z.array(comment).min(1),
   ai: aiThread.optional(),
 });
@@ -59,6 +61,16 @@ export const commentAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("deleteThread"), threadId: commentThreadId }),
 ]);
 export type CommentAction = z.infer<typeof commentAction>;
+
+/**
+ * Resolved threads with the most recently resolved first, so one resolved by accident is at the top.
+ * Threads resolved before SciDoc recorded the time follow, latest activity first.
+ */
+export function byLatestResolved(a: CommentThread, b: CommentThread) {
+  const latest = (thread: CommentThread) => thread.comments.at(-1)?.createdAt ?? thread.createdAt;
+  if (Boolean(a.resolvedAt) !== Boolean(b.resolvedAt)) return a.resolvedAt ? -1 : 1;
+  return (b.resolvedAt ?? latest(b)).localeCompare(a.resolvedAt ?? latest(a));
+}
 
 export function emptyComments(): CommentsFile {
   return { version: 1, threads: [] };
@@ -85,6 +97,7 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
       target.comments.push({ id: action.commentId, author: action.author, body: action.body, createdAt: now, ...(action.ai && { ai: action.ai }),
         ...(action.edit && { edit: { ...action.edit, status: "proposed" as const } }) });
       target.resolved = false;
+      delete target.resolvedAt;
       break;
     case "setAI":
       if (!target.ai) throw new Error("Only threads an AI review started have AI settings.");
@@ -96,8 +109,8 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
       entry.edit = { ...entry.edit, status: action.status };
       break;
     }
-    case "resolve": target.resolved = true; break;
-    case "reopen": target.resolved = false; break;
+    case "resolve": target.resolved = true; target.resolvedAt = now; break;
+    case "reopen": target.resolved = false; delete target.resolvedAt; break;
     case "deleteThread": threads.splice(index, 1); break;
   }
   return { version: 1, threads };

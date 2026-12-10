@@ -18,6 +18,9 @@ type Paragraph = { id: string; text: string };
 function suggest(paragraphs: Paragraph[]) {
   const suggestions = [];
   for (const { id, text } of paragraphs) {
+    if (text === "Methods of the trial") {
+      suggestions.push({ paragraph: id, original: "Methods of the trial", replacement: "Trial methods", category: "clarity", explanation: "A shorter heading." });
+    }
     if (text.includes("results was")) {
       suggestions.push({ paragraph: id, original: "results was", replacement: "results were", category: "grammar", explanation: "The verb agrees with “results”." });
     }
@@ -203,6 +206,22 @@ test("checks the current section with the default connection, and accepts or ign
   const archive = await request.post("/api/project?save=1");
   expect(archive.ok(), await archive.text()).toBe(true);
   expect(JSON.parse(strFromU8(unzipSync(await archive.body())["workspace/ai-usage.json"])).entries).toHaveLength(3);
+});
+
+test("applies a suggestion that changes a section heading", async ({ page, request }) => {
+  expect((await request.post("/api/ai/connections", { data: { name: "Claude", provider: "anthropic", baseUrl: `${base}/anthropic`,
+    model: "claude-opus-5-5", apiKey: key } })).ok()).toBe(true);
+  const snapshot = manuscript();
+  const content = snapshot.document.content as { attrs?: { id?: string }; content?: object[] }[];
+  const methods = content.find(({ attrs }) => attrs?.id === "sec-methods");
+  if (methods) methods.content = [text("Methods of the trial")];
+  await open(page, request, snapshot);
+  await checkWithAI(page);
+  await expect.poll(() => suggestionTexts(page)).toContain("Methods of the trial");
+  await suggestions(page).filter({ hasText: "Methods of the trial" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Change to “Trial methods”" }).click();
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await expect(editor.getByRole("heading", { level: 1 })).toHaveText(["1 Introduction", "2 Trial methods"]);
 });
 
 test("checks a selection with a local Ollama model, and asks for a connection when there is none", async ({ page, request }) => {

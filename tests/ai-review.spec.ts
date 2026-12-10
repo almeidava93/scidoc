@@ -31,6 +31,16 @@ function reviewAnswer(user: string) {
         editOriginal: "text that is not there", editReplacement: "anything" },
     ] : [] };
   }
+  // Asked to retitle, the model quotes the heading as it read it: with its marker, or with its number only.
+  const heading = paragraphs.find(({ text }) => text.startsWith("# 2 "));
+  if (heading && user.includes("The author asks: Retitle with the marker.")) {
+    return { comments: [{ paragraph: heading.id, quote: heading.text, comment: "A fuller title.",
+      editOriginal: heading.text, editReplacement: "# 2 Materials and methods" }] };
+  }
+  if (heading && user.includes("The author asks: Retitle with the number.")) {
+    return { comments: [{ paragraph: heading.id, quote: heading.text.slice(2), comment: "Lead with the methods.",
+      editOriginal: heading.text.slice(2), editReplacement: "3. Methods and materials" }] };
+  }
   return { comments: methods ? [
     { paragraph: methods.id, quote: "consistent across sites", comment: "Say how consistency across sites was measured." },
     { paragraph: methods.id, quote: "a sentence that is not there", comment: "Describe how the sites were chosen." },
@@ -234,6 +244,21 @@ test("proposes edits as AI suggestions linked to their comments", async ({ page,
   await page.reload();
   await expect.poll(() => suggestionCount(page)).toBe(1);
   await expect(editor.locator(".ai-suggestion")).toHaveText(["consistent across sites"]);
+});
+
+test("applies edits to section headings that quote the heading's marker or number", async ({ page, request }) => {
+  await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  let panel = await reviewSection(page, "Retitle with the marker.");
+  await threadOn(panel, "# 2 Methods").getByRole("button", { name: "Accept edit" }).click();
+  await expect(editor.getByRole("heading", { level: 1 })).toHaveText(["1 Introduction", "2 Materials and methods"]);
+  await expect(page.getByText("The text this edit changes is no longer there.")).toHaveCount(0);
+
+  // A new number in the replacement is not text in the heading, so it is left out.
+  await editor.getByText("consistent across sites").click();
+  panel = await reviewSection(page, "Retitle with the number.");
+  await threadOn(panel, "2 Materials and methods").getByRole("button", { name: "Accept edit" }).click();
+  await expect(editor.getByRole("heading", { level: 1 })).toHaveText(["1 Introduction", "2 Methods and materials"]);
 });
 
 test("accepting or ignoring an edit leaves the page where it is", async ({ page, request }) => {
