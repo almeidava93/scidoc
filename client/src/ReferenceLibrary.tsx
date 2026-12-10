@@ -67,7 +67,8 @@ export function ReferenceLibrary({ editor, references, onImport, onRemove, onUpd
   const [removing, setRemoving] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const filter = useRef<HTMLInputElement>(null);
-  const results = searchReferences(references, query);
+  // The library keeps references in the order they were added; the newest come first, ready to cite.
+  const results = [...searchReferences(references, query)].reverse();
   // The panel is not modal, so follow the selection as the author moves around the manuscript.
   const canInsert = useEditorState({ editor, selector: ({ editor }) =>
     editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.citation) !== null });
