@@ -31,9 +31,9 @@ function manuscript(): ManuscriptSnapshot {
   };
 }
 
-async function open(page: Page, request: APIRequestContext) {
+async function open(page: Page, request: APIRequestContext, snapshot = manuscript()) {
   const current = await request.get("/api/manuscript");
-  const saved = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: manuscript() });
+  const saved = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot });
   expect(saved.ok(), await saved.text()).toBe(true);
   // A recovery copy from another test would show a banner that moves the page as it opens.
   await request.delete("/api/recovery");
@@ -172,6 +172,119 @@ test("edits the caption on the line above the table and keeps the toolbar on scr
   await page.setViewportSize({ width: 1400, height: 900 });
   await editor.getByRole("table").getByRole("cell", { name: "North" }).hover();
   await page.screenshot({ path: "test-results/tables-editor.png" });
+});
+
+test("resizes columns by dragging their borders and keeps the widths in the exports", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const editor = await open(page, request);
+  const table = editor.getByRole("table");
+  const widths = () => table.locator("tr").first().locator("th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+  const tableWidth = async () => (await table.boundingBox())?.width ?? 0;
+  await expect(table.locator("tr").first().locator("th")).toHaveCount(3);
+  const before = await widths();
+  const fullWidth = await tableWidth();
+  // The columns start equal.
+  expect(Math.abs(before[0] - before[1])).toBeLessThan(2);
+
+  // Drag the border between the first two columns to the right.
+  const site = await table.getByRole("columnheader", { name: "Site" }).boundingBox();
+  if (!site) throw new Error("The table has no layout.");
+  const y = site.y + site.height / 2;
+  await page.mouse.move(site.x + site.width - 2, y);
+  await expect(editor).toHaveClass(/resize-cursor/u);
+  await page.mouse.down();
+  await page.mouse.move(site.x + site.width + 80, y, { steps: 8 });
+  await page.mouse.up();
+  const after = await widths();
+  expect(after[0]).toBeGreaterThan(before[0] + 50);
+  // The column to its right gives up the room, the last keeps its width, and the table still spans the page.
+  expect(after[1]).toBeLessThan(before[1] - 50);
+  expect(Math.abs(after[2] - before[2])).toBeLessThan(3);
+  expect(Math.abs(await tableWidth() - fullWidth)).toBeLessThan(3);
+
+  // A column added afterwards takes the average width, and the table still fits the page.
+  await table.getByRole("cell", { name: "North" }).hover();
+  await page.getByRole("button", { name: "Add a column" }).click();
+  await expect(table.locator("tr").first().locator("th")).toHaveCount(4);
+  expect(Math.abs(await tableWidth() - fullWidth)).toBeLessThan(3);
+  const added = await widths();
+  expect(Math.abs(added[3] - (added[0] + added[1] + added[2]) / 3)).toBeLessThan(3);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(table.locator("tr").first().locator("th")).toHaveCount(3);
+
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
+  const saved = await (await request.get("/api/manuscript")).json();
+  const header = saved.document.content[1].content[0].content.map((cell: { attrs: { colwidth: number[] } }) => cell.attrs.colwidth[0]);
+  const total = header.reduce((sum: number, width: number) => sum + width, 0);
+  const shares = header.map((width: number) => width / total);
+  expect(shares[0]).toBeGreaterThan(0.4);
+
+  // The exports give each column the same share of the text width.
+  test.skip(!pandocAvailable, "Requires Pandoc.");
+  const latex = await request.post("/api/export?format=latex");
+  const tex = strFromU8(unzipSync(await latex.body())["main.tex"]);
+  expect(tex).toContain(`\\real{${shares[0].toFixed(4)}}`);
+  const word = strFromU8(unzipSync(await (await request.post("/api/export?format=docx")).body())["word/document.xml"]);
+  const grid = [...(/<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/u.exec(word)?.[1] ?? "").matchAll(/w:w="(\d+)"/gu)].map((match) => Number(match[1]));
+  const gridTotal = grid.reduce((sum, width) => sum + width, 0);
+  expect(Math.abs(grid[0] / gridTotal - shares[0])).toBeLessThan(0.01);
+});
+
+test("writes between two tables from the arrow keys or a click", async ({ page, request }) => {
+  const table = (id: string, first: string) => ({ type: "table", attrs: { id, caption: `Caption ${id}.` }, content: [row(["A", "B"], "tableHeader"), row([first, "2"])] });
+  const snapshot = manuscript();
+  snapshot.document = { type: "doc", content: [para(text("Before.")), table("one", "Last"), table("two", "First"), para(text("After."))] };
+  const editor = await open(page, request, snapshot);
+  const tables = editor.getByRole("table");
+  await expect(tables).toHaveCount(2);
+  const blocks = () => editor.evaluate((element) => [...element.children].filter((child) => !child.classList.contains("ProseMirror-gapcursor"))
+    .map((child) => child.matches(".tableWrapper") ? "table" : child.textContent));
+  const gapCursor = editor.locator(".ProseMirror-gapcursor");
+  // The cursor is a line drawn by an empty element, which Playwright never counts as visible.
+  const showsGap = async () => {
+    await expect(gapCursor).toHaveCount(1);
+    expect(await gapCursor.evaluate((element) => getComputedStyle(element).display)).toBe("block");
+  };
+
+  // Down from the first table's last row stops between the tables, shown as a line across the page.
+  await tables.nth(0).getByRole("cell", { name: "Last" }).click();
+  await page.keyboard.press("ArrowDown");
+  await showsGap();
+  const line = await gapCursor.evaluate((element) => getComputedStyle(element, "::after").width);
+  expect(Number.parseFloat(line)).toBeGreaterThan(300);
+  await page.keyboard.type("Between.");
+  await expect.poll(blocks).toEqual(["Before.", "table", "Between.", "table", "After."]);
+
+  // Up from the second table's first row stops above it; Enter starts an empty paragraph there.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(blocks).toEqual(["Before.", "table", "table", "After."]);
+  await tables.nth(1).getByRole("columnheader", { name: "A" }).click();
+  await page.keyboard.press("ArrowUp");
+  await showsGap();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Typed after Enter.");
+  await expect.poll(blocks).toEqual(["Before.", "table", "Typed after Enter.", "table", "After."]);
+
+  // A click in the space between the tables puts the cursor there.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(blocks).toEqual(["Before.", "table", "table", "After."]);
+  const first = await tables.nth(0).boundingBox();
+  const caption = await editor.locator(".table-caption").nth(1).boundingBox();
+  if (!first || !caption) throw new Error("The tables have no layout.");
+  await page.mouse.click(first.x + first.width / 2, (first.y + first.height + caption.y) / 2 + 6);
+  await showsGap();
+  await page.keyboard.type("Clicked.");
+  await expect.poll(blocks).toEqual(["Before.", "table", "Clicked.", "table", "After."]);
+
+  // Moving within a table, and from a table to the paragraph after it, works as before.
+  await tables.nth(1).getByRole("columnheader", { name: "A" }).click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.type("!");
+  await expect(editor.getByText("!After.")).toBeVisible();
+  await expect(gapCursor).toHaveCount(0);
 });
 
 const merged = (content: object[], attrs: object = {}, type = "tableCell") => ({ type, attrs, content: [para(...content)] });

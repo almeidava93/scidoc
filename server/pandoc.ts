@@ -3,6 +3,7 @@ import type { Node as ManuscriptNode } from "@tiptap/pm/model";
 import { TableMap } from "@tiptap/pm/tables";
 import { type CitationItem, manuscriptDocument, type ManuscriptSnapshot, numberAffiliations, affiliationMarks } from "../shared/manuscript.ts";
 import { collectTargets, targetAnchor } from "../shared/structure.ts";
+import { columnShares } from "../shared/tables.ts";
 import { latexHousePreamble, latexHouseVariables } from "./house-style.ts";
 
 type PandocNode = { t: string; c?: unknown };
@@ -21,17 +22,11 @@ function hasHeaderRow(table: ManuscriptNode) {
   return Boolean(row?.childCount) && mapChildren(row as ManuscriptNode, (cell) => cell.type.name === "tableHeader").every(Boolean);
 }
 
-/** Each column's share of the table's width: from widths set in the editor, if every column has one, or equal. */
+/** Each column's share of the text width, as in the editor. */
 function columnWidths(table: ManuscriptNode) {
+  const shares = columnShares(table);
   const { width } = TableMap.get(table);
-  const set: number[] = [];
-  table.firstChild?.forEach((cell) => {
-    const widths: unknown = cell.attrs.colwidth;
-    for (let span = 0; span < Number(cell.attrs.colspan ?? 1); span++) set.push(Array.isArray(widths) ? Number(widths[span]) || 0 : 0);
-  });
-  if (set.length !== width || set.some((value) => value <= 0)) return Array.from({ length: width }, () => 1 / width);
-  const total = set.reduce((sum, value) => sum + value, 0);
-  return set.map((value) => value / total);
+  return shares.length === width ? shares : Array.from({ length: width }, () => 1 / width);
 }
 
 /** Where the LaTeX bundle prints its bibliography when the manuscript has an appendix. */

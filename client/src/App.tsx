@@ -79,7 +79,8 @@ const extensions = [
   }),
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
-  CaptionedTable,
+  // Columns resize by dragging the borders between them; the table keeps the page width.
+  CaptionedTable.configure({ resizable: true, lastColumnResizable: false }),
   ManuscriptStructure,
   Proofing,
   AISuggestions,

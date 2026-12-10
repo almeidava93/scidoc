@@ -220,7 +220,10 @@ export const Appendix = Node.create({
 });
 
 /** The body, then optionally the appendix and what follows it. */
-const ManuscriptDocument = Document.extend({ content: "block+ (appendix block*)?" });
+// The cursor may rest between two blocks that hold no text, such as two tables, so text can be typed
+// there. ProseMirror otherwise allows that only where its default block is a paragraph, and here the
+// optional appendix comes first.
+const ManuscriptDocument = Document.extend({ content: "block+ (appendix block*)?", allowGapCursor: true });
 
 /** Superscript and subscript exclude each other, like in Word. */
 export const Superscript = Mark.create({

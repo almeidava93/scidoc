@@ -838,6 +838,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .table-add:hover { opacity: 1; background: var(--accent-soft); color: var(--accent-strong); }
 .table-drop { position: absolute; z-index: 7; background: var(--accent); pointer-events: none; }
 .paper :where(.tiptap) table { width: 100%; margin-block: 0.5rem 1rem; table-layout: fixed; }
+.paper :is(td, th) { position: relative; }
+/* The cursor between two tables, or beside a table with no paragraph next to it, is a line across the page. */
+.paper .ProseMirror { position: relative; }
+.paper .ProseMirror-gapcursor { left: 0; right: 0; height: 0; }
+.paper .ProseMirror-gapcursor::after { width: 100%; top: -4px; border-top: 2px solid var(--accent); }
+.ProseMirror.resize-cursor { cursor: col-resize; }
 .paper .column-resize-handle { position: absolute; top: 0; right: -2px; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; }
 .paper .tableWrapper { overflow-x: auto; }
 /* The number and caption line above a table, as in the exports: "Table 1." in bold, then the caption. */
