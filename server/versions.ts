@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import { manuscriptDocument, type ManuscriptSnapshot, readManuscript } from "../shared/manuscript.ts";
-import { compareManuscripts } from "./compare.ts";
+import { compareManuscripts, type ManuscriptComparison } from "./compare.ts";
 import { loadManuscript, serialize } from "./manuscript.ts";
 import { commentsName, loadComments } from "./comments.ts";
 import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
@@ -152,11 +152,33 @@ function gitRepository(workspace: string) {
     return saveFiles(name, await snapshotFiles(workspace, snapshot));
   }
 
-  async function compare(id: string, snapshot: ManuscriptSnapshot) {
-    const version = (await history()).find((entry) => entry.id === id);
-    if (!version) return null;
+  async function snapshotAt(id: string) {
     const source = await git(["show", `${id}:${versionFile}`]);
-    return { version, ...compareManuscripts(readManuscript(JSON.parse(source)), snapshot) };
+    return readManuscript(JSON.parse(source));
+  }
+
+  // Saved versions never change, so a comparison of two of them is kept for the next time it is opened.
+  const comparisons = new Map<string, ManuscriptComparison>();
+
+  /** Compares two saved versions, or a version with the saved manuscript ("current"). */
+  async function compare(base: string, head: string, current: () => Promise<ManuscriptSnapshot>) {
+    const versions = await history();
+    const entry = (id: string) => id === "current" ? { id, name: "Current manuscript", date: null }
+      : versions.find((version) => version.id === id);
+    const older = entry(base);
+    const newer = entry(head);
+    if (!older || !newer) return null;
+    const key = `${base}..${head}`;
+    let comparison = comparisons.get(key);
+    if (!comparison) {
+      const read = (id: string) => id === "current" ? current() : snapshotAt(id);
+      comparison = compareManuscripts(await read(base), await read(head));
+      if (base !== "current" && head !== "current") {
+        if (comparisons.size >= 20) comparisons.delete(comparisons.keys().next().value as string);
+        comparisons.set(key, comparison);
+      }
+    }
+    return { base: older, head: newer, ...comparison };
   }
 
   async function versionFiles(id: string) {
@@ -292,11 +314,13 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
         });
       }
       if (request.method === "GET") {
-        const id = url.searchParams.get("compare");
-        if (!id) return send(200, { versions: await repo.history() });
-        if (!/^[a-f0-9]{40}$/u.test(id)) return send(400, { error: "Select a version from the history." });
-        const { snapshot } = await loadManuscript(workspace);
-        const comparison = await repo.compare(id, snapshot);
+        // compare=<id> is the older form of base=<id>&head=current.
+        const base = url.searchParams.get("base") ?? url.searchParams.get("compare");
+        const head = url.searchParams.get("head") ?? "current";
+        if (!base) return send(200, { versions: await repo.history() });
+        const valid = (id: string) => id === "current" || /^[a-f0-9]{40}$/u.test(id);
+        if (!valid(base) || !valid(head)) return send(400, { error: "Select two versions from the history." });
+        const comparison = await repo.compare(base, head, async () => (await loadManuscript(workspace)).snapshot);
         return comparison ? send(200, comparison) : send(404, { error: "This version is no longer in the project history." });
       }
       if (request.method !== "POST") {

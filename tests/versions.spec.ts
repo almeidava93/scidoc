@@ -6,10 +6,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { compareManuscripts } from "../server/compare.ts";
 import { manuscriptRoute } from "../server/manuscript.ts";
 import { versionsRoute } from "../server/versions.ts";
 import { createWriteQueue } from "../server/write-queue.ts";
-import { newManuscript } from "../shared/manuscript.ts";
+import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
 
 test("captures complete Git versions, serializes writes, and compares saved sections", async ({ playwright }) => {
   const workspace = await mkdtemp(join(tmpdir(), "scidoc-versions-test-"));
@@ -75,15 +76,30 @@ test("captures complete Git versions, serializes writes, and compares saved sect
     expect((await create("Stale checkpoint")).status()).toBe(412);
     const comparison = await api.get("/api/versions", { params: { compare: version } });
     expect(comparison.ok()).toBe(true);
-    expect(await comparison.json()).toMatchObject({
-      metadataChanged: true,
-      citationStyleChanged: true,
-      changes: [
-        { change: "Moved", before: { title: "Results", number: "2" }, after: { number: "1" } },
-        { change: "Moved and edited", before: { text: "Initial calibration" }, after: { text: "Updated calibration" } },
-        { change: "Added", before: null, after: { title: "Appendix" } },
-      ],
+    const compared = await comparison.json();
+    expect(compared).toMatchObject({
+      base: { id: version, name: "First checkpoint" },
+      head: { id: "current", name: "Current manuscript" },
+      metadata: { fields: [{ field: "Title", before: [], after: [{ text: "Calibration study", change: "added" }] }] },
+      citationStyle: { before: "apa", after: "ieee" },
     });
+    expect(compared.sections.map(({ key, status, before, after }: { key: string; status: string; before: { number: string } | null; after: { number: string } | null }) =>
+      [key, status, before?.number ?? null, after?.number ?? null])).toEqual([
+      ["id:results", "moved", "2", "1"],
+      ["id:methods", "moved and edited", "1", "2"],
+      ["id:appendix", "added", null, "3"],
+    ]);
+    expect(compared.sections[1].rows[1]).toEqual({
+      kind: "changed",
+      before: [{ text: "Initial", change: "removed" }, { text: " calibration" }],
+      after: [{ text: "Updated", change: "added" }, { text: " calibration" }],
+    });
+    const between = await api.get("/api/versions", { params: { base: history[1].id, head: history[0].id } });
+    expect(await between.json()).toMatchObject({ sections: [{ status: "unchanged" }, { status: "unchanged" }], citationStyle: null });
+    const swapped = await (await api.get("/api/versions", { params: { base: "current", head: version } })).json();
+    expect(swapped.sections.map(({ status }: { status: string }) => status)).toEqual(["moved and edited", "removed", "moved"]);
+    expect((await api.get("/api/versions", { params: { base: "nonsense", head: "current" } })).status()).toBe(400);
+    expect((await api.get("/api/versions", { params: { base: "b".repeat(40), head: "current" } })).status()).toBe(404);
 
     await rm(figure);
     const interrupted = await create("Missing figure checkpoint", updated.headers().etag);
@@ -112,35 +128,138 @@ test("captures complete Git versions, serializes writes, and compares saved sect
   }
 });
 
-test("shows saved versions and their differences in the editor", async ({ page }) => {
-  const version = { id: "a".repeat(40), name: "Submission draft", date: "2026-12-08T00:00:00Z" };
-  let created = false;
+test("compares paragraphs word by word, marks moved paragraphs, and details metadata and references", () => {
+  const heading = (id: string, title: string) => ({ type: "heading", attrs: { id, level: 1 }, content: [{ type: "text", text: title }] });
+  const paragraph = (text: string, bold = false) => ({ type: "paragraph", content: [{ type: "text", text, ...(bold ? { marks: [{ type: "bold" }] } : {}) }] });
+  const snapshot = (content: unknown[], change: (value: ManuscriptSnapshot) => void = () => {}) => {
+    const value = newManuscript();
+    value.document.content = content as ManuscriptSnapshot["document"]["content"];
+    change(value);
+    return value;
+  };
+  const before = snapshot([
+    heading("intro", "Introduction"), paragraph("Keep this."), paragraph("Move me elsewhere."), paragraph("Plain words."),
+    heading("discussion", "Discussion"), paragraph("The old ending."),
+  ], (value) => {
+    value.metadata.authors = [{ name: "Ana Lima", affiliations: ["Unit A"] }, { name: "Bo Chen", affiliations: [] }];
+    value.references = [
+      { id: "smith", type: "article-journal", title: "Old title", author: [{ family: "Smith" }], issued: { "date-parts": [[2020]] } },
+      { id: "gone", type: "book", title: "Removed book" },
+    ];
+  });
+  const after = snapshot([
+    heading("intro", "Introduction"), paragraph("Keep this."), paragraph("Plain words.", true),
+    heading("discussion", "Discussion and outlook"), paragraph("The new ending."), paragraph("Move me elsewhere."),
+  ], (value) => {
+    value.metadata.authors = [{ name: "Ana Lima", affiliations: ["Unit B"] }, { name: "Bo Chen", affiliations: [] }, { name: "Cy Diaz", affiliations: [] }];
+    value.references = [
+      { id: "smith", type: "article-journal", title: "New title", author: [{ family: "Smith" }], issued: { "date-parts": [[2020]] } },
+      { id: "new", type: "book", title: "Added book" },
+    ];
+  });
+  const result = compareManuscripts(before, after);
+  const [intro, discussion] = result.sections;
+  expect(intro.status).toBe("edited");
+  expect(intro.rows).toEqual([
+    { kind: "same", text: "Introduction", heading: true },
+    { kind: "same", text: "Keep this." },
+    { kind: "removed", text: "Move me elsewhere.", moved: true },
+    { kind: "changed", before: [{ text: "Plain words." }], after: [{ text: "Plain words." }], note: "Formatting or other details changed" },
+  ]);
+  expect(discussion.rows).toEqual([
+    { kind: "changed", heading: true, before: [{ text: "Discussion" }], after: [{ text: "Discussion" }, { text: " and outlook", change: "added" }] },
+    { kind: "changed", before: [{ text: "The " }, { text: "old", change: "removed" }, { text: " ending." }],
+      after: [{ text: "The " }, { text: "new", change: "added" }, { text: " ending." }] },
+    { kind: "added", text: "Move me elsewhere.", moved: true },
+  ]);
+  expect(result.metadata.authors).toEqual({
+    added: ["Cy Diaz"],
+    removed: [],
+    edited: [{ label: "Ana Lima", fields: [{ field: "Details",
+      before: [{ text: "Ana Lima · (Unit " }, { text: "A", change: "removed" }, { text: ")" }],
+      after: [{ text: "Ana Lima · (Unit " }, { text: "B", change: "added" }, { text: ")" }] }] }],
+  });
+  expect(result.references).toEqual({
+    added: ["Added book"],
+    removed: ["Removed book"],
+    edited: [{ label: "Smith 2020: New title", fields: [{ field: "title",
+      before: [{ text: "Old", change: "removed" }, { text: " title" }], after: [{ text: "New", change: "added" }, { text: " title" }] }] }],
+  });
+});
+
+test("opens a full-screen comparison of any two versions with highlights, folding and change navigation", async ({ page }) => {
+  const versions = [
+    { id: "b".repeat(40), name: "Revision", date: "2026-12-09T00:00:00Z" },
+    { id: "a".repeat(40), name: "Submission draft", date: "2026-12-08T00:00:00Z" },
+  ];
+  const requests: string[] = [];
   await page.route("**/api/versions**", async (route) => {
-    const request = route.request();
-    const query = new URL(request.url()).searchParams;
-    if (request.method() === "POST") {
-      expect(query.get("name")).toBe(version.name);
-      expect(request.headers()["if-match"]).toBeTruthy();
-      created = true;
-      return route.fulfill({ status: 201, json: { id: version.id } });
-    }
-    if (query.get("compare")) return route.fulfill({ json: {
-      version, metadataChanged: false, referencesChanged: false, citationStyleChanged: false,
-      changes: [{ id: "results", change: "Edited", before: { title: "Results", number: "1", text: "Old reading" },
-        after: { title: "Results", number: "1", text: "Revised reading" } }],
+    const query = new URL(route.request().url()).searchParams;
+    if (!query.get("base")) return route.fulfill({ json: { versions } });
+    requests.push(`${query.get("base")?.slice(0, 7)}..${query.get("head")?.slice(0, 7)}`);
+    const entry = (id: string | null) => versions.find((version) => version.id === id) ?? { id: "current", name: "Current manuscript", date: null };
+    return route.fulfill({ json: {
+      base: entry(query.get("base")), head: entry(query.get("head")),
+      metadata: { fields: [{ field: "Title", before: [{ text: "Old", change: "removed" }, { text: " study" }], after: [{ text: "New", change: "added" }, { text: " study" }] }],
+        authors: { added: [], removed: [], edited: [] } },
+      references: { added: ["Smith 2020: A new study"], removed: [], edited: [] },
+      citationStyle: null,
+      sections: [
+        { key: "id:intro", status: "unchanged", level: 1, before: { title: "Introduction", number: "1" }, after: { title: "Introduction", number: "1" },
+          rows: [{ kind: "same", text: "Introduction", heading: true }, { kind: "same", text: "Background paragraph." }] },
+        { key: "id:results", status: "edited", level: 1, before: { title: "Results", number: "2" }, after: { title: "Results", number: "2" },
+          rows: [{ kind: "same", text: "Results", heading: true }, { kind: "same", text: "First steady paragraph." }, { kind: "same", text: "Second steady paragraph." },
+            { kind: "changed", before: [{ text: "Old", change: "removed" }, { text: " reading" }], after: [{ text: "Revised", change: "added" }, { text: " reading" }] }] },
+        { key: "id:limits", status: "removed", level: 1, before: { title: "Limits", number: "3" }, after: null,
+          rows: [{ kind: "removed", text: "Limits", heading: true }, { kind: "removed", text: "A caveat." }] },
+      ],
     } });
-    return route.fulfill({ json: { versions: created ? [version] : [] } });
   });
   await page.route("**/api/manuscript", (route) => route.fulfill({ json: newManuscript(), headers: { ETag: '"empty"', "X-SciDoc-Workspace-Id": "test-workspace" } }));
   await page.goto("/");
   await page.getByRole("menuitem", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: "Version history" }).click();
-  const dialog = page.getByRole("dialog", { name: "Version history" });
-  await expect(dialog.getByText("No versions yet.")).toBeVisible();
-  await dialog.getByLabel("Version name").fill(version.name);
-  await dialog.getByRole("button", { name: "Create version" }).click();
-  await dialog.getByRole("button", { name: "Compare Submission draft" }).click();
-  const comparison = dialog.getByRole("region", { name: "Version comparison" });
-  await expect(comparison).toContainText("Old reading");
-  await expect(comparison).toContainText("Revised reading");
+  const panel = page.getByRole("dialog", { name: "Version history" });
+  await panel.getByRole("button", { name: "Compare Submission draft" }).click();
+
+  const view = page.getByRole("dialog", { name: "Compare versions" });
+  await expect(view).toBeVisible();
+  expect(requests.at(-1)).toBe("aaaaaaa..current");
+  const body = view.getByRole("region", { name: "Version comparison" });
+  await expect(body.locator("del", { hasText: "Old" }).last()).toBeVisible();
+  await expect(body.locator("ins", { hasText: "Revised" })).toBeVisible();
+  await expect(body.getByRole("region", { name: "Limits, removed" })).toContainText("A caveat.");
+  await expect(body.getByRole("region", { name: "Reference library" })).toContainText("Smith 2020: A new study");
+  // The heading is in the title bar, and both unchanged paragraphs fold into one line until opened.
+  await expect(body.getByText("First steady paragraph.")).toHaveCount(0);
+  await body.getByRole("button", { name: "Show 2 unchanged paragraphs" }).click();
+  await expect(body.getByText("First steady paragraph.")).toHaveCount(2);
+  await expect(body.getByText("Background paragraph.")).toHaveCount(0);
+  await body.getByRole("button", { name: /1 unchanged section: 1 Introduction/u }).click();
+  await expect(body.getByText("Background paragraph.")).toHaveCount(2);
+
+  // Highlights are not colour alone: each side carries a marker and screen-reader text.
+  await expect(body.locator(".diff-removed .diff-marker").first()).toHaveText("−");
+  await expect(body.locator(".diff-added .diff-marker").first()).toHaveText("+");
+
+  await expect(view.getByText("6 changes")).toBeVisible();
+  await view.getByRole("button", { name: "Next change" }).click();
+  await expect(view.getByText("Change 1 of 6")).toBeVisible();
+  await body.press("n");
+  await expect(view.getByText("Change 2 of 6")).toBeVisible();
+  await body.press("p");
+  await expect(view.getByText("Change 1 of 6")).toBeVisible();
+
+  await view.getByRole("button", { name: "One column" }).click();
+  await expect(body).toHaveClass(/compare-unified/u);
+  await view.getByRole("button", { name: "Swap the two versions" }).click();
+  await expect.poll(() => requests.at(-1)).toBe("current..aaaaaaa");
+  await expect(view.getByLabel("From")).toHaveValue("current");
+  await view.getByLabel("To").selectOption(versions[0].id);
+  await expect.poll(() => requests.at(-1)).toBe("current..bbbbbbb");
+  await view.getByRole("button", { name: "Close comparison" }).click();
+  await expect(view).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Compare two versions…" }).click();
+  await expect.poll(() => requests.at(-1)).toBe("aaaaaaa..bbbbbbb");
 });
