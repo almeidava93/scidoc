@@ -175,7 +175,7 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await expect(editor.getByRole("link", { name: "Section 2.1", exact: true })).toHaveAttribute("href", "#scidoc-target-sec-calibration");
   await expect(editor.getByRole("link", { name: "Figure 1", exact: true })).toHaveAttribute("href", "#scidoc-target-fig-observations");
   await expect(editor.getByRole("link", { name: "Table 1", exact: true })).toHaveAttribute("href", "#scidoc-target-tbl-summary");
-  await expect(editor.getByText("Table 1. Summary of the calibration readings.", { exact: true })).toBeVisible();
+  await expect(editor.getByRole("textbox", { name: "Table 1 caption" })).toHaveValue("Summary of the calibration readings.");
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();

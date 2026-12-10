@@ -6,7 +6,7 @@ import type { RunLook } from "./pandoc.ts";
  * a serif body (TeX Gyre Pagella, Palatino in Word) with sans-serif headings (TeX Gyre Heros, Arial),
  * an 11 pt body on A4 with 2.5 cm margins, and SciDoc green for headings and links.
  */
-export const houseColors = { accent: "24634C", ink: "1F2321", muted: "5F6763", rule: "C9D2CC", orcid: "A6CE39" };
+export const houseColors = { accent: "24634C", ink: "1F2321", muted: "5F6763", rule: "C9D2CC", orcid: "A6CE39", headerFill: "EEF2EF" };
 
 /** Pandoc variables for the default LaTeX template. */
 export const latexHouseVariables = {
@@ -51,6 +51,12 @@ export const latexHousePreamble = String.raw`
 \titlespacing*{\subsubsection}{0pt}{1em plus 0.2em}{0.3em}
 \usepackage{caption}
 \captionsetup{font=small, labelfont={bf,sf}, labelsep=period, justification=raggedright, singlelinecheck=false}
+% Table header rows are shaded, as in the editor and in Word. Tables call \scidoctableheader only when it is defined.
+\usepackage{colortbl}
+\definecolor{scidoctableheader}{HTML}{${houseColors.headerFill}}
+\newcommand{\scidoctableheader}{\rowcolor{scidoctableheader}}
+% Table cells are set a little smaller than the text, with some room above and below, as in Word.
+\AddToHook{env/longtable/begin}{\small\renewcommand{\arraystretch}{1.3}}
 \usepackage{fancyhdr}
 \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\sffamily\footnotesize\color{scidocmuted}\thepage}\renewcommand{\headrulewidth}{0pt}}
 \pagestyle{plain}
@@ -103,9 +109,31 @@ const wordHouseStyles = [
   paragraphStyle("Heading3", "heading 3", { next: "BodyText", link: "Heading3Char", pPr: '<w:keepNext /><w:keepLines /><w:spacing w:before="220" w:after="80" /><w:outlineLvl w:val="2" />',
     rPr: `${sans}<w:b /><w:bCs /><w:i /><w:iCs />${size(11)}${color(houseColors.ink)}` }),
   paragraphStyle("Caption", "caption", { link: "CaptionChar", pPr: '<w:spacing w:before="80" w:after="200" />', rPr: `${size(9)}${color(houseColors.ink)}` }),
+  // A table's caption sits above it and stays on its page; a figure's sits below the image.
+  paragraphStyle("TableCaption", "Table Caption", { basedOn: "Caption", custom: true, pPr: '<w:keepNext /><w:spacing w:before="240" w:after="80" />' }),
+  paragraphStyle("ImageCaption", "Image Caption", { basedOn: "Caption", custom: true, pPr: '<w:spacing w:before="80" w:after="240" />' }),
+  paragraphStyle("TableText", "Table Text", { custom: true, pPr: '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto" />', rPr: size(10) }),
   paragraphStyle("Bibliography", "Bibliography", { pPr: '<w:spacing w:before="0" w:after="100" /><w:ind w:left="360" w:hanging="360" />', rPr: size(10) }),
   paragraphStyle("FootnoteText", "footnote text", { next: "FootnoteText", pPr: '<w:spacing w:before="0" w:after="60" w:line="240" w:lineRule="auto" />', rPr: size(9) }),
 ];
+
+const tableBorder = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="${houseColors.muted}" />`;
+
+/**
+ * Tables with a clear grid, like the editor's: a thin rule around every cell, and a bold, lightly shaded
+ * header row. Word repeats the header row on each page.
+ */
+const wordTableStyle = '<w:style w:type="table" w:default="1" w:styleId="Table"><w:name w:val="Table" /><w:basedOn w:val="TableNormal" /><w:uiPriority w:val="59" /><w:qFormat />'
+  + `<w:tblPr><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(tableBorder).join("")}</w:tblBorders>`
+  + '<w:tblCellMar><w:top w:w="60" w:type="dxa" /><w:left w:w="100" w:type="dxa" /><w:bottom w:w="60" w:type="dxa" /><w:right w:w="100" w:type="dxa" /></w:tblCellMar></w:tblPr>'
+  + `<w:tblStylePr w:type="firstRow"><w:rPr><w:b /><w:bCs /></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="${houseColors.headerFill}" /></w:tcPr></w:tblStylePr>`
+  + `<w:tblStylePr w:type="firstCol"><w:rPr><w:b /><w:bCs /></w:rPr></w:tblStylePr></w:style>`;
+
+/** Table cells use Table Text: smaller, single-spaced, with no space after, so rows stay compact. */
+function compactTableText(document: string) {
+  return document.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/gu, (table) =>
+    table.replace(/<w:pStyle w:val="(?:BodyText|FirstParagraph|Compact)" \/>/gu, '<w:pStyle w:val="TableText" />'));
+}
 
 function replaceStyle(styles: string, id: string, definition: string) {
   const pattern = new RegExp(`<w:style\\b[^>]*w:styleId="${id}"[^>]*>[\\s\\S]*?</w:style>`, "u");
@@ -142,8 +170,11 @@ export function styleWordDocument(docx: Uint8Array, { runStyles, house }: { runS
       const id = /w:styleId="([^"]+)"/u.exec(definition)?.[1] ?? "";
       styles = replaceStyle(styles, id, definition);
     }
+    styles = replaceStyle(styles, "Table", wordTableStyle);
     styles = replaceStyle(styles, "Hyperlink", `<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink" /><w:basedOn w:val="BodyTextChar" /><w:rPr>${color(houseColors.accent)}</w:rPr></w:style>`);
   }
   members["word/styles.xml"] = strToU8(addRunStyles(styles, runStyles));
+  const document = members["word/document.xml"];
+  if (house && document) members["word/document.xml"] = strToU8(compactTableText(strFromU8(document)));
   return zipSync(members);
 }

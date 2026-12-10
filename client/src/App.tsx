@@ -33,6 +33,8 @@ import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
 import { libraryWords, personalWords, Proofing, proofingAvailable } from "./shell/proofing.ts";
 import { BlockHandle } from "./shell/BlockHandle.tsx";
+import { TableHandles } from "./shell/TableHandles.tsx";
+import { CaptionedTable, CaptionedTableKit } from "./shell/tableView.ts";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
@@ -60,7 +62,7 @@ import { TableToolbar } from "./shell/TableToolbar.tsx";
 // The shared schema has no browser code; the editor swaps in versions with shortcuts and KaTeX views.
 const clientVersions = new Map<string, AnyExtension>([
   ["superscript", SuperscriptMark], ["subscript", SubscriptMark], ["inlineMath", InlineMathNode], ["footnote", FootnoteNode],
-  ["comment", CommentAnchorMark],
+  ["comment", CommentAnchorMark], ["tableKit", CaptionedTableKit],
 ]);
 const extensions = [
   ...manuscriptExtensions.filter((extension) => extension !== Citation).map((extension) =>
@@ -77,6 +79,7 @@ const extensions = [
   }),
   // The shared schema already defines and validates the ID attribute.
   UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
+  CaptionedTable,
   ManuscriptStructure,
   Proofing,
   AISuggestions,
@@ -928,7 +931,6 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onCitationStyle={(style) => updateField("citationStyle", style)} openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
         openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
-      {editor && <TableToolbar editor={editor} />}
       {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
         {conflict && <div className="notice error conflict-banner" role="alert">
           <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
@@ -949,6 +951,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           <button type="button" onClick={discardRecovery}>Discard draft</button>
         </div>}
       </div>}
+      {/* The table toolbar floats over the page, so clicking into a table doesn't move the text under the pointer. */}
+      {editor && <div className="table-toolbar-slot"><TableToolbar editor={editor} /></div>}
       <div className="workspace-body">
         {view.outline && <aside className="outline-panel" aria-label="Workspace navigation">
           <div className="panel-title">
@@ -976,6 +980,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             {editor && <Bibliography editor={editor} />}
           </article>
           {editor && canvas && <BlockHandle editor={editor} canvas={canvas} />}
+          {editor && canvas && <TableHandles editor={editor} canvas={canvas} />}
           {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
             pending={pendingThread} active={activeThread} act={comments.act} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}

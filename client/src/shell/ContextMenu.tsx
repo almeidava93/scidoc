@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type MenuItem, mod } from "./MenuBar.tsx";
 import { acceptAISuggestion, type AISuggestion, aiSuggestionAt, ignoreAISuggestion } from "./aiCheck.ts";
+import { activeCell, cellItems, cellPlace, columnItems, currentTable, rowItems } from "./tableActions.ts";
 import { addToDictionary, applySuggestion, ignoreIssue, type Issue, issueAt } from "./proofing.ts";
 
 type Actions = {
@@ -10,12 +11,6 @@ type Actions = {
   checkWithAI?: () => void;
 };
 type Position = { x: number; y: number; issue?: Issue; suggestion?: AISuggestion };
-
-function inTable(editor: Editor) {
-  const { $from } = editor.state.selection;
-  for (let depth = $from.depth; depth > 0; depth--) if ($from.node(depth).type.name === "table") return true;
-  return false;
-}
 
 async function paste(editor: Editor, onNotice: (message: string) => void) {
   try {
@@ -66,16 +61,13 @@ function itemsFor(editor: Editor, actions: Actions, issue?: Issue, suggestion?: 
     { label: "Cite…", onSelect: () => { editor.commands.setTextSelection(editor.state.selection.to); actions.openReferences(); } },
   );
   if (!empty && actions.checkWithAI) items.push({ label: "Check with AI", onSelect: actions.checkWithAI });
-  if (inTable(editor)) {
-    const can = editor.can();
-    items.push({ separator: true }, { heading: "Table" },
-      { label: "Insert row above", onSelect: () => chain().addRowBefore().run() },
-      { label: "Insert row below", onSelect: () => chain().addRowAfter().run() },
-      { label: "Insert column left", onSelect: () => chain().addColumnBefore().run() },
-      { label: "Insert column right", onSelect: () => chain().addColumnAfter().run() },
-      { label: "Delete row", disabled: !can.deleteRow(), onSelect: () => chain().deleteRow().run() },
-      { label: "Delete column", disabled: !can.deleteColumn(), onSelect: () => chain().deleteColumn().run() },
-      { label: "Delete table", onSelect: () => chain().deleteTable().run() });
+  const table = currentTable(editor);
+  const cell = table && activeCell(editor);
+  if (table && cell !== null) {
+    const { row, column } = cellPlace(table, cell);
+    const moves = (entries: MenuItem[]) => entries.filter((entry) => "label" in entry && entry.label.startsWith("Move"));
+    items.push({ separator: true }, { heading: "Table" }, ...cellItems(editor),
+      ...moves(rowItems(editor, table, row)), ...moves(columnItems(editor, table, column)));
   }
   items.push({ separator: true }, { label: "Clear formatting", shortcut: `${mod}\\`, disabled: empty, onSelect: () => chain().unsetAllMarks().run() });
   return items;
@@ -87,7 +79,6 @@ function itemsFor(editor: Editor, actions: Actions, issue?: Issue, suggestion?: 
  */
 export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & Actions) {
   const [position, setPosition] = useState<Position | null>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
 
@@ -108,18 +99,40 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
     return () => dom.removeEventListener("contextmenu", open);
   }, [editor]);
 
+  if (!position) return null;
+  const items = itemsFor(editor, actionsRef.current, position.issue, position.suggestion);
+  return (
+    // A menu about a suggestion or an issue has a fixed width, so long explanations and replacements wrap.
+    <PopupMenu editor={editor} items={items} x={position.x} y={position.y} onClose={() => setPosition(null)}
+      className={`context-menu${position.suggestion || position.issue ? " has-note" : ""}`}
+      label={position.suggestion ? `AI suggestion: ${position.suggestion.explanation}`
+        : position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"}
+      hint="Shift+right-click for the browser menu" />
+  );
+}
+
+/**
+ * A menu of editing actions at a point on the screen, kept inside the window. It closes on a click
+ * outside, on Escape, and when the reader scrolls.
+ */
+export function PopupMenu({ editor, items, x, y, label, className = "", hint, onClose }: {
+  editor: Editor; items: MenuItem[]; x: number; y: number; label: string; className?: string; hint?: string; onClose: () => void;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
   useEffect(() => {
-    if (!position) return;
     const element = menu.current;
     if (element) {
       // Keep the menu inside the window, opening upward or leftward near the edges.
       const box = element.getBoundingClientRect();
-      element.style.left = `${Math.max(4, Math.min(position.x, window.innerWidth - box.width - 4))}px`;
-      element.style.top = `${Math.max(4, position.y + box.height > window.innerHeight ? position.y - box.height : position.y)}px`;
+      element.style.left = `${Math.max(4, Math.min(x, window.innerWidth - box.width - 4))}px`;
+      element.style.top = `${Math.max(4, y + box.height > window.innerHeight ? y - box.height : y)}px`;
       element.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus({ preventScroll: true });
     }
-    const close = (event: Event) => { if (!menu.current?.contains(event.target as Node)) setPosition(null); };
-    const closeNow = () => setPosition(null);
+    const close = (event: Event) => { if (!menu.current?.contains(event.target as Node)) closeRef.current(); };
+    const closeNow = () => closeRef.current();
     window.addEventListener("pointerdown", close, true);
     window.addEventListener("resize", closeNow);
     window.addEventListener("blur", closeNow);
@@ -131,24 +144,18 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
       window.removeEventListener("blur", closeNow);
       window.removeEventListener("wheel", closeNow);
     };
-  }, [position]);
-
-  if (!position) return null;
-  const items = itemsFor(editor, actionsRef.current, position.issue, position.suggestion);
+  }, [x, y]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const enabled = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
     const index = enabled.indexOf(document.activeElement as HTMLElement);
     if (event.key === "ArrowDown") { event.preventDefault(); enabled[(index + 1) % enabled.length]?.focus(); }
     if (event.key === "ArrowUp") { event.preventDefault(); enabled[(index - 1 + enabled.length) % enabled.length]?.focus(); }
-    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); setPosition(null); editor.view.focus(); }
+    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); onClose(); editor.view.focus(); }
   }
 
   return (
-    // A menu about a suggestion or an issue has a fixed width, so long explanations and replacements wrap.
-    <div ref={menu} className={`menu-popup context-menu${position.suggestion || position.issue ? " has-note" : ""}`} role="menu"
-      aria-label={position.suggestion ? `AI suggestion: ${position.suggestion.explanation}`
-        : position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"} style={{ left: position.x, top: position.y }}
+    <div ref={menu} className={`menu-popup ${className}`} role="menu" aria-label={label} style={{ left: x, top: y }}
       onKeyDown={onKeyDown} onContextMenu={(event) => event.preventDefault()}>
       {items.map((item, position) => {
         const previous = items[position - 1];
@@ -160,7 +167,7 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               if (item.disabled) return;
-              setPosition(null);
+              onClose();
               item.onSelect();
             }}>
             <span className="menu-check" />
@@ -169,7 +176,7 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
           </button>
         );
       })}
-      <div className="menu-heading context-menu-hint" aria-hidden="true">Shift+right-click for the browser menu</div>
+      {hint && <div className="menu-heading context-menu-hint" aria-hidden="true">{hint}</div>}
     </div>
   );
 }

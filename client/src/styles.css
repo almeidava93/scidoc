@@ -475,7 +475,10 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .paper figure img { display: block; max-width: 100%; max-height: 28rem; object-fit: contain; }
 .paper figure figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.9rem; }
 .paper table { border-collapse: collapse; }
-.paper :is(td, th) { padding: 0.2rem 0.5rem; border: 1px solid var(--border); }
+.paper :is(td, th) { padding: 0.25rem 0.5rem; border: 1px solid var(--border-strong); vertical-align: top; }
+.paper th { font-weight: 650; text-align: left; background: color-mix(in srgb, var(--hover) 60%, transparent); }
+.paper :is(td, th) > :is(p, ul, ol, blockquote, pre) { margin-block: 0 0.35em; }
+.paper :is(td, th) > :last-child { margin-bottom: 0; }
 .paper :is([data-citation], [data-cross-reference]) { color: var(--accent); }
 .paper :is(.section-number, .target-number) { color: var(--muted); }
 .paper .target-number { margin-block: 0.9rem 0.35rem; font: 600 0.875rem/1.4 "Segoe UI", system-ui, sans-serif; }
@@ -778,29 +781,85 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 
 /* Table toolbar */
 
+.table-toolbar-slot { position: relative; z-index: 20; display: flex; flex: none; justify-content: center; height: 0; }
 .table-toolbar {
+  position: absolute;
+  top: 0.4rem;
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 0.25rem;
-  margin: -0.25rem 0.75rem 0.5rem;
-  padding: 0.2rem 0.6rem;
+  gap: 0.1rem;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.1rem 0.4rem;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--surface);
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
-  font-size: 0.85rem;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
 }
-.table-toolbar legend { float: left; margin-right: 0.35rem; padding: 0; color: var(--accent-strong); font-weight: 650; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
-.table-caption { display: flex; align-items: center; gap: 0.4rem; padding-inline: 0.4rem; color: var(--muted); }
-.table-caption input { width: 14rem; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; }
+.table-toolbar legend { float: left; margin-right: 0.15rem; padding: 0 0.25rem; color: var(--accent-strong); font-weight: 650; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.table-toolbar .icon-button { min-height: 1.9rem; }
 .danger-button { color: var(--danger); }
 .paper .selectedCell { background: var(--accent-soft); }
+.table-handle {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: grab;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.table-handle:hover, .table-handle:focus-visible { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.table-handle:active { cursor: grabbing; }
+.cell-handle { cursor: pointer; border-radius: 50%; }
+.table-add {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  min-width: 12px;
+  min-height: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: pointer;
+}
+.table-add.add-column { width: 12px; }
+.table-add:hover { opacity: 1; background: var(--accent-soft); color: var(--accent-strong); }
+.table-drop { position: absolute; z-index: 7; background: var(--accent); pointer-events: none; }
 .paper :where(.tiptap) table { width: 100%; margin-block: 0.5rem 1rem; table-layout: fixed; }
 .paper .column-resize-handle { position: absolute; top: 0; right: -2px; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; }
 .paper .tableWrapper { overflow-x: auto; }
+/* The number and caption line above a table, as in the exports: "Table 1." in bold, then the caption. */
+.paper .table-caption { display: flex; align-items: baseline; gap: 0.35rem; margin-block: 0.9rem 0.35rem; font: 0.875rem/1.4 "Segoe UI", system-ui, sans-serif; }
+.paper .table-label { flex: none; color: var(--text); font-weight: 700; }
+.paper .table-caption-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.2rem;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  overflow: hidden;
+  resize: none;
+}
+.paper .table-caption-input:hover { border-bottom-color: var(--border-strong); }
+.paper .table-caption-input:focus { outline: none; border-bottom-color: var(--accent); color: var(--text); }
+.paper .table-caption-input::placeholder { color: var(--faint); font-style: italic; }
+.paper :where(.tiptap) .tableWrapper table { margin-top: 0; }
 
 /* Special characters */
 
@@ -935,7 +994,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 
 /* Focus mode: only the page, the title, and the save status remain */
 
-.focus-mode :is(.menu-bar, .toolbar, .table-toolbar, .outline-panel, .status-bar, .live-link, .workspace-status) { display: none; }
+.focus-mode :is(.menu-bar, .toolbar, .table-toolbar-slot, .outline-panel, .status-bar, .live-link, .workspace-status) { display: none; }
 .focus-mode .workspace-body { grid-template-columns: minmax(0, 1fr); border-top: 0; }
 .focus-mode .app-bar { border-bottom: 0; background: var(--canvas); }
 .focus-exit { border-color: var(--border); background: var(--surface); font-size: 0.85rem; }

@@ -30,7 +30,7 @@ export function setBlockStyle(editor: Editor, style: string) {
   else command.setParagraph().run();
 }
 
-function ToolButton({ icon, label, shortcut, active, disabled, onClick }: {
+export function ToolButton({ icon, label, shortcut, active, disabled, onClick }: {
   icon: IconName; label: string; shortcut?: string; active?: boolean; disabled?: boolean; onClick: () => void;
 }) {
   return (
