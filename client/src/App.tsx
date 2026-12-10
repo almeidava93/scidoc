@@ -37,6 +37,7 @@ import { TableHandles } from "./shell/TableHandles.tsx";
 import { CaptionedTable, CaptionedTableKit } from "./shell/tableView.ts";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
+import { WordCountDialog } from "./shell/WordCountDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
 import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
@@ -145,6 +146,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showFigure, setShowFigure] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showWordCount, setShowWordCount] = useState(false);
   const [showAIConnections, setShowAIConnections] = useState(false);
   const [showAIUsage, setShowAIUsage] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
@@ -613,6 +615,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       if (key === "h" && !event.shiftKey) { event.preventDefault(); setFindMode("replace"); }
       if (key === "p" && event.shiftKey) { event.preventDefault(); setShowPalette(true); }
       if (key === "f" && event.shiftKey) { event.preventDefault(); setFocusMode((value) => !value); }
+      if (key === "c" && event.shiftKey) { event.preventDefault(); setShowWordCount(true); }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -868,6 +871,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         description: proofingAvailable(language) ? "Underlines mistakes as you type, on this computer" : "Not available for this language" },
       { label: "Document language…", description: documentLanguages(language).find(([tag]) => tag === language)?.[1] ?? language,
         onSelect: () => setShowLanguage(true) },
+      { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
       { separator: true },
       ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
@@ -987,7 +991,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
         </main>
       </div>
-      {editor && <StatusBar editor={editor} abstract={abstract} view={view} onView={updateView} zoomBy={zoomBy} />}
+      {editor && <StatusBar editor={editor} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
       <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
         void openProject(event.target.files?.[0]);
         event.target.value = "";
@@ -1024,6 +1028,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {editor && showWordCount && <WordCountDialog editor={editor} abstract={abstract} onClose={() => setShowWordCount(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}
       {showAIUsage && <AIUsageDialog onClose={() => setShowAIUsage(false)} />}
       {editor && <InlineMathDialog editor={editor} />}

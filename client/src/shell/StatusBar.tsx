@@ -1,9 +1,9 @@
 import { type Editor, useEditorState } from "@tiptap/react";
 import { getTargets } from "../structure.ts";
+import { countWords, wordCounts } from "../wordCount.ts";
 import { Icon } from "./Icon.tsx";
 import type { ViewPreferences } from "./preferences.ts";
 
-const countWords = (text: string) => text.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)?.length ?? 0;
 const format = new Intl.NumberFormat();
 
 /** Finds the heading that contains the selection, for the outline and the status bar. */
@@ -18,22 +18,21 @@ export function currentSection(editor: Editor, position = editor.state.selection
   return current;
 }
 
-export function StatusBar({ editor, abstract, view, onView, zoomBy }: {
-  editor: Editor; abstract: string; view: ViewPreferences;
-  onView: (change: Partial<ViewPreferences>) => void; zoomBy: (step: -1 | 1) => void;
+export function StatusBar({ editor, view, onView, zoomBy, onWordCount }: {
+  editor: Editor; view: ViewPreferences;
+  onView: (change: Partial<ViewPreferences>) => void; zoomBy: (step: -1 | 1) => void; onWordCount: () => void;
 }) {
   const stats = useEditorState({
     editor,
     selector: ({ editor }) => {
       const { doc, selection } = editor.state;
-      const body = doc.textBetween(0, doc.content.size, "\n", " ");
       let citations = 0;
       doc.descendants((node) => { if (node.type.name === "citation") citations += 1; });
       const targets = getTargets(editor);
       const section = currentSection(editor);
       return {
-        words: countWords(body),
-        characters: body.replace(/\s/gu, "").length,
+        // The main text, as journals count it; the word count dialog lists the rest.
+        words: wordCounts(doc).main,
         selected: selection.empty ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", " ")),
         citations,
         figures: targets.filter(({ kind }) => kind === "figure").length,
@@ -42,15 +41,15 @@ export function StatusBar({ editor, abstract, view, onView, zoomBy }: {
       };
     },
   });
-  const abstractWords = countWords(abstract);
   const plural = (count: number, word: string) => `${format.format(count)} ${word}${count === 1 ? "" : "s"}`;
 
   return (
     <footer className="status-bar">
       <span className="status-section" title="Current section">{stats.section || "No section"}</span>
-      <span title={`Body: ${plural(stats.words, "word")}, ${plural(stats.characters, "character")} without spaces. Abstract: ${plural(abstractWords, "word")}.`}>
+      <button type="button" className="status-words" onClick={onWordCount}
+        title="Words in the main text, without the abstract, headings, tables, footnotes or appendix. Click for the full count.">
         {stats.selected ? `${format.format(stats.selected)} of ${plural(stats.words, "word")}` : plural(stats.words, "word")}
-      </span>
+      </button>
       <span>{plural(stats.citations, "citation")}</span>
       <span className="status-optional">{plural(stats.figures, "figure")} · {plural(stats.tables, "table")}</span>
       <span className="status-spacer" />

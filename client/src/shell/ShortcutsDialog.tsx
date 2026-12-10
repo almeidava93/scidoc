@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { mod } from "./MenuBar.tsx";
 
 const groups: [string, [string, string][]][] = [
-  ["Document", [["Save", `${mod}S`], ["Print", `${mod}P`], ["Command palette", `${mod}Shift+P`], ["Focus mode", `${mod}Shift+F`],
+  ["Document", [["Save", `${mod}S`], ["Print", `${mod}P`], ["Command palette", `${mod}Shift+P`], ["Focus mode", `${mod}Shift+F`], ["Word count", `${mod}Shift+C`],
     ["Keyboard shortcuts", `${mod}/`]]],
   ["Editing", [["Undo", `${mod}Z`], ["Redo", `${mod}Y or ${mod}Shift+Z`], ["Insert link", `${mod}K`], ["Insert citation", `${mod}Alt+C`], ["Clear formatting", `${mod}\\`],
     ["Find", `${mod}F`], ["Find and replace", `${mod}H`], ["Insert block", "/ at the start of a word"],
