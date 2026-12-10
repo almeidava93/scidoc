@@ -1,3 +1,4 @@
+import { Markdown } from "./Markdown.tsx";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
@@ -52,10 +53,15 @@ function EditCard({ editor, edit, suggestion }: { editor: Editor; edit: ChatEdit
 function Answer({ editor, chat, message, suggestions }: {
   editor: Editor; chat: AIChat; message: ChatMessage; suggestions: Map<string, ListedSuggestion>;
 }) {
+  // Edits show as cards; reading and commenting are listed once each.
+  const done = [...new Set((message.actions ?? []).filter((action) => !action.startsWith("Suggested edit")))];
   const waiting = message.edits?.filter((edit) => edit.status === "proposed" && suggestions.has(edit.id)).length ?? 0;
   return (
     <li className="chat-message chat-answer" aria-label="AI answer">
-      <div className="chat-text">{message.content}</div>
+      <Markdown className="chat-text chat-markdown" text={message.content} />
+      {done.length > 0 && <ul className="chat-actions" aria-label="What it did">
+        {done.map((action) => <li key={action}>{action}</li>)}
+      </ul>}
       {message.edits && message.edits.length > 0 && <>
         <ol className="chat-edits" aria-label="Suggested edits">
           {message.edits.map((edit) => <EditCard key={edit.id} editor={editor} edit={edit} suggestion={suggestions.get(edit.id)} />)}
@@ -173,7 +179,7 @@ export function ChatPanel({ editor, chat, onClose, onConnections }: {
           ? <li key={message.id} className="chat-message chat-question" aria-label="Your message"><div className="chat-text">{message.content}</div></li>
           : <Answer key={message.id} editor={editor} chat={chat} message={message} suggestions={suggestions} />)}
         {chat.busy && <li className="chat-message chat-thinking" role="status">
-          <span>{chat.busy} is answering…</span>
+          <span>{chat.busy} is answering…{chat.activity && <span className="chat-activity"> {chat.activity}.</span>}</span>
           <button type="button" onClick={chat.stop}>Stop</button>
         </li>}
       </ol>

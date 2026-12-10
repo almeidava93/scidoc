@@ -1,3 +1,4 @@
+import { Markdown } from "./Markdown.tsx";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -111,7 +112,7 @@ function CommentEntry({ thread, comment, ai }: { thread: CommentThread; comment:
         {comment.ai && <span className="ai-badge" title={`Written by ${comment.ai.model}`}>AI</span>}
         <time dateTime={comment.createdAt}>{when(comment.createdAt)}{comment.editedAt ? " (edited)" : ""}</time>
       </header>
-      <p>{comment.body}</p>
+      {comment.ai ? <Markdown className="comment-markdown" text={comment.body} /> : <p>{comment.body}</p>}
       <ProposedEditBox thread={thread} comment={comment} ai={ai} />
     </div>
   );

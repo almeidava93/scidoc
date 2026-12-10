@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { summarizeUsage } from "../../shared/ai-usage.ts";
 import type { createWriteQueue } from "../write-queue.ts";
-import { chat, chatRequest } from "./chat.ts";
+import { agentRequest, chatStep } from "./chat.ts";
 import { check, checkRequest } from "./check.ts";
 import {
   addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
@@ -21,8 +21,9 @@ import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
  * /api/ai/check                     POST paragraphs to check with a connection (the default unless named).
  * /api/ai/review                    POST text and a request; answers with comments quoting the text.
  * /api/ai/reply                     POST a comment thread and the text it is about; answers with a reply.
- * /api/ai/chat                      POST the manuscript, its open comments and a conversation; answers with a
- *                                   reply and any edits it proposes.
+ * /api/ai/chat                      POST a conversation about the manuscript; answers with one step: text and
+ *                                   the tools the model calls, which the editor runs. For models without tools,
+ *                                   a reply and the edits it proposes.
  * /api/ai/usage                     GET the document's request log and its totals per provider and model.
  * /api/ai/prices                    GET the price list's date and size, or with ?provider=&model= one model's price;
  *                                   POST to download the latest list (the only request SciDoc makes for prices).
@@ -128,9 +129,8 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
           return send(200, { connection, comments: result, usage: entry });
         }
         if (path === "/api/ai/chat") {
-          const input = chatRequest.parse(raw);
-          const { result, entry } = await run(length(input.messages.map(({ content }) => content)),
-            () => chat(resolve(saved), input, usage));
+          const input = agentRequest.parse(raw);
+          const { result, entry } = await run(JSON.stringify(input.messages).length, () => chatStep(resolve(saved), input, usage));
           return send(200, { connection, ...result, usage: entry });
         }
         const input = replyRequest.parse(raw);

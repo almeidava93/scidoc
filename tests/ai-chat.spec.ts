@@ -5,31 +5,92 @@ import { type APIRequestContext, expect, type Page, test } from "@playwright/tes
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
 
 /**
- * A fake model behind the Anthropic API for the AI chat. Asked to tighten the methods, it proposes three
- * edits: one in plain text, one that moves a citation, and one quoting text that is not there.
+ * A fake model behind the Anthropic API for the AI chat. With tools, asked to tighten the methods, it proposes
+ * three edits (one in plain text, one that moves a citation, one quoting text that is not there), then answers.
+ * Asked to comment, it reads a section, comments, replies in a thread and quotes a missing passage. A model
+ * called "claude-plain-test" rejects tools, and answers in JSON with its edits, as the plain chat expects.
  */
 const key = "sk-ant-chat-test-0001";
 let fake: Server;
 let base = "";
-type Request = { system: string; cached: boolean; messages: { role: string; content: string }[] };
+type Request = { system: string; cached: boolean; tools: boolean; messages: { role: string; content: string }[] };
 /** The author's words in a message, after the manuscript or changes. */
 const words = (content: string) => content.replace(/^<(manuscript|changes)>[\s\S]*?<\/\1>\n\n/u, "");
 const requests: Request[] = [];
+let rejected = 0;
 
-function answer({ messages }: Request) {
-  const latest = words(messages[messages.length - 1].content);
+type Call = { name: string; input: Record<string, string> };
+function edits(messages: Request["messages"]) {
+  const label = /As (\(.*?\)) showed, the effect was small\./u.exec(messages[0].content)?.[1] ?? "(missing)";
+  return [
+    { original: "The results were consistent across sites.", replacement: "Results were consistent across all three sites.", reason: "Names the sites." },
+    { original: `As ${label} showed, the effect was small.`, replacement: `The effect was small, as ${label} showed.`, reason: "Leads with the finding." },
+    { original: "text that is not in the manuscript", replacement: "anything", reason: "Invented." },
+  ];
+}
+
+/** One step: tool calls, or the answer once the tools have run. */
+function step({ messages }: Request, final: boolean): { text: string; calls: Call[] } {
+  const question = [...messages].reverse().find(({ role, content }) => role === "user" && !content.startsWith("[result"));
+  const latest = words(question?.content ?? "");
+  const afterTools = messages.at(-1)?.content.startsWith("[result") ?? false;
+  if (latest.startsWith("LOOP")) return final ? { text: "Stopped reading.", calls: [] } : { text: "", calls: [{ name: "read_text", input: {} }] };
   if (latest.startsWith("Tighten the methods.")) {
-    const label = /As (\(.*?\)) showed, the effect was small\./u.exec(messages[0].content)?.[1] ?? "(missing)";
-    return { reply: "Two changes make the methods tighter.", edits: [
-      { original: "The results were consistent across sites.", replacement: "Results were consistent across all three sites.", reason: "Names the sites." },
-      { original: `As ${label} showed, the effect was small.`, replacement: `The effect was small, as ${label} showed.`, reason: "Leads with the finding." },
-      { original: "text that is not in the manuscript", replacement: "anything", reason: "Invented." },
-    ] };
+    return afterTools ? { text: "Two changes make the methods tighter.", calls: [] }
+      : { text: "", calls: edits(messages).map((input) => ({ name: "propose_edit", input })) };
   }
   if (latest.startsWith("Retitle the methods.")) {
-    return { reply: "A fuller title.", edits: [{ original: "# 2 Methods", replacement: "# 2 Materials and methods", reason: "Fuller." }] };
+    return afterTools ? { text: "A fuller title.", calls: [] }
+      : { text: "", calls: [{ name: "propose_edit", input: { original: "# 2 Methods", replacement: "# 2 Materials and methods", reason: "Fuller." } }] };
   }
-  return { reply: `You said: ${latest.split("\n")[0]}`, edits: [] };
+  if (latest.startsWith("Comment on the sites.")) {
+    return afterTools ? { text: "Done: one comment and one reply.", calls: [] } : { text: "Let me look.", calls: [
+      { name: "read_text", input: { section: "Methods" } },
+      { name: "add_comment", input: { quote: "consistent across sites", comment: "Name the three sites." } },
+      { name: "reply_to_comment", input: { thread: "thread-open01", reply: "Three: Lisbon, Porto and Braga." } },
+      { name: "add_comment", input: { quote: "a passage that is not there", comment: "Lost." } },
+    ] };
+  }
+  if (latest.startsWith("Format it.")) return { text: markdownAnswer, calls: [] };
+  return { text: `You said: ${latest.split("\n")[0]}`, calls: [] };
+}
+
+const markdownAnswer = [
+  "### Priorities",
+  "Fix the **Methods** first, then the *abstract*.",
+  "",
+  "1. **Eligibility:** state the criteria.",
+  "2. **Ethics:** report the approval.",
+  "   - Name the committee.",
+  "   - Give the `protocol number`.",
+  "",
+  "- See [the guidance](https://www.equator-network.org/) and [this](javascript:alert(1)).",
+  "",
+  "> Keep claims to what was observed.",
+  "",
+  "<script>alert(1)</script> stays text, as does 2 * 3 * 4.",
+].join("\n");
+
+/**
+ * OpenAI's Responses API, as its reasoning models answer with tools: an encrypted reasoning item with the call,
+ * which must come back with the call's result.
+ */
+type OpenAIItem = { type?: string; role?: string; content?: string; call_id?: string; output?: string; encrypted_content?: string };
+const openAIRequests: { instructions: string; input: OpenAIItem[]; tools: unknown[]; store: boolean; include: string[] }[] = [];
+function openAIResponse(body: (typeof openAIRequests)[number]) {
+  openAIRequests.push(body);
+  const usage = { input_tokens: 1200, output_tokens: 80, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 20 }, total_tokens: 1280 };
+  const base = { id: `resp_${openAIRequests.length}`, object: "response", created_at: 1, status: "completed", model: "gpt-6.2-sol", usage };
+  const result = body.input.find(({ type }) => type === "function_call_output");
+  if (!result) {
+    return { ...base, output: [
+      { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "sealed-thoughts" },
+      { type: "function_call", id: "fc_1", call_id: "call_abc", name: "add_comment", status: "completed",
+        arguments: JSON.stringify({ quote: "consistent across sites", comment: "Name the three sites." }) },
+    ] };
+  }
+  return { ...base, output: [{ type: "message", id: "msg_1", role: "assistant", status: "completed",
+    content: [{ type: "output_text", text: `Added it. (${result.output})`, annotations: [] }] }] };
 }
 
 test.beforeAll(async () => {
@@ -38,19 +99,41 @@ test.beforeAll(async () => {
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
     const json = (status: number, value: unknown) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-    if (new URL(request.url ?? "/", "http://fake").pathname !== "/anthropic/v1/messages") return json(404, { error: "No route" });
+    const path = new URL(request.url ?? "/", "http://fake").pathname;
+    if (path === "/openai/v1/responses") return json(200, openAIResponse(body));
+    if (path !== "/anthropic/v1/messages") return json(404, { error: "No route" });
     if (request.headers["x-api-key"] !== key && request.headers.authorization !== `Bearer ${key}`) return json(401, { type: "error", error: { type: "authentication_error", message: "bad key" } });
-    type Block = { text: string; cache_control?: unknown };
+    if (body.tools && body.model === "claude-plain-test") {
+      rejected++;
+      return json(400, { type: "error", error: { type: "invalid_request_error", message: "tools: this model does not support tools" } });
+    }
+    type Block = { type?: string; text?: string; content?: string; name?: string; input?: unknown; cache_control?: unknown };
+    const flat = (block: Block) => block.text ?? (block.type === "tool_result" ? `[result ${block.content}]`
+      : block.type === "tool_use" ? `[call ${block.name} ${JSON.stringify(block.input)}]` : "");
     const blocks: Block[] = Array.isArray(body.system) ? body.system : [{ text: body.system }];
     const messages = (body.messages as { role: string; content: string | Block[] }[]).map(({ role, content }) => ({ role,
-      content: typeof content === "string" ? content : content.map(({ text }) => text).join(""), cached: typeof content !== "string" && content.some(({ cache_control }) => cache_control) }));
-    const seen: Request = { system: blocks.map(({ text }) => text).join(""), cached: blocks.some(({ cache_control }) => cache_control) && Boolean(messages.at(-1)?.cached),
+      content: typeof content === "string" ? content : content.map(flat).join(""),
+      cached: typeof content !== "string" && content.some(({ cache_control }) => cache_control) }));
+    const seen: Request = { system: blocks.map(({ text }) => text).join(""), tools: Boolean(body.tools),
+      cached: blocks.some(({ cache_control }) => cache_control) && Boolean(messages.at(-1)?.cached),
       messages: messages.map(({ role, content }) => ({ role, content })) };
     // A message asking to be slow answers late, so a test can stop it.
     if (words(seen.messages.at(-1)?.content ?? "").startsWith("SLOW")) await new Promise((done) => setTimeout(done, 4000));
     requests.push(seen);
-    return json(200, { id: "msg_1", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", stop_sequence: null,
-      content: [{ type: "text", text: JSON.stringify(answer(seen)) }], usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 800 } });
+    const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 800 };
+    if (!body.tools) {
+      const latest = words(seen.messages.at(-1)?.content ?? "");
+      const answer = latest.startsWith("Tighten the methods.") ? { reply: "Two changes make the methods tighter.", edits: edits(seen.messages) }
+        : { reply: `You said: ${latest.split("\n")[0]}`, edits: [] };
+      return json(200, { id: "msg_1", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", stop_sequence: null,
+        content: [{ type: "text", text: JSON.stringify(answer) }], usage });
+    }
+    const { text, calls } = step(seen, body.tool_choice?.type === "none");
+    return json(200, { id: "msg_1", type: "message", role: "assistant", model: body.model, stop_reason: calls.length ? "tool_use" : "end_turn",
+      stop_sequence: null, usage, content: [
+        ...(text ? [{ type: "text", text }] : []),
+        ...calls.map(({ name, input }, index) => ({ type: "tool_use", id: `toolu_${requests.length}_${index}`, name, input })),
+      ] });
   });
   await new Promise<void>((done) => fake.listen(0, "127.0.0.1", done));
   const address = fake.address();
@@ -84,9 +167,10 @@ async function removeConnections(request: APIRequestContext) {
   for (const { id } of connections) await request.delete(`/api/ai/connections/${id}`);
 }
 
-async function open(page: Page, request: APIRequestContext) {
-  expect((await request.post("/api/ai/connections", { data: {
-    name: "Claude", provider: "anthropic", baseUrl: `${base}/anthropic`, model: "claude-opus-5-5", apiKey: key } })).ok()).toBe(true);
+async function open(page: Page, request: APIRequestContext, model = "claude-opus-5-5", provider = "anthropic") {
+  expect((await request.post("/api/ai/connections", { data: provider === "openai"
+    ? { name: "OpenAI", provider, baseUrl: `${base}/openai/v1`, model, apiKey: "sk-openai-chat-test-0001" }
+    : { name: "Claude", provider, baseUrl: `${base}/anthropic`, model, apiKey: key } })).ok()).toBe(true);
   const current = await request.get("/api/manuscript");
   expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: manuscript() })).ok()).toBe(true);
   for (const [threadId, quote, body] of [["thread-open01", "consistent across sites", "How many sites?"], ["thread-resolved", "sets out the question", "Settled point."]]) {
@@ -116,6 +200,8 @@ test.beforeEach(async ({ request }) => {
   await rm(`${workspace}/comments.json`, { force: true });
   await rm(`${workspace}/ai-usage.json`, { force: true });
   requests.length = 0;
+  openAIRequests.length = 0;
+  rejected = 0;
 });
 test.afterEach(async ({ request }) => {
   await removeConnections(request);
@@ -136,12 +222,14 @@ test("chats about the manuscript with its open comments, and applies the edits a
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Two changes make the methods tighter.");
   const [first] = requests;
   expect(first.cached).toBe(true);
+  expect(first.tools).toBe(true);
   expect(first.system).not.toContain("Drift across sites");
   expect(first.messages).toHaveLength(1);
   const opening = first.messages[0].content;
   expect(opening).toMatch(/^<manuscript>\nTitle: Drift across sites\nAbstract: We measured drift at three sites\./u);
   expect(opening).toContain("[p1] # 1 Introduction");
   expect(opening).toContain("[p5] As (Zylberfeld, 2021) showed, the effect was small.");
+  expect(opening).toContain("Thread [thread-open01] on “consistent across sites”");
   expect(opening).toContain("How many sites?");
   expect(opening).not.toContain("Settled point.");
   expect(opening).not.toContain("secret reference title");
@@ -155,7 +243,7 @@ test("chats about the manuscript with its open comments, and applies the edits a
   await expect.poll(() => suggestionCount(page)).toBe(2);
   await expect(answer).toContainText("Claude, claude-opus-5-5");
   // Anthropic counts cached tokens apart; SciDoc adds them to the input.
-  await expect(answer).toContainText("Used 1,900 tokens");
+  await expect(answer).toContainText("Used 3,800 tokens");
 
   // Accepting in the chat edits the text and keeps the citation linked.
   await edits.nth(1).getByRole("button", { name: "Accept" }).click();
@@ -174,13 +262,15 @@ test("chats about the manuscript with its open comments, and applies the edits a
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: What changed?");
   // It repeats the earlier turns exactly, for the cache, and sends only the changed paragraph and what became of
   // each edit.
-  const second = requests[1];
+  // The edits came as tool calls, each told whether it was placed.
+  expect(requests[1].messages[2].content).toContain("[result Placed as suggested edit 1");
+  expect(requests[1].messages[2].content).toContain("[result Not placed: that text is not in the manuscript");
+  const second = requests[2];
   expect(second.system).toBe(first.system);
-  expect(second.messages.map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
-  expect(second.messages[0]).toEqual(first.messages[0]);
-  expect(second.messages[1].content).toContain("Two changes make the methods tighter.");
-  expect(second.messages[1].content).toContain("1 more could not be placed");
-  const changes = second.messages[2].content;
+  expect(second.messages.map(({ role }) => role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+  expect(second.messages.slice(0, 3)).toEqual(requests[1].messages);
+  expect(second.messages[3].content).toBe("Two changes make the methods tighter.");
+  const changes = second.messages[4].content;
   expect(changes).toMatch(/^<changes>\nSince your last reply:\n- \[p5\] now reads: The effect was small, as \(Zylberfeld, 2021\) showed\.\n/u);
   expect(changes).toContain("- Your answer 1, edit 1: ignored.");
   expect(changes).toContain("- Your answer 1, edit 2: accepted.");
@@ -190,12 +280,12 @@ test("chats about the manuscript with its open comments, and applies the edits a
   // A third message with nothing new says so.
   await say(panel, "Anything else?");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Anything else?");
-  expect(requests[2].messages.slice(0, 3)).toEqual(second.messages);
-  expect(requests[2].messages[4].content).toMatch(/^<changes>\nNothing in the text changed since your last reply\.\n<\/changes>/u);
+  expect(requests[3].messages.slice(0, 5)).toEqual(second.messages);
+  expect(requests[3].messages[6].content).toMatch(/^<changes>\nNothing in the text changed since your last reply\.\n<\/changes>/u);
 
   // Usage is recorded as chat.
   const log = JSON.parse(await readFile(`${workspace}/ai-usage.json`, "utf8")) as { entries: { kind: string }[] };
-  expect(log.entries.map(({ kind }) => kind)).toEqual(["chat", "chat", "chat"]);
+  expect(log.entries.map(({ kind }) => kind)).toEqual(["chat", "chat", "chat", "chat"]);
 
   // An answer can become a comment on the selected text.
   await panel.getByRole("listitem", { name: "AI answer" }).last().getByRole("button", { name: "Add as comment" }).click();
@@ -250,12 +340,12 @@ test("chats about one section, edits a heading, and stops on request", async ({ 
   // A new title is a change in the same section; switching to the whole manuscript sends everything.
   await say(panel, "And now?");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
-  expect(requests[1].messages[2].content).toContain("- [p1] now reads: # 2 Materials and methods");
+  expect(requests[2].messages[4].content).toContain("- [p1] now reads: # 2 Materials and methods");
   await panel.getByRole("button", { name: "Whole manuscript" }).click();
   await say(panel, "And the rest?");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And the rest?");
-  expect(requests[2].messages[4].content).toMatch(/^<manuscript>/u);
-  expect(requests[2].messages[4].content).toContain("An introduction that");
+  expect(requests[3].messages[6].content).toMatch(/^<manuscript>/u);
+  expect(requests[3].messages[6].content).toContain("An introduction that");
 
   // Stopping keeps the question in the box, to send again.
   await say(panel, "SLOW please");
@@ -264,6 +354,112 @@ test("chats about one section, edits a heading, and stops on request", async ({ 
   await expect(panel.getByRole("status")).toHaveCount(0);
   await expect(panel.getByRole("textbox", { name: "Message" })).toHaveValue("SLOW please");
   await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveCount(3);
+});
+
+type SavedThreads = { threads: { id: string; quote: string; comments: { body: string; author: string; ai?: unknown }[] }[] };
+const savedThreads = async () => JSON.parse(await readFile(`${workspace}/comments.json`, "utf8")) as SavedThreads;
+
+test("reads the text, comments on passages and replies in threads with tools", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Comment on the sites.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Done: one comment and one reply.");
+  const done = answer.getByRole("list", { name: "What it did" });
+  await expect(done.getByRole("listitem")).toHaveText(["Read “Methods”", "Commented on “consistent across sites”",
+    "Replied in the thread on “consistent across sites”"]);
+
+  // Each tool told the model what it did, the read with the text as it is now.
+  const results = requests[1].messages[2].content;
+  expect(results).toContain("[result The text of the section “Methods” as it is now:\n# 2 Methods\nThe results were consistent across sites.");
+  expect(results).not.toContain("An introduction that");
+  expect(results).toContain("[result Added the comment, in a new thread [");
+  expect(results).toContain("[result Posted the reply.]");
+  expect(results).toContain("[result Not added: that passage is not in the manuscript");
+
+  // The comment and the reply are saved, by the model, with the AI badge.
+  await expect.poll(async () => (await savedThreads()).threads.length).toBe(3);
+  const { threads } = await savedThreads();
+  const added = threads.find(({ comments }) => comments[0].body === "Name the three sites.");
+  expect(added?.quote).toBe("consistent across sites");
+  expect(added?.comments[0].author).toBe("Claude (claude-opus-5-5)");
+  expect(added?.comments[0].ai).toBeTruthy();
+  const open01 = threads.find(({ id }) => id === "thread-open01");
+  expect(open01?.comments.map(({ body }) => body)).toEqual(["How many sites?", "Three: Lisbon, Porto and Braga."]);
+  await expect(page.getByRole("textbox", { name: "Manuscript" }).locator(`[data-comment-thread="${added?.id}"]`)).toHaveText("consistent across sites");
+
+  // The next message lists the changed threads.
+  await say(panel, "Thanks.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+  expect(requests[2].messages[4].content).toContain("- The open comment threads are now:");
+  expect(requests[2].messages[4].content).toContain("Three: Lisbon, Porto and Braga.");
+});
+
+test("uses tools with OpenAI through the Responses API, sending its reasoning back", async ({ page, request }) => {
+  const panel = await open(page, request, "gpt-6.2-sol", "openai");
+  await say(panel, "Comment on the sites.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Added it. (Added the comment, in a new thread [");
+  await expect(answer.getByRole("list", { name: "What it did" }).getByRole("listitem")).toHaveText(["Commented on “consistent across sites”"]);
+  await expect(answer).toContainText("OpenAI, gpt-6.2-sol");
+  const [first, second] = openAIRequests;
+  expect(first.store).toBe(false);
+  expect(first.include).toEqual(["reasoning.encrypted_content"]);
+  expect(first.tools).toHaveLength(4);
+  expect(first.instructions).toContain("add_comment: leave a comment");
+  expect(first.input).toHaveLength(1);
+  expect(second.input.map(({ type, role }) => type ?? role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
+  expect(second.input[1].encrypted_content).toBe("sealed-thoughts");
+  expect(second.input[3].call_id).toBe("call_abc");
+  await expect.poll(async () => (await savedThreads()).threads.some(({ comments }) => comments[0].body === "Name the three sites.")).toBe(true);
+});
+
+test("answers without tools when the model cannot use them", async ({ page, request }) => {
+  const panel = await open(page, request, "claude-plain-test");
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Tighten the methods.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Two changes make the methods tighter.");
+  await expect(answer.getByRole("listitem", { name: /^Suggested edit/u })).toHaveCount(2);
+  await expect(answer).toContainText("1 more suggested edit was left out");
+  await answer.getByRole("button", { name: "Accept all 2" }).click();
+  await expect(editor).toContainText("Results were consistent across all three sites.");
+  expect(rejected).toBe(1);
+  expect(requests[0].tools).toBe(false);
+
+  // Later messages go straight to the plain chat, with the edits in the answer's history.
+  await say(panel, "And now?");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
+  expect(rejected).toBe(1);
+  expect(requests[1].messages[1].content).toContain("[Edits proposed in this answer:");
+  expect(requests[1].messages[2].content).toContain("- Your answer 1, edit 2: accepted.");
+});
+
+test("makes the model answer after the most steps a turn may take", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "LOOP through the text.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Stopped reading.");
+  expect(requests).toHaveLength(8);
+  await expect(panel.getByRole("list", { name: "What it did" }).getByRole("listitem")).toHaveText(["Read the manuscript"]);
+});
+
+test("shows answers' Markdown as formatted text, never as HTML", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Format it.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer.getByRole("heading", { name: "Priorities" })).toBeVisible();
+  await expect(answer.locator("strong", { hasText: "Methods" })).toBeVisible();
+  await expect(answer.locator("em", { hasText: "abstract" })).toBeVisible();
+  const steps = answer.locator(".markdown > ol > li");
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(1).locator("ul > li")).toHaveText(["Name the committee.", "Give the protocol number."]);
+  await expect(steps.nth(1).locator("code")).toHaveText("protocol number");
+  await expect(answer.getByRole("link", { name: "the guidance" })).toHaveAttribute("href", "https://www.equator-network.org/");
+  await expect(answer.getByRole("link")).toHaveCount(1);
+  await expect(answer).toContainText("See the guidance and this.");
+  await expect(answer.locator("blockquote")).toHaveText("Keep claims to what was observed.");
+  await expect(answer).toContainText("<script>alert(1)</script> stays text, as does 2 * 3 * 4.");
+  await expect(answer.locator("script")).toHaveCount(0);
+  await expect(answer).not.toContainText("**");
 });
 
 test("asks for a connection when there is none", async ({ page, request }) => {

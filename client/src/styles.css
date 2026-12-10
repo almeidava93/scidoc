@@ -646,6 +646,8 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-question { justify-self: end; max-width: 88%; padding: 0.5rem 0.7rem; border-radius: 10px 10px 2px; background: var(--accent-soft); }
 .chat-answer { padding: 0.55rem 0.7rem; border-left: 3px solid #7b3fc4; border-radius: 2px; background: var(--tint); }
 .chat-thinking { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+.chat-actions { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.8rem; }
+.chat-activity { display: block; font-size: 0.8rem; }
 .chat-edits { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .chat-edit { display: grid; gap: 0.25rem; padding-top: 0.45rem; border-top: 1px solid var(--border); }
 .chat-edit-change:disabled { cursor: default; opacity: 0.75; }
@@ -1313,3 +1315,19 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .language-option[aria-current="true"] { font-weight: 600; }
 .language-option small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
 .language-check { display: grid; place-items: center; color: var(--accent); }
+
+/* Markdown in AI answers and comments: last, so its element rules come after every other. */
+.markdown { overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown blockquote, .markdown pre { margin: 0 0 0.55em; }
+.markdown ul, .markdown ol { padding-left: 1.3em; }
+.markdown li + li { margin-top: 0.2em; }
+.markdown li > ul, .markdown li > ol, .markdown li > p { margin: 0.2em 0 0; }
+.markdown h4, .markdown h5, .markdown h6 { margin: 0.8em 0 0.3em; font-size: 1em; }
+.markdown blockquote { padding-left: 0.7em; border-left: 3px solid var(--border-strong); color: var(--muted); }
+.markdown code { padding: 0.05em 0.3em; border-radius: 4px; background: var(--border); font-size: 0.88em; }
+.markdown pre { padding: 0.5em 0.7em; overflow-x: auto; border-radius: var(--radius); background: var(--border); white-space: pre; }
+.markdown pre code { padding: 0; background: none; }
+.markdown hr { margin: 0.8em 0; border: 0; border-top: 1px solid var(--border); }
+.chat-markdown { white-space: normal; }
