@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import type { z } from "zod";
+import type { AgentMessage, ToolCall } from "../../shared/ai-chat.ts";
 import { providerNames, type ResolvedConnection } from "./connections.ts";
 
 /**
@@ -300,6 +301,229 @@ export async function askForJSON<T>(connection: ResolvedConnection, request: JSO
   } catch (error) {
     if (error instanceof Malformed) {
       throw new ProviderError(`${connection.model} did not answer in the expected form. Try again, or choose another model.`);
+    }
+    throw explain(error, connection);
+  }
+}
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  /** JSON Schema for the tool's input: an object. */
+  parameters: Record<string, unknown>;
+}
+
+export interface ToolsRequest {
+  system: string;
+  messages: AgentMessage[];
+  tools: ToolDefinition[];
+  /** False for the last step, so the model answers instead of calling another tool. */
+  allowTools: boolean;
+  timeout?: number;
+  /** Marks the system prompt and the conversation so far for caching (Anthropic). */
+  cache?: boolean;
+}
+
+export interface ToolsAnswer {
+  text: string;
+  toolCalls: ToolCall[];
+}
+
+/** The model or endpoint cannot call tools; the caller can ask without them. */
+export class ToolsUnsupported extends ProviderError {}
+
+const parseArguments = (raw: string | undefined) => {
+  try {
+    const value = JSON.parse(raw || "{}") as unknown;
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { invalid: raw };
+  } catch {
+    return { invalid: raw };
+  }
+};
+
+/** One step of a conversation with tools: the model answers in text, calls tools, or both. */
+async function stepOnce(connection: ResolvedConnection, request: ToolsRequest, usage: TokenUsage): Promise<ToolsAnswer> {
+  const wait = request.timeout ?? checkTimeout;
+  let counter = 0;
+  const newId = () => `call_${Date.now().toString(36)}_${counter++}`;
+  switch (connection.provider) {
+    case "anthropic": {
+      type Block = Anthropic.Messages.ContentBlockParam;
+      const messages: Anthropic.Messages.MessageParam[] = request.messages.map((message) => {
+        if (message.role === "user") return { role: "user", content: [{ type: "text", text: message.content }] as Block[] };
+        if (message.role === "tool") {
+          return { role: "user", content: message.results.map(({ id, content }) => ({ type: "tool_result" as const, tool_use_id: id, content })) };
+        }
+        return { role: "assistant", content: [
+          ...(message.content.trim() ? [{ type: "text" as const, text: message.content }] : []),
+          ...(message.toolCalls ?? []).map(({ id, name, input }) => ({ type: "tool_use" as const, id, name, input })),
+        ] };
+      });
+      const breakpoint = { cache_control: { type: "ephemeral" as const } };
+      const last = messages.at(-1);
+      if (request.cache && last && Array.isArray(last.content) && last.content.length) {
+        last.content = [...last.content.slice(0, -1), { ...last.content[last.content.length - 1], ...breakpoint } as Block];
+      }
+      const message = await anthropicClient(connection, wait).messages.create({
+        model: connection.model, max_tokens: 16_000, messages,
+        system: request.cache ? [{ type: "text", text: request.system, ...breakpoint }] : request.system,
+        tools: request.tools.map(({ name, description, parameters }) => ({ name, description,
+          input_schema: parameters as Anthropic.Messages.Tool.InputSchema })),
+        tool_choice: request.allowTools ? { type: "auto" } : { type: "none" },
+      });
+      record(usage, {
+        input: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0),
+        output: message.usage.output_tokens, cached: message.usage.cache_read_input_tokens ?? undefined, model: message.model,
+      });
+      if (message.stop_reason === "refusal") throw new ProviderError(`${connection.model} declined this request.`);
+      return {
+        text: message.content.map((block) => block.type === "text" ? block.text : "").join(""),
+        toolCalls: message.content.flatMap((block) => block.type === "tool_use"
+          ? [{ id: block.id, name: block.name, input: (block.input ?? {}) as Record<string, unknown> }] : []),
+      };
+    }
+    case "openai": {
+      // OpenAI's reasoning models take tools only through the Responses API. Nothing is stored at OpenAI: the
+      // model's reasoning comes back encrypted, travels with its tool calls, and goes back with them.
+      const input: OpenAI.Responses.ResponseInputItem[] = [];
+      for (const message of request.messages) {
+        if (message.role === "user") input.push({ role: "user", content: message.content });
+        else if (message.role === "tool") {
+          for (const { id, content } of message.results) input.push({ type: "function_call_output", call_id: id, output: content });
+        } else {
+          const calls = message.toolCalls ?? [];
+          const reasoning = calls[0]?.signature;
+          if (reasoning) {
+            try {
+              input.push(...JSON.parse(reasoning) as OpenAI.Responses.ResponseReasoningItem[]);
+            } catch {
+              // Not ours: leave the reasoning out.
+            }
+          }
+          if (message.content.trim()) input.push({ role: "assistant", content: message.content });
+          for (const { id, name, input: args } of calls) input.push({ type: "function_call", call_id: id, name, arguments: JSON.stringify(args) });
+        }
+      }
+      const response = await openAIClient(connection, wait).responses.create({
+        model: connection.model, instructions: request.system, input, store: false, include: ["reasoning.encrypted_content"],
+        tools: request.tools.map(({ name, description, parameters }) => ({ type: "function", name, description, parameters, strict: false })),
+        tool_choice: request.allowTools ? "auto" : "none",
+      });
+      record(usage, { input: response.usage?.input_tokens, output: response.usage?.output_tokens,
+        cached: response.usage?.input_tokens_details?.cached_tokens, model: response.model || undefined });
+      if (response.output.some((item) => item.type === "message" && item.content.some((part) => part.type === "refusal"))) {
+        throw new ProviderError(`${connection.model} declined this request.`);
+      }
+      const reasoning = response.output.filter((item) => item.type === "reasoning");
+      const signature = reasoning.length ? JSON.stringify(reasoning) : "";
+      const calls = response.output.flatMap((item) => item.type === "function_call"
+        ? [{ id: item.call_id || newId(), name: item.name, input: parseArguments(item.arguments) }] : []);
+      return {
+        text: response.output_text ?? "",
+        toolCalls: calls.map((call, index) => index === 0 && signature && signature.length <= 400_000 ? { ...call, signature } : call),
+      };
+    }
+    case "openai-compatible": {
+      const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [{ role: "system", content: request.system }];
+      for (const message of request.messages) {
+        if (message.role === "user") messages.push({ role: "user", content: message.content });
+        else if (message.role === "tool") {
+          for (const { id, content } of message.results) messages.push({ role: "tool", tool_call_id: id, content });
+        } else {
+          const calls = message.toolCalls ?? [];
+          messages.push({ role: "assistant", content: message.content || null,
+            ...(calls.length && { tool_calls: calls.map(({ id, name, input }) => ({ id, type: "function" as const,
+              function: { name, arguments: JSON.stringify(input) } })) }) });
+        }
+      }
+      const completion = await openAIClient(connection, wait).chat.completions.create({
+        model: connection.model, messages,
+        tools: request.tools.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } })),
+        tool_choice: request.allowTools ? "auto" : "none",
+      });
+      record(usage, { input: completion.usage?.prompt_tokens, output: completion.usage?.completion_tokens,
+        cached: completion.usage?.prompt_tokens_details?.cached_tokens, model: completion.model || undefined });
+      const message = completion.choices[0]?.message;
+      if (message?.refusal) throw new ProviderError(`${connection.model} declined this request.`);
+      return {
+        text: message?.content ?? "",
+        toolCalls: (message?.tool_calls ?? []).flatMap((call) => call.type === "function"
+          ? [{ id: call.id || newId(), name: call.function.name, input: parseArguments(call.function.arguments) }] : []),
+      };
+    }
+    case "gemini": {
+      const contents = request.messages.map((message) => {
+        if (message.role === "user") return { role: "user", parts: [{ text: message.content }] };
+        if (message.role === "tool") {
+          return { role: "user", parts: message.results.map(({ id, name, content }) => ({ functionResponse: { id, name, response: { result: content } } })) };
+        }
+        return { role: "model", parts: [
+          ...(message.content.trim() ? [{ text: message.content }] : []),
+          ...(message.toolCalls ?? []).map(({ id, name, input, signature }) => ({ functionCall: { id, name, args: input },
+            ...(signature && { thoughtSignature: signature }) })),
+        ] };
+      });
+      const response = await geminiClient(connection, wait).models.generateContent({
+        model: connection.model, contents,
+        config: {
+          systemInstruction: request.system,
+          tools: [{ functionDeclarations: request.tools.map(({ name, description, parameters }) => ({ name, description, parametersJsonSchema: parameters })) }],
+          toolConfig: { functionCallingConfig: { mode: (request.allowTools ? "AUTO" : "NONE") as never } },
+        },
+      });
+      const counts = response.usageMetadata;
+      record(usage, { input: counts?.promptTokenCount,
+        output: counts?.candidatesTokenCount === undefined ? undefined : counts.candidatesTokenCount + (counts.thoughtsTokenCount ?? 0),
+        cached: counts?.cachedContentTokenCount, model: response.modelVersion || undefined });
+      const parts = response.candidates?.[0]?.content?.parts ?? [];
+      return {
+        text: parts.map((part) => part.text && !part.thought ? part.text : "").join(""),
+        toolCalls: parts.flatMap((part) => part.functionCall?.name ? [{ id: part.functionCall.id || newId(), name: part.functionCall.name,
+          input: (part.functionCall.args ?? {}) as Record<string, unknown>, ...(part.thoughtSignature && { signature: part.thoughtSignature }) }] : []),
+      };
+    }
+    case "ollama": {
+      const messages: Record<string, unknown>[] = [{ role: "system", content: request.system }];
+      for (const message of request.messages) {
+        if (message.role === "user") messages.push({ role: "user", content: message.content });
+        else if (message.role === "tool") {
+          for (const { name, content } of message.results) messages.push({ role: "tool", tool_name: name, content });
+        } else {
+          messages.push({ role: "assistant", content: message.content,
+            ...(message.toolCalls?.length && { tool_calls: message.toolCalls.map(({ name, input }) => ({ function: { name, arguments: input } })) }) });
+        }
+      }
+      const { message, prompt_eval_count, eval_count } = await ollama<{
+        message?: { content?: string; tool_calls?: { function?: { name?: string; arguments?: Record<string, unknown> | string } }[] };
+        prompt_eval_count?: number; eval_count?: number;
+      }>(connection, "/api/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: connection.model, stream: false, messages,
+          ...(request.allowTools && { tools: request.tools.map((tool) => ({ type: "function", function: tool })) }) }),
+      }, wait);
+      record(usage, { input: prompt_eval_count, output: eval_count });
+      return {
+        text: message?.content ?? "",
+        toolCalls: (message?.tool_calls ?? []).flatMap(({ function: call }) => call?.name ? [{ id: newId(), name: call.name,
+          input: typeof call.arguments === "string" ? parseArguments(call.arguments) : call.arguments ?? {} }] : []),
+      };
+    }
+  }
+}
+
+/**
+ * Takes one step of a conversation with tools, adding the tokens to `usage`. Endpoints that reject tools raise
+ * ToolsUnsupported, so the caller can ask in the plain way instead.
+ */
+export async function askWithTools(connection: ResolvedConnection, request: ToolsRequest, usage = newUsage(connection.model)): Promise<ToolsAnswer> {
+  if (!connection.model) throw new ProviderError(`Choose a model for ${connection.name} in AI → AI connections.`);
+  try {
+    return await stepOnce(connection, request, usage);
+  } catch (error) {
+    const code = status(error);
+    const text = error instanceof Error ? error.message : String(error);
+    if ((code === 400 || code === 422 || code === 501) && /tool|function/iu.test(text)) {
+      throw new ToolsUnsupported(`${connection.model} could not use tools: ${explain(error, connection).message}`);
     }
     throw explain(error, connection);
   }
