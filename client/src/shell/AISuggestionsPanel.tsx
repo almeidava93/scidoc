@@ -11,7 +11,7 @@ import {
  */
 
 const categories: Record<string, string> = {
-  review: "From a comment", spelling: "Spelling", grammar: "Grammar", punctuation: "Punctuation", "word choice": "Word choice", clarity: "Clarity", consistency: "Consistency",
+  review: "From a comment", chat: "From the chat", spelling: "Spelling", grammar: "Grammar", punctuation: "Punctuation", "word choice": "Word choice", clarity: "Clarity", consistency: "Consistency",
 };
 const shown = (text: string) => text.replaceAll("￼", "…");
 

@@ -9,7 +9,7 @@ const groups: [string, [string, string][]][] = [
     ["Paste without formatting", `${mod}Shift+V`]]],
   ["Text", [["Bold", `${mod}B`], ["Italic", `${mod}I`], ["Underline", `${mod}U`], ["Strikethrough", `${mod}Shift+S`], ["Inline code", `${mod}E`],
     ["Superscript", `${mod}.`], ["Subscript", `${mod},`], ["Footnote", `${mod}Alt+F`], ["Inline math", "$x^2$"], ["Comment", `${mod}Alt+M`]]],
-  ["AI", [["Check with AI", `${mod}Alt+K`], ["Review with AI", `${mod}Alt+V`]]],
+  ["AI", [["Check with AI", `${mod}Alt+K`], ["Review with AI", `${mod}Alt+V`], ["Chat with AI", `${mod}Alt+J`]]],
   ["Paragraphs", [["Body text", `${mod}Alt+0`], ["Heading 1–3", `${mod}Alt+1–3`], ["Bullets", `${mod}Shift+8`],
     ["Numbered list", `${mod}Shift+7`], ["Quote", `${mod}Shift+B`], ["Indent or outdent list item", "Tab / Shift+Tab"]]],
   ["Markdown", [["Heading", "# , ## , ### "], ["Bullets", "- "], ["Numbered list", "1. "], ["Quote", "> "],

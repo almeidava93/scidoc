@@ -105,6 +105,20 @@ API keys and header values are kept in the operating system's credential store (
 - **AI threads.** They are ordinary comment threads, saved and shared with the manuscript and never exported. The author is the connection and model, such as "Claude (claude-opus-5-5)", and an **AI** badge marks each comment a model wrote.
 - **Replies.** Replying in an AI thread gets an answer from the same connection. To stop that for a thread, untick **AI answers replies**. **Ask AI** asks for an answer in any thread, including your own. Each reply sends the thread, the commented passage as it is now, and its section; choose **Sees: the whole manuscript** to send everything. A reply being written shows "… is replying" with **Stop**.
 
+## Chat with AI
+
+**AI → Chat with AI** (Ctrl+Alt+J) opens a conversation about the manuscript beside the editor. Ask questions, such as "Does the discussion answer the questions raised in the introduction?", or ask for changes, such as "Tighten the selected paragraph". Press Enter to send, or Shift+Enter for a new line.
+
+- **What is sent.** The first message sends the manuscript as it is now, with headings, citations and cross-references as they read, and with it the title, the abstract and the open comment threads with their replies. Choose **This section** to send only the section around the cursor, plus the outline. Later messages send only what changed since the last answer: the paragraphs that now read differently, were added or were removed, a new title or abstract, changed comment threads, and which suggested edits you accepted or ignored. Each message also sends the text you've selected. Resolved comments, references and author details are never sent.
+- **When everything is sent again.** When you switch between the whole manuscript and a section, move to another section, or once the changes add up to a quarter of the text, so the model isn't piecing it together from a long list of changes.
+- **Suggested edits.** An answer can propose several edits. Each shows under the answer and in the manuscript as an AI suggestion, labelled **From the chat** in **AI → AI suggestions**. Accept or ignore each one, or use **Accept all** (one undo reverts them) and **Ignore all**. Accepting or ignoring an edit in the text or the suggestions panel updates the chat too.
+  - Edits whose text isn't in the manuscript are left out, and the answer says how many.
+  - An edit whose text changed afterwards says it no longer fits.
+  - The next message tells the model which edits you accepted or ignored.
+- **Add as comment** saves an answer as an AI comment on the selected text, so a note for co-authors outlives the chat.
+- **The conversation stays in this window.** It isn't saved, synced to live drafts, kept in versions or exported. **Clear chat** starts over and removes its remaining suggestions. **Stop** cancels an answer and puts your message back in the box.
+- **Cost.** Each message sends the conversation so far, exactly as before, followed by what is new. With Anthropic, the conversation is marked for prompt caching, so earlier messages cost about a tenth of the full price; other providers cache long repeated prompts on their own. Under the box, SciDoc estimates the tokens the next message sends and how many of them are new, and warns when the conversation gets long for most models. Usage is logged as **Chat** in **AI → AI usage in this document**.
+
 ### What AI checks cost
 
 When a check or review finishes, its notice says how many tokens it used and about what it cost. **AI → AI usage in this document** shows the document's total, the totals per provider and per model, and the recent requests.

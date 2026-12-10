@@ -27,6 +27,8 @@ export type AISuggestion = {
   /** For an edit an AI comment proposed: its thread and comment. */
   threadId?: string;
   commentId?: string;
+  /** For an edit the AI chat proposed: its id in the conversation. */
+  chatEditId?: string;
 };
 
 type Decision = (suggestion: AISuggestion, status: "accepted" | "ignored") => void;
@@ -37,8 +39,17 @@ export function onCommentEditDecided(listener: Decision | null) {
   decided = listener;
 }
 
+const listeners = new Set<Decision>();
+
+/** Hears every accepted or ignored suggestion, wherever it was decided: in the text, a panel, a comment or the chat. */
+export function onAISuggestionDecided(listener: Decision) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 function decide(suggestion: AISuggestion, status: "accepted" | "ignored") {
   if (suggestion.commentId) decided?.(suggestion, status);
+  for (const listener of listeners) listener(suggestion, status);
 }
 
 export type AIConnectionSummary = {
@@ -51,7 +62,7 @@ export const placeholder = "￼";
 export const aiSuggestionsKey = new PluginKey<DecorationSet>("aiSuggestions");
 /** Tells apart the pieces of one suggestion (split around a citation, say) from separate suggestions. */
 let nextId = 1;
-type Meta = { add?: AISuggestion[]; remove?: AISuggestion; clear?: true };
+type Meta = { add?: AISuggestion[]; remove?: AISuggestion; removeAll?: AISuggestion[]; clear?: true };
 
 const isCode = (node: DocumentNode) => node.marks.some((mark) => mark.type.name === "code");
 
@@ -90,6 +101,10 @@ export const AISuggestions = Extension.create({
           const meta = tr.getMeta(aiSuggestionsKey) as Meta | undefined;
           if (meta?.clear) set = DecorationSet.empty;
           if (meta?.remove) set = set.remove(set.find(undefined, undefined, (spec) => spec.suggestion === meta.remove));
+          if (meta?.removeAll?.length) {
+            const gone = new Set(meta.removeAll);
+            set = set.remove(set.find(undefined, undefined, (spec) => gone.has(spec.suggestion)));
+          }
           if (meta?.add?.length) {
             set = set.add(tr.doc, meta.add.map((suggestion) => {
               const id = String(nextId++);
@@ -161,14 +176,14 @@ export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
  * Accepts every suggestion in one step, so a single undo reverts them all. A suggestion that overlaps
  * one already applied is skipped, since its text has changed.
  */
-export function acceptAllAISuggestions(editor: Editor) {
+export function acceptAllAISuggestions(editor: Editor, which: (suggestion: ListedSuggestion) => boolean = () => true) {
   const tr = editor.state.tr;
   let applied = 0;
   let limit = Number.POSITIVE_INFINITY;
   const accepted: AISuggestion[] = [];
   // From the end backwards, so each change leaves the positions before it untouched.
   for (const suggestion of listAISuggestions(editor.state).reverse()) {
-    if (suggestion.to > limit) continue;
+    if (suggestion.to > limit || !which(suggestion)) continue;
     if (applySuggestion(tr, suggestion)) {
       applied++;
       limit = suggestion.from;
@@ -205,6 +220,13 @@ function applySuggestion(tr: Transaction, suggestion: AISuggestion) {
     else if (to > from) tr.delete(from, to);
   }
   return true;
+}
+
+/** Takes away the suggestions that match, without recording a decision: when the chat they came from is cleared, say. */
+export function removeAISuggestions(editor: Editor, which: (suggestion: AISuggestion) => boolean) {
+  const gone = (aiSuggestionsKey.getState(editor.state)?.find() ?? [])
+    .map((decoration) => decoration.spec.suggestion as AISuggestion).filter(which);
+  if (gone.length && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { removeAll: gone }));
 }
 
 export function clearAISuggestions(editor: Editor) {

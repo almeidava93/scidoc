@@ -195,7 +195,7 @@ export async function runAIReview(editor: Editor, options: {
 }
 
 /** Where a thread's anchor is now, or null when its text was deleted. */
-function anchorRange(editor: Editor, threadId: string) {
+export function anchorRange(editor: Editor, threadId: string) {
   let from = -1;
   let to = -1;
   editor.state.doc.descendants((node, pos) => {
@@ -285,7 +285,8 @@ const carried = new Set(["citation", "crossReference", "inlineMath"]);
  * the edit would drop or cut through an atom, a footnote or code.
  */
 export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
-  threadId: string; commentId: string; source: string; explanation: string; near?: { from: number; to: number } | null;
+  threadId?: string; commentId?: string; chatEditId?: string; category?: string;
+  source: string; explanation: string; near?: { from: number; to: number } | null;
 }): AISuggestion | null {
   const { doc } = editor.state;
   const near = details.near;
@@ -347,8 +348,9 @@ export function suggestionForEdit(editor: Editor, edit: EditProposal, details: {
   const to = segment.offsets[end - 1] + 1;
   const original = rangeText(doc, from, to);
   if (original.split(placeholder).length - 1 !== labels.length) return null;
-  return { from, to, original, replacement, category: "review", explanation: details.explanation, source: details.source,
-    threadId: details.threadId, commentId: details.commentId };
+  return { from, to, original, replacement, category: details.category ?? "review", explanation: details.explanation, source: details.source,
+    ...(details.threadId && { threadId: details.threadId }), ...(details.commentId && { commentId: details.commentId }),
+    ...(details.chatEditId && { chatEditId: details.chatEditId }) };
 }
 
 const explanationOf = (body: string) => body.length > 300 ? `${body.slice(0, 297)}…` : body;
