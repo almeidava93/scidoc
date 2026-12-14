@@ -97,4 +97,3 @@ export async function unpackTar(bytes: Uint8Array, folder: string) {
     offset += 512 + Math.ceil(size / 512) * 512;
   }
 }
-

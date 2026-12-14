@@ -97,11 +97,18 @@ jobs:
           spctl --assess --type execute release/mac*/SciDoc.app
       - name: Smoke-test packaged editor
         run: |
+          # Test away from the checkout so a missing runtime dependency cannot resolve from node_modules.
+          mkdir "$RUNNER_TEMP/isolated"
           case "$RUNNER_OS" in
-            Windows) export SCIDOC_EXECUTABLE="$(cygpath -w "$PWD/release/win-unpacked/SciDoc.exe")" ;;
-            macOS) export SCIDOC_EXECUTABLE="$(echo "$PWD"/release/mac*/SciDoc.app/Contents/MacOS/SciDoc)" ;;
+            Windows)
+              cp -R release/win-unpacked "$RUNNER_TEMP/isolated/"
+              export SCIDOC_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/isolated/win-unpacked/SciDoc.exe")" ;;
+            macOS)
+              ditto release/mac*/SciDoc.app "$RUNNER_TEMP/isolated/SciDoc.app"
+              export SCIDOC_EXECUTABLE="$RUNNER_TEMP/isolated/SciDoc.app/Contents/MacOS/SciDoc" ;;
             Linux)
-              export SCIDOC_EXECUTABLE="$(echo "$PWD"/release/linux*unpacked/scidoc)"
+              cp -a release/linux*unpacked/. "$RUNNER_TEMP/isolated/"
+              export SCIDOC_EXECUTABLE="$RUNNER_TEMP/isolated/scidoc"
               sudo chown root:root "$(dirname "$SCIDOC_EXECUTABLE")/chrome-sandbox"
               sudo chmod 4755 "$(dirname "$SCIDOC_EXECUTABLE")/chrome-sandbox"
               xvfb-run -a npm run test:desktop

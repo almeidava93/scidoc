@@ -2,6 +2,12 @@
 
 SciDoc is a local scientific manuscript editor. The editor supports numbered headings and scientific blocks, rich text, editable equations and tables, and cross-references. A versioned snapshot stores the manuscript, its title, authors, abstract, and bibliography. The schema also preserves citation groups and figure asset paths and captions.
 
+## Desktop app
+
+See the [desktop guide](docs/desktop.md) for downloads, installation, data storage, updates and the release checklist. The desktop pipeline targets Windows x64, Intel and Apple silicon Macs, and Linux x64 and arm64. PR builds are unsigned previews.
+
+From a development checkout, run `npm ci` and `npm run desktop` to launch Electron. Run `npm run package:desktop` to create installers for the current OS and CPU under `release/`.
+
 ## Run locally
 
 Use Node.js 22.13 or newer in the 22 series, or Node.js 24 or newer.

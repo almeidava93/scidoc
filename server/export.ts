@@ -128,7 +128,7 @@ export async function exportManuscript(workspace: string, directory: string, for
 
   // Tectonic bundles no Biber, so the PDF keeps citeproc-rendered citations.
   await run("pandoc", [...flags, "--to=latex", "--output=main.tex", ...(template ? [`--template=${template}`] : [])], directory, input);
-  await run("tectonic", ["--untrusted", "main.tex"], directory);
+  await run("tectonic", ["--untrusted", ...(process.env.SCIDOC_OFFLINE_TEST === "1" ? ["--only-cached"] : []), "main.tex"], directory);
   return readFile(join(directory, "main.pdf"));
 }
 

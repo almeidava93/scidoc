@@ -117,9 +117,9 @@ test.beforeAll(async () => {
     const seen: Request = { system: blocks.map(({ text }) => text).join(""), tools: Boolean(body.tools),
       cached: blocks.some(({ cache_control }) => cache_control) && Boolean(messages.at(-1)?.cached),
       messages: messages.map(({ role, content }) => ({ role, content })) };
-    // A message asking to be slow answers late, so a test can stop it.
-    if (words(seen.messages.at(-1)?.content ?? "").startsWith("SLOW")) await new Promise((done) => setTimeout(done, 4000));
+    // Record arrival before delaying the response. A cancelled request can finish during a later test.
     requests.push(seen);
+    if (words(seen.messages.at(-1)?.content ?? "").startsWith("SLOW")) await new Promise((done) => setTimeout(done, 4000));
     const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 800 };
     if (!body.tools) {
       const latest = words(seen.messages.at(-1)?.content ?? "");
