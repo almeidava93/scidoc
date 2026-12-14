@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, session, shell, utilityProcess } from "electron";
 
+import { registerStorage } from "./storage.ts";
+
 const secret = randomBytes(32).toString("hex");
 let origin = "";
 let child: Electron.UtilityProcess | undefined;
@@ -36,7 +38,7 @@ function openWindow(live = false) {
   const window = new BrowserWindow({
     width: 1360, height: 900, minWidth: 720, minHeight: 480, show: false,
     autoHideMenuBar: true, title: "SciDoc",
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   if (!live) {
     primary = window;
@@ -71,6 +73,9 @@ function focusEditor() {
 
 async function launch() {
   await app.whenReady();
+  const data = app.getPath("userData");
+  process.env.SCIDOC_WORKSPACE ??= join(data, "manuscripts", "workspace");
+  process.env.SCIDOC_AI_CONFIG_DIR ??= data;
   configureSession();
   child = utilityProcess.fork(join(import.meta.dirname, "backend.js"), [], { serviceName: "SciDoc workspace" });
   const timeout = setTimeout(() => failed("Workspace startup timed out."), 60_000);
@@ -84,6 +89,7 @@ async function launch() {
     clearTimeout(timeout);
     if (!message.origin) return failed(message.error);
     origin = message.origin;
+    registerStorage(origin);
     openWindow();
   });
   child.postMessage({ secret });

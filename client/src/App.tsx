@@ -1,3 +1,4 @@
+import { storage } from "./storage.ts";
 import { createPortal } from "react-dom";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
@@ -218,7 +219,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
   useEffect(() => {
     let active = true;
-    setUnlinkedProject(localStorage.getItem("scidoc-unlinked-project") === initial.workspaceId);
+    setUnlinkedProject(storage.getItem("scidoc-unlinked-project") === initial.workspaceId);
     void projectFile(initial.workspaceId).then((handle) => {
       if (active) projectHandle.current = handle;
     }).catch(() => {}).finally(() => { if (active) setProjectFileReady(true); });
@@ -513,11 +514,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         try {
           await rememberProjectFile(initial.workspaceId, projectHandle.current);
           setUnlinkedProject(false);
-          localStorage.removeItem("scidoc-unlinked-project");
+          storage.removeItem("scidoc-unlinked-project");
           setProjectStatus(`Saved to ${projectHandle.current.name}.`);
         } catch {
           setUnlinkedProject(true);
-          localStorage.setItem("scidoc-unlinked-project", initial.workspaceId);
+          storage.setItem("scidoc-unlinked-project", initial.workspaceId);
           setProjectStatus(`Saved to ${projectHandle.current.name}. This browser may ask you to choose the file again after reopening SciDoc.`);
         }
       } else {
@@ -558,10 +559,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       if (handle) {
         try {
           await rememberProjectFile(projectId, handle);
-          localStorage.removeItem("scidoc-unlinked-project");
-        } catch { localStorage.setItem("scidoc-unlinked-project", projectId); }
+          storage.removeItem("scidoc-unlinked-project");
+        } catch { storage.setItem("scidoc-unlinked-project", projectId); }
       } else {
-        localStorage.setItem("scidoc-unlinked-project", projectId);
+        storage.setItem("scidoc-unlinked-project", projectId);
       }
       window.location.reload();
     } catch (reason) {

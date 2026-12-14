@@ -1,3 +1,4 @@
+import { storage } from "../storage.ts";
 import { useCallback, useState } from "react";
 
 /** View settings belong to this browser, never to the manuscript. */
@@ -11,7 +12,7 @@ export const zoomLevels = [50, 75, 90, 100, 110, 125, 150, 175, 200];
 
 function read(): ViewPreferences {
   try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Partial<ViewPreferences>;
+    const stored = JSON.parse(storage.getItem(key) ?? "{}") as Partial<ViewPreferences>;
     return {
       zoom: zoomLevels.includes(Number(stored.zoom)) ? Number(stored.zoom) : defaults.zoom,
       pageless: typeof stored.pageless === "boolean" ? stored.pageless : defaults.pageless,
@@ -35,7 +36,7 @@ export function useViewPreferences() {
   const update = useCallback((change: Partial<ViewPreferences>) => {
     setView((current) => {
       const next = { ...current, ...change };
-      localStorage.setItem(key, JSON.stringify(next));
+      storage.setItem(key, JSON.stringify(next));
       return next;
     });
   }, []);
@@ -44,7 +45,7 @@ export function useViewPreferences() {
       const index = zoomLevels.indexOf(current.zoom);
       const zoom = zoomLevels[Math.min(zoomLevels.length - 1, Math.max(0, index + step))] ?? defaults.zoom;
       const next = { ...current, zoom };
-      localStorage.setItem(key, JSON.stringify(next));
+      storage.setItem(key, JSON.stringify(next));
       return next;
     });
   }, []);
