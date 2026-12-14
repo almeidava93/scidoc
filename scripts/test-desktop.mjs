@@ -18,6 +18,18 @@ try {
   assert.equal((await fetch(new URL("/api/manuscript", page.url()))).status, 403);
   await page.evaluate(() => window.sciDoc.preferences.setItem("scidoc-comment-author", "Ada"));
   assert.equal(await page.evaluate(() => window.sciDoc.preferences.getItem("scidoc-comment-author")), "Ada");
+  const path = join(profile, "Test manuscript.scidoc");
+  await desktop.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ filePath, canceled: false });
+    dialog.showOpenDialog = async () => ({ filePaths: [filePath], canceled: false });
+  }, path);
+  await page.keyboard.press("ControlOrMeta+Shift+s");
+  await page.waitForFunction(async () => (await window.sciDoc.linkedName()) === "Test manuscript.scidoc", null, { timeout: 10000 });
+  const reopened = page.waitForEvent("load", { timeout: 10000 });
+  await page.keyboard.press("ControlOrMeta+o");
+  await reopened;
+  await page.locator(".tiptap").first().waitFor();
+  assert.equal(await page.evaluate(() => window.sciDoc.linkedName()), "Test manuscript.scidoc");
   const next = desktop.waitForEvent("window", { timeout: 10000 });
   await page.evaluate(() => { window.open("?live=1", "_blank", "noopener"); });
   const live = await next;

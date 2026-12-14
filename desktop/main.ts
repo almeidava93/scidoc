@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, session, shell, utilityProcess } from "electron";
 
+import { registerFiles, requestOpen } from "./files.ts";
 import { registerStorage } from "./storage.ts";
 
 const secret = randomBytes(32).toString("hex");
@@ -85,11 +86,14 @@ async function launch() {
     if (stopping) app.quit();
     else failed(`The workspace process exited (code ${code}).`);
   });
-  child.once("message", (message) => {
+  child.once("message", async (message) => {
     clearTimeout(timeout);
     if (!message.origin) return failed(message.error);
     origin = message.origin;
-    registerStorage(origin);
+    try {
+      registerStorage(origin);
+      await registerFiles(origin, secret);
+    } catch (error) { return failed(error); }
     openWindow();
   });
   child.postMessage({ secret });
@@ -97,7 +101,13 @@ async function launch() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", focusEditor);
+  requestOpen(process.argv.slice(1));
+  app.on("second-instance", (_event, argv) => { requestOpen(argv.slice(1), primary); focusEditor(); });
+  app.on("open-file", (event, path) => {
+    event.preventDefault();
+    requestOpen([path], primary);
+    if (origin) focusEditor();
+  });
   app.on("activate", focusEditor);
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
   app.on("will-quit", (event) => {

@@ -1,6 +1,10 @@
 declare global {
   interface Window {
     sciDoc?: {
+      linkedName(): Promise<string | null>;
+      openProject(queued: boolean): Promise<boolean>;
+      writeFile(kind: string, id: string, data: Uint8Array): Promise<string | null>;
+      onOpen(callback: () => void): () => void;
       preferences: Pick<Storage, "getItem" | "setItem" | "removeItem">;
     };
   }
