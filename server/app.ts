@@ -19,6 +19,7 @@ import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
 import { aiRoute } from "./ai/route.ts";
 import { proofingRoute, stopLanguageTool } from "./languagetool.ts";
+import { proofingInstall } from "./proofing-install.ts";
 import { createWriteQueue } from "./write-queue.ts";
 
 type Frontend = (request: IncomingMessage, response: ServerResponse) => void;
@@ -138,6 +139,13 @@ export async function startServer(options: {
       const path = url ? url.pathname : "";
       if (path.startsWith("/api/ai/")) {
         void handleAI(request, response, path);
+        return;
+      }
+      if (url && path === "/api/proofing/install" && options.secret && request.method === "POST") {
+        try {
+          const status = proofingInstall(url.searchParams.get("action") ?? "");
+          response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(status));
+        } catch { response.writeHead(400).end(); }
         return;
       }
       if (path.startsWith("/api/proofing/")) {

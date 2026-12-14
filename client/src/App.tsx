@@ -1,3 +1,4 @@
+import { ProofingInstall } from "./shell/ProofingInstall.tsx";
 import { storage } from "./storage.ts";
 import { createPortal } from "react-dom";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -170,6 +171,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [aiProgress, setAIProgress] = useState<AICheckProgress | null>(null);
   const [showAICheck, setShowAICheck] = useState(false);
   const [showAIReview, setShowAIReview] = useState(false);
+  const [showProofingInstall, setShowProofingInstall] = useState(false);
   const [showLanguage, setShowLanguage] = useState(false);
   /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
   const shortcuts = useRef({ cite: () => {}, checkWithAI: () => {}, reviewWithAI: () => {}, chatWithAI: () => {} });
@@ -929,6 +931,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     { label: "Tools", items: [
       { label: "Check spelling and grammar", checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }),
         description: proofingAvailable(language) ? "Underlines mistakes as you type, on this computer" : "Not available for this language" },
+      ...(window.sciDoc ? [{ label: "Multilingual proofreading…", onSelect: () => setShowProofingInstall(true) }] : []),
       { label: "Document language…", description: documentLanguages(language).find(([tag]) => tag === language)?.[1] ?? language,
         onSelect: () => setShowLanguage(true) },
       { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
@@ -1092,6 +1095,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
+      {showProofingInstall && <ProofingInstall onClose={() => setShowProofingInstall(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {editor && showWordCount && <WordCountDialog editor={editor} abstract={abstract} onClose={() => setShowWordCount(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}

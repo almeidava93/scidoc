@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { cp, readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, session, shell, utilityProcess } from "electron";
 
@@ -77,7 +78,21 @@ async function launch() {
   const data = app.getPath("userData");
   process.env.SCIDOC_WORKSPACE ??= join(data, "manuscripts", "workspace");
   process.env.SCIDOC_AI_CONFIG_DIR ??= data;
-  if (app.isPackaged) process.env.SCIDOC_GIT_DIR = join(process.resourcesPath, "git");
+  process.env.SCIDOC_PROOFING_DIR = join(data, "proofreading");
+  if (app.isPackaged) {
+    process.env.SCIDOC_GIT_DIR = join(process.resourcesPath, "git");
+    process.env.SCIDOC_TOOLS_DIR = join(process.resourcesPath, "tools");
+    const seed = join(process.env.SCIDOC_TOOLS_DIR, "tectonic-cache");
+    const cache = join(data, "tectonic-cache");
+    const marker = join(cache, ".scidoc-warm");
+    const version = await readFile(join(seed, ".scidoc-warm"), "utf8");
+    if (await readFile(marker, "utf8").catch(() => "") !== version) {
+      await mkdir(cache, { recursive: true });
+      await cp(seed, cache, { recursive: true, filter: path => !path.endsWith(".scidoc-warm") });
+      await writeFile(marker, version);
+    }
+    process.env.SCIDOC_TEX_CACHE = cache;
+  } else process.env.SCIDOC_TOOLS_DIR ??= join(app.getAppPath(), ".tools");
   configureSession();
   child = utilityProcess.fork(join(import.meta.dirname, "backend.js"), [], { serviceName: "SciDoc workspace" });
   const timeout = setTimeout(() => failed("Workspace startup timed out."), 60_000);
