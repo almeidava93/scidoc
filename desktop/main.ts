@@ -77,6 +77,7 @@ async function launch() {
   const data = app.getPath("userData");
   process.env.SCIDOC_WORKSPACE ??= join(data, "manuscripts", "workspace");
   process.env.SCIDOC_AI_CONFIG_DIR ??= data;
+  if (app.isPackaged) process.env.SCIDOC_GIT_DIR = join(process.resourcesPath, "git");
   configureSession();
   child = utilityProcess.fork(join(import.meta.dirname, "backend.js"), [], { serviceName: "SciDoc workspace" });
   const timeout = setTimeout(() => failed("Workspace startup timed out."), 60_000);

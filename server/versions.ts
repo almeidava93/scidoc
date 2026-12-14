@@ -1,3 +1,4 @@
+import { gitCommand, gitEnvironment } from "./git.ts";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -83,10 +84,10 @@ async function snapshotFiles(workspace: string, snapshot: ManuscriptSnapshot) {
 function gitRepository(workspace: string) {
   const directory = join(workspace, "versions.git");
   async function git(args: string[], input?: Buffer | string, index?: string, binary = false) {
-    const exec = command("git", ["--git-dir", directory, "-c", "user.name=SciDoc", "-c", "user.email=scidoc@localhost",
+    const exec = command(gitCommand(), ["--git-dir", directory, "-c", "user.name=SciDoc", "-c", "user.email=scidoc@localhost",
       "-c", "commit.gpgSign=false", ...args], {
       cwd: workspace,
-      env: { ...process.env, GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
+      env: { ...gitEnvironment(), GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
       timeout: 15_000,
       maxBuffer: 10 * 1024 * 1024,
       windowsHide: true,

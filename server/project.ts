@@ -1,3 +1,4 @@
+import { gitCommand, gitEnvironment } from "./git.ts";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -28,7 +29,7 @@ function validPath(path: string) {
 }
 
 async function git(args: string[], cwd: string) {
-  return command("git", args, { cwd, timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true });
+  return command(gitCommand(), args, { env: gitEnvironment(), cwd, timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true });
 }
 
 async function packageProject(workspace: string) {
@@ -86,11 +87,18 @@ async function packageProject(workspace: string) {
   const usage = await loadUsage(workspace);
   if (usage.exists) await add(`workspace/${usageName}`, strToU8(usage.body));
   const repository = join(workspace, "versions.git");
-  if (await stat(join(repository, "HEAD")).catch(() => null)) {
+  if (await stat(repository).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  })) {
     const staging = await mkdtemp(join(tmpdir(), "scidoc-bundle-"));
     try {
       const bundle = join(staging, "versions.bundle");
-      const head = await git(["--git-dir", repository, "rev-parse", "--verify", "refs/heads/versions"], workspace).catch(() => null);
+      const head = await git(["--git-dir", repository, "show-ref", "--verify", "--quiet", "refs/heads/versions"], workspace)
+        .catch((error) => {
+          if (error.code === 1) return null; // An initialized repository without a first commit.
+          throw new Error("Could not read Git version history. Repair Git or the version repository before saving.", { cause: error });
+        });
       if (head) {
         await git(["--git-dir", repository, "bundle", "create", bundle, "refs/heads/versions"], workspace);
         await add("history/versions.bundle", await readFile(bundle));
