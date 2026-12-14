@@ -1,0 +1,107 @@
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { app, BrowserWindow, dialog, session, shell, utilityProcess } from "electron";
+
+const secret = randomBytes(32).toString("hex");
+let origin = "";
+let child: Electron.UtilityProcess | undefined;
+let stopping = false;
+let primary: BrowserWindow | undefined;
+
+function failed(error: unknown) {
+  if (stopping) return;
+  stopping = true;
+  dialog.showErrorBox("SciDoc could not continue", `${String(error)}\nPlease reopen SciDoc to recover your work.`);
+  child?.kill();
+  app.exit(1);
+}
+
+function configureSession() {
+  const client = session.defaultSession;
+  client.setPermissionRequestHandler((_web, _permission, reply) => reply(false));
+  client.setPermissionCheckHandler(() => false);
+  client.webRequest.onBeforeSendHeaders((request, reply) => {
+    const url = new URL(request.url);
+    if (url.origin === origin || url.origin === origin.replace("http:", "ws:")) {
+      request.requestHeaders["X-SciDoc-Session"] = secret;
+      reply({ requestHeaders: request.requestHeaders });
+    } else {
+      reply({ cancel: !["blob:", "data:"].includes(url.protocol) });
+    }
+  });
+}
+
+function openWindow(live = false) {
+  if (!origin || stopping) return;
+  const window = new BrowserWindow({
+    width: 1360, height: 900, minWidth: 720, minHeight: 480, show: false,
+    autoHideMenuBar: true, title: "SciDoc",
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  if (!live) {
+    primary = window;
+    window.once("closed", () => { primary = undefined; });
+  }
+  const editor = new URL(live ? "/?live=1" : "/", origin).href;
+  window.webContents.on("will-navigate", (event, url) => {
+    if (url !== editor) event.preventDefault();
+  });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === `${origin}/?live=1`) openWindow(true);
+    else if (/^https?:\/\//iu.test(url) && new URL(url).origin !== origin) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: "warning", message: "Some changes are still pending.",
+      buttons: ["Keep editing", "Leave anyway"], defaultId: 0, cancelId: 0,
+    });
+    if (choice === 1) event.preventDefault();
+  });
+  window.once("ready-to-show", () => window.show());
+  void window.loadURL(editor).catch(failed);
+}
+
+function focusEditor() {
+  if (!primary) return openWindow();
+  if (primary.isMinimized()) primary.restore();
+  primary.show();
+  primary.focus();
+}
+
+async function launch() {
+  await app.whenReady();
+  configureSession();
+  child = utilityProcess.fork(join(import.meta.dirname, "backend.js"), [], { serviceName: "SciDoc workspace" });
+  const timeout = setTimeout(() => failed("Workspace startup timed out."), 60_000);
+  child.once("exit", (code) => {
+    clearTimeout(timeout);
+    child = undefined;
+    if (stopping) app.quit();
+    else failed(`The workspace process exited (code ${code}).`);
+  });
+  child.once("message", (message) => {
+    clearTimeout(timeout);
+    if (!message.origin) return failed(message.error);
+    origin = message.origin;
+    openWindow();
+  });
+  child.postMessage({ secret });
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", focusEditor);
+  app.on("activate", focusEditor);
+  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+  app.on("will-quit", (event) => {
+    if (!child) return;
+    event.preventDefault();
+    if (!stopping) {
+      stopping = true;
+      child.postMessage("stop");
+      setTimeout(() => child?.kill(), 10_000).unref();
+    }
+  });
+  launch().catch(failed);
+}

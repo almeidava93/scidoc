@@ -11,12 +11,14 @@
     "postinstall": "tsx scripts/install-tools.ts",
     "tools": "tsx scripts/install-tools.ts",
     "prices": "tsx scripts/update-prices.ts",
-    "lint": "biome lint --error-on-warnings client server shared scripts tests vite.config.ts playwright.config.ts",
+    "lint": "biome lint --error-on-warnings client desktop server shared scripts tests vite.config.ts playwright.config.ts",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "build:desktop": "npm run build && tsc -p tsconfig.desktop.json && node scripts/runtime.mjs",
-    "test:runtime": "node scripts/test-runtime.mjs"
+    "test:runtime": "node scripts/test-runtime.mjs",
+    "desktop": "npm run build:desktop && electron .",
+    "test:desktop": "node scripts/test-desktop.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
@@ -60,8 +62,11 @@
     "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.7.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.2"
-  }
+  },
+  "main": "runtime/desktop/main.js",
+  "productName": "SciDoc"
 }

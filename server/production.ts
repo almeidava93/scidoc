@@ -22,7 +22,7 @@ export function startProduction(secret: string) {
         if (!data || request.method !== "GET") return response.writeHead(404).end();
         response.writeHead(200, {
           "Content-Type": type || types[".html"],
-          "Content-Security-Policy": `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: ${origin.replace("http:", "ws:")}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'`,
+          "Content-Security-Policy": `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: ${origin.replace("http:", "ws:")}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'`,
           "X-Content-Type-Options": "nosniff",
         }).end(data);
       };
