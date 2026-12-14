@@ -1,4 +1,4 @@
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Hocuspocus } from "@hocuspocus/server";
@@ -9,7 +9,7 @@ import { liveBody, liveDraft, liveRoom } from "../shared/live-draft.ts";
 import { manuscriptSchema } from "../shared/manuscript.ts";
 import { loadManuscript } from "./manuscript.ts";
 
-export function attachCollaboration(server: Server, workspace: string, origin: string) {
+export function attachCollaboration(server: Server, workspace: string, origin: string, authorized: (request: IncomingMessage) => boolean) {
   let activeWorkspace = workspace;
   let database: DatabaseSync;
   let select: ReturnType<DatabaseSync["prepare"]>;
@@ -63,7 +63,7 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   server.on("upgrade", (request, socket, head) => {
     if (request.url !== "/api/live") return;
-    if (request.headers.origin !== origin || request.headers.host !== new URL(origin).host) {
+    if (!authorized(request) || request.headers.origin !== origin || request.headers.host !== new URL(origin).host) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
@@ -79,6 +79,7 @@ export function attachCollaboration(server: Server, workspace: string, origin: s
     });
   });
   return {
+    disconnect() { for (const client of sockets.clients) client.terminate(); },
     generation: currentGeneration,
     rotate() {
       const previous = room();

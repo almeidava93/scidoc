@@ -80,9 +80,9 @@ function start() {
   return starting;
 }
 
-const stop = () => { child?.kill(); };
-process.once("exit", stop);
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { stop(); process.exit(); });
+export function stopLanguageTool() { child?.kill(); }
+process.once("exit", stopLanguageTool);
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { stopLanguageTool(); process.exit(); });
 
 export function languageToolState() {
   if (state === "missing" && !external && bundledJava() && bundledLanguageTool()) return "starting" as const;
