@@ -57,7 +57,7 @@ async function installTool(name: ToolName) {
   const archive = toolArchives[platformKey][name];
   const target = bundledToolPath(name);
   const marker = `${target}.sha256`;
-  if ((await readFile(marker, "utf8").catch(() => "")).trim() === archive.sha256) {
+  if (!process.env.SCIDOC_REFRESH_BINARIES && (await readFile(marker, "utf8").catch(() => "")).trim() === archive.sha256) {
     console.log(`SciDoc: ${name} ${toolVersions[name]} is installed.`);
     return;
   }

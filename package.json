@@ -18,7 +18,9 @@
     "build:desktop": "npm run build && tsc -p tsconfig.desktop.json && node scripts/runtime.mjs",
     "test:runtime": "node scripts/test-runtime.mjs",
     "desktop": "npm run build:desktop && electron .",
-    "test:desktop": "node scripts/test-desktop.mjs"
+    "test:desktop": "node scripts/test-desktop.mjs",
+    "stage:desktop": "npm run build:desktop && node scripts/stage-git.mjs && tsx scripts/stage-desktop.ts",
+    "package:desktop": "npm run stage:desktop && electron-builder --config electron-builder.cjs --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
@@ -57,16 +59,21 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@playwright/test": "1.65.2",
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.3.1",
     "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.2"
   },
   "main": "runtime/desktop/main.js",
-  "productName": "SciDoc"
+  "productName": "SciDoc",
+  "description": "Local scientific manuscript editor",
+  "author": "SciDoc contributors",
+  "homepage": "https://github.com/almeidava93/scidoc"
 }

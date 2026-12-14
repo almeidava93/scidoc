@@ -25,9 +25,10 @@ try {
   }, path);
   await page.keyboard.press("ControlOrMeta+Shift+s");
   await page.waitForFunction(async () => (await window.sciDoc.linkedName()) === "Test manuscript.scidoc", null, { timeout: 10000 });
+  await page.getByText("Saved to Test manuscript.scidoc.").waitFor({ timeout: 10000 });
   const reopened = page.waitForEvent("load", { timeout: 10000 });
   await page.keyboard.press("ControlOrMeta+o");
-  await reopened;
+  await reopened.catch(async error => { console.error((await page.locator("body").innerText()).slice(0, 600)); throw error; });
   await page.locator(".tiptap").first().waitFor();
   assert.equal(await page.evaluate(() => window.sciDoc.linkedName()), "Test manuscript.scidoc");
   const next = desktop.waitForEvent("window", { timeout: 10000 });
