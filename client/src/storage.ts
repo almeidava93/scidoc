@@ -1,6 +1,7 @@
 declare global {
   interface Window {
     sciDoc?: {
+      checkUpdates(): Promise<void>;
       linkedName(): Promise<string | null>;
       openProject(queued: boolean): Promise<boolean>;
       writeFile(kind: string, id: string, data: Uint8Array): Promise<string | null>;

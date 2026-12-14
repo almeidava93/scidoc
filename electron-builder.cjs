@@ -2,6 +2,7 @@ const { arch, platform } = process;
 const signed = process.env.SCIDOC_SIGN === "1";
 
 module.exports = {
+  extraMetadata: { releaseBuild: signed },
   appId: "io.github.almeidava93.scidoc",
   productName: "SciDoc",
   artifactName: "SciDoc-${version}-${os}-${arch}.${ext}",

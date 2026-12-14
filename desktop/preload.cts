@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron") as typeof import("electron");
 
 contextBridge.exposeInMainWorld("sciDoc", {
+  checkUpdates: () => ipcRenderer.invoke("updates"),
   linkedName: () => ipcRenderer.invoke("linked-name"),
   openProject: (queued: boolean) => ipcRenderer.invoke("open-project", queued),
   writeFile: (kind: string, id: string, data: Uint8Array) => ipcRenderer.invoke("write-file", kind, id, data),

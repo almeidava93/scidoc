@@ -964,6 +964,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "AI usage in this document…", description: "Tokens and cost per model", onSelect: () => setShowAIUsage(true) },
     ] },
     { label: "Help", items: [
+      ...(window.sciDoc ? [{ label: "Check for updates…", onSelect: () => void window.sciDoc?.checkUpdates() }] : []),
       { label: "Command palette", shortcut: `${mod}Shift+P`, onSelect: () => setShowPalette(true) },
       { label: "Keyboard shortcuts", shortcut: `${mod}/`, onSelect: () => setShowShortcuts(true) },
     ] },

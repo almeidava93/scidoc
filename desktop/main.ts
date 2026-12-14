@@ -3,6 +3,7 @@ import { cp, readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, session, shell, utilityProcess } from "electron";
 
+import { registerUpdates, finishQuit, cancelRestart } from "./updates.ts";
 import { registerFiles, requestOpen } from "./files.ts";
 import { registerStorage } from "./storage.ts";
 
@@ -61,6 +62,7 @@ function openWindow(live = false) {
       buttons: ["Keep editing", "Leave anyway"], defaultId: 0, cancelId: 0,
     });
     if (choice === 1) event.preventDefault();
+    else cancelRestart();
   });
   window.once("ready-to-show", () => window.show());
   void window.loadURL(editor).catch(failed);
@@ -99,7 +101,7 @@ async function launch() {
   child.once("exit", (code) => {
     clearTimeout(timeout);
     child = undefined;
-    if (stopping) app.quit();
+    if (stopping) finishQuit();
     else failed(`The workspace process exited (code ${code}).`);
   });
   child.once("message", async (message) => {
@@ -108,6 +110,7 @@ async function launch() {
     origin = message.origin;
     try {
       registerStorage(origin);
+      registerUpdates(origin);
       await registerFiles(origin, secret);
     } catch (error) { return failed(error); }
     openWindow();
