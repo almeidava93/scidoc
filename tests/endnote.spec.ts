@@ -27,8 +27,8 @@ test("imports EndNote XML with styled fields and filters duplicates", async ({ p
   await expect(dialog.getByRole("checkbox")).toHaveCount(2);
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  const saved = await (await request.get("/api/manuscript")).json();
-  expect(saved.references).toMatchObject([
+  // Save and autosave both persist asynchronously. Read back the completed import.
+  await expect.poll(async () => (await (await request.get("/api/manuscript")).json()).references).toMatchObject([
     { type: "article-journal", title: "Calibrating measurements", "container-title": "Example Journal",
       author: [{ family: "Chen", given: "Mira" }, { family: "Silva", given: "Rafael" }],
       DOI: "10.1000/example", issued: { "date-parts": [[2024]] }, volume: "8", issue: "2", page: "12-20" },

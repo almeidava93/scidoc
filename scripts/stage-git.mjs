@@ -20,5 +20,21 @@ await writeFile(file, bytes);
 const directory = ".tools/desktop-git";
 await rm(directory, { recursive: true, force: true });
 await mkdir(directory);
-execFileSync("tar", ["-xzf", file, "-C", directory]);
-execFileSync(join(directory, process.platform === "win32" ? "cmd/git.exe" : "bin/git"), ["--version"], { stdio: "inherit" });
+// SciDoc uses Git's built-in commands for local history and bundle import.
+// Exclude shells, network transports, credential managers, Git LFS and sample hooks.
+const windows = process.platform === "win32";
+const members = windows ? [
+  "./LICENSE.txt", "./ucrt64/bin/git.exe", "./ucrt64/bin/libintl-8.dll", "./ucrt64/bin/libiconv-2.dll",
+  "./ucrt64/bin/libpcre2-8-0.dll", "./ucrt64/bin/zlib1.dll",
+  ...["gettext-runtime", "libiconv", "pcre2", "zlib"].map(name => `./ucrt64/share/licenses/${name}`),
+] : ["./bin/git"];
+execFileSync("tar", ["-xzf", file, "-C", directory, ...members]);
+const program = join(directory, windows ? "ucrt64/bin/git.exe" : "bin/git");
+const version = execFileSync(program, ["--version"], { encoding: "utf8" }).trim();
+// dugite-native patches STRIP in Git's Makefile when cross-compiling for arm64.
+const expected = windows ? "2.56.1.windows.1"
+  : process.platform === "linux" && process.arch === "arm64" ? "2.56.1.dirty" : "2.56.1";
+if (version !== `git version ${expected}`) {
+  throw new Error(`Check portable Git sources for ${version}`);
+}
+console.log(version);

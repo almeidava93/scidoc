@@ -13,6 +13,18 @@ const env = { ...process.env, SCIDOC_AI_SECRET_STORE: "memory", SCIDOC_OFFLINE_T
 const launch = () => _electron.launch({ executablePath, args, env, timeout: 45000 });
 let desktop = await launch();
 try {
+  if (executablePath) {
+    const resources = await desktop.evaluate(() => process.resourcesPath);
+    assert.match(await readFile(join(resources, "LICENSE.txt"), "utf8"), /MIT License/u);
+    const notices = await readFile(join(resources, "third-party.txt"), "utf8");
+    for (const name of ["SciDoc-third-party-sources.zip", "GUST Font License", "standardwebhooks", "GPLv2"]) {
+      assert(notices.includes(name), name);
+    }
+    for (const [installed, source] of [["tex-files.txt", "resources/tex-files.txt"],
+      ["citeproc-source/citeproc_commonjs.js", "node_modules/citeproc/citeproc_commonjs.js"]]) {
+      assert.deepEqual(await readFile(join(resources, installed)), await readFile(source));
+    }
+  }
   const page = await desktop.firstWindow({ timeout: 20000 });
   page.on("pageerror", console.error);
   page.on("console", message => { if (message.type() === "error") console.error(message.text()); });
