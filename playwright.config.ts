@@ -11,6 +11,7 @@ export default defineConfig({
   use: { baseURL },
   webServer: {
     command: "npm run dev",
+    timeout: process.env.CI ? 120_000 : 60_000,
     url: `${baseURL}/api/workspace`,
     env: {
       SCIDOC_PORT: String(port),

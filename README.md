@@ -8,6 +8,8 @@ SciDoc's original code is available under the [MIT License](LICENSE). Third-part
 
 ## Desktop app
 
+The [first beta guide](docs/releases/v0.3.0-beta.1.md) lists the Windows and Linux packages and explains how to verify downloads. Check [GitHub Releases](https://github.com/almeidava93/scidoc/releases) for published versions.
+
 See the [desktop guide](docs/desktop.md) for downloads, installation, data storage, updates and the release checklist. The desktop pipeline targets Windows x64, Intel and Apple silicon Macs, and Linux x64 and arm64. PR builds are unsigned previews.
 
 From a development checkout, run `npm ci` and `npm run desktop` to launch Electron. Run `npm run package:desktop` to create installers for the current OS and CPU under `release/`.

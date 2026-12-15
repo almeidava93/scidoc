@@ -168,8 +168,8 @@ jobs:
         run: |
           mkdir assets
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
-          notes="SciDoc is a local scientific manuscript editor. [Install or remove SciDoc]($docs/docs/desktop.md) · [Code signing policy]($docs/CODE_SIGNING.md) · [Privacy policy]($docs/PRIVACY.md)"
-          notes="$notes Download SciDoc-third-party-sources.zip for the bundled tools and their build scripts. This ZIP is optional for installation."
+          links="[Install or remove SciDoc]($docs/docs/desktop.md) · [Code signing policy]($docs/CODE_SIGNING.md) · [Privacy policy]($docs/PRIVACY.md)"
+          sources="SciDoc-third-party-sources.zip contains source code and build scripts for bundled tools. You can install SciDoc without this ZIP."
           flags=()
           case "$MODE" in
             beta)
@@ -181,9 +181,13 @@ jobs:
                  "downloads/desktop-linux-arm64/SciDoc-$version-linux-arm64.deb" assets/
               cp downloads/desktop-sources/SciDoc-third-party-sources.zip assets/
               flags+=(--prerelease --latest=false)
-              notes="**Unsigned Windows and Linux beta.** Automatic updates are disabled. Verify the SHA-256 checksum before installing. Keep backups of your manuscripts."$'\n\n'"$notes"
+              notes=$(gh api -H "Accept: application/vnd.github.raw+json" \
+                "repos/$GITHUB_REPOSITORY/contents/docs/releases/$GITHUB_REF_NAME.md?ref=$GITHUB_SHA")
+              test -n "$notes"
               ;;
             stable)
+              notes="SciDoc is a local scientific manuscript editor."
+              flags+=(--generate-notes)
               for file in downloads/*/*; do
                 test ! -e "assets/$(basename "$file")"
                 cp "$file" assets/
@@ -192,7 +196,8 @@ jobs:
             *) exit 1 ;;
           esac
           test -s assets/SciDoc-third-party-sources.zip
+          notes="$notes"$'\n\n'"$sources"$'\n\n'"$links"
           cd assets
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            "${flags[@]}" --notes "$notes" --generate-notes --title "SciDoc $GITHUB_REF_NAME" ./*
+            "${flags[@]}" --notes "$notes" --title "SciDoc $GITHUB_REF_NAME" ./*

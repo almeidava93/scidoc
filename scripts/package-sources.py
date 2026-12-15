@@ -78,7 +78,7 @@ def package():
                 archive.writestr(path, data)
             archive.writestr("SHA256SUMS", "".join(f"{digest}  {path}\n" for path, digest, _ in entries))
             for file in [LOCK, "docs/distribution.md", "resources/tex-files.txt", "resources/third-party.txt",
-                         "scripts/package-sources.py", "scripts/stage-git.mjs", "scripts/portable-git.json",
+                         "scripts/package-sources.py", "scripts/check-pandoc-plan.py", "scripts/stage-git.mjs", "scripts/portable-git.json",
                          "scripts/stage-desktop.ts", "scripts/install-tools.ts", "server/tools.ts",
                          "electron-builder.cjs", "package.json", "package-lock.json", "LICENSE"]:
                 archive.write(file)
