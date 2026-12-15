@@ -19,7 +19,7 @@ def sources():
         group, name = path.split("/")
         if group == "tex":
             urls = [TEX + name]
-        elif group == "hs":
+        elif group in {"hs", "hs-extra"}:
             route = f"/package/{name.removesuffix('.tar.gz')}/{name}"
             urls = ["https://hackage-content.haskell.org" + route, "https://hackage.haskell.org" + route]
         if not urls or not all(url.startswith("https://") for url in urls):

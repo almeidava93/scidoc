@@ -31,7 +31,10 @@ const members = windows ? [
 execFileSync("tar", ["-xzf", file, "-C", directory, ...members]);
 const program = join(directory, windows ? "ucrt64/bin/git.exe" : "bin/git");
 const version = execFileSync(program, ["--version"], { encoding: "utf8" }).trim();
-if (version !== (windows ? "git version 2.56.1.windows.1" : "git version 2.56.1")) {
+// dugite-native patches STRIP in Git's Makefile when cross-compiling for arm64.
+const expected = windows ? "2.56.1.windows.1"
+  : process.platform === "linux" && process.arch === "arm64" ? "2.56.1.dirty" : "2.56.1";
+if (version !== `git version ${expected}`) {
   throw new Error(`Check portable Git sources for ${version}`);
 }
 console.log(version);
