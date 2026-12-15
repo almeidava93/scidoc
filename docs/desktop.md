@@ -50,11 +50,11 @@ The backend uses a private loopback port assigned at launch. The host adds a ran
 1. Review [redistribution terms and corresponding source](distribution.md) for all included software. Restrict version tags to trusted maintainers. Use multi-factor authentication and review all changes to the release workflow.
 2. Choose the release type below. Update the root version in both package files together, for example with `npm version 0.3.0-beta.1 --no-git-tag-version`. Commit those changes for review. The example version does not reserve a release number.
 3. Run the PR or manual desktop workflow. These builds are unsigned, even when manually run on a tag. Review all five targets and the app and export checks. After merge, push a matching version tag on the reviewed commit. Only a tag push can create a release draft.
-4. Inspect the draft and verify the installed packages using the checklist below. Attach corresponding source and its checksums. Complete the release notes with the supported systems, sizes and known limitations. Publish manually only after review. If a published release needs correction, use a higher version.
+4. Inspect the draft and verify the installed packages using the checklist below. Verify SciDoc-third-party-sources.zip and its checksum against the matching workflow run. Complete the release notes with the supported systems, sizes and known limitations. Publish manually only after review. If a published release needs correction, use a higher version.
 
 ### Unsigned beta
 
-A tag like `v0.3.0-beta.1` creates a draft prerelease. The beta number must be a positive integer without leading zeros. The workflow checks all five targets and selects the Windows x64 installer, Linux x64 and arm64 AppImages and Debian packages, and SHA256SUMS. It excludes macOS downloads and updater files. Verify the unsigned warning, disabled automatic updates and prerelease designation before publication. Windows users need only the .exe to install.
+A tag like `v0.3.0-beta.1` creates a draft prerelease. The beta number must be a positive integer without leading zeros. The workflow checks all five targets and selects the Windows x64 installer, Linux x64 and arm64 AppImages and Debian packages, the companion source ZIP and SHA256SUMS. It excludes macOS downloads and updater files. Verify the unsigned warning, disabled automatic updates and prerelease designation before publication. Windows users need only the .exe to install.
 
 ### Stable release
 

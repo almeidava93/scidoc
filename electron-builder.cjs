@@ -14,7 +14,9 @@ module.exports = {
   icon: "build/icon.png",
   extraResources: [
     { from: ".tools/desktop-git", to: "git" },
-    { from: ".tools", to: "tools", filter: ["pandoc-3.9.0.2/**/*", "tectonic-0.17.0/**/*", "tectonic-cache/**/*", "tectonic-cache/.scidoc-warm"] },
+    { from: ".tools", to: "tools", filter: ["pandoc-3.9.0.2/**/*", "tectonic-0.17.0/**/*"] },
+    { from: "build/tectonic-cache", to: "tools/tectonic-cache", filter: ["**/*", ".scidoc-warm"] },
+    { from: "resources/tex-files.txt", to: "tex-files.txt" },
     { from: "LICENSE", to: "LICENSE.txt" },
     { from: "build/citeproc-source", to: "citeproc-source" },
     { from: "PRIVACY.md", to: "PRIVACY.md" },

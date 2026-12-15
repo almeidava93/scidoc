@@ -133,8 +133,25 @@ jobs:
           retention-days: 5
           compression-level: 0
 
+  sources:
+    name: Third-party sources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/package-sources.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: desktop-sources
+          path: release/SciDoc-third-party-sources.zip
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
   draft:
-    needs: [checks, package]
+    needs: [checks, package, sources]
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -152,6 +169,7 @@ jobs:
           mkdir assets
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
           notes="SciDoc is a local scientific manuscript editor. [Install or remove SciDoc]($docs/docs/desktop.md) · [Code signing policy]($docs/CODE_SIGNING.md) · [Privacy policy]($docs/PRIVACY.md)"
+          notes="$notes Download SciDoc-third-party-sources.zip for the bundled tools and their build scripts. This ZIP is optional for installation."
           flags=()
           case "$MODE" in
             beta)
@@ -161,6 +179,7 @@ jobs:
                  "downloads/desktop-linux-x64/SciDoc-$version-linux-amd64.deb" \
                  "downloads/desktop-linux-arm64/SciDoc-$version-linux-arm64.AppImage" \
                  "downloads/desktop-linux-arm64/SciDoc-$version-linux-arm64.deb" assets/
+              cp downloads/desktop-sources/SciDoc-third-party-sources.zip assets/
               flags+=(--prerelease --latest=false)
               notes="**Unsigned Windows and Linux beta.** Automatic updates are disabled. Verify the SHA-256 checksum before installing. Keep backups of your manuscripts."$'\n\n'"$notes"
               ;;
@@ -172,6 +191,7 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+          test -s assets/SciDoc-third-party-sources.zip
           cd assets
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
