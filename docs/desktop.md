@@ -1,8 +1,10 @@
 # SciDoc desktop
 
+[Code signing policy](../CODE_SIGNING.md) · [Privacy policy](../PRIVACY.md) · [Third-party software](distribution.md)
+
 ## Install
 
-Use the [published releases](https://github.com/almeidava93/scidoc/releases) when a desktop build is available. Until the first signed release, the PR artifacts are **unsigned test builds**. Keep separate backups of real manuscripts. Do not disable OS security protections to run an untrusted build.
+Use the [published releases](https://github.com/almeidava93/scidoc/releases) when a desktop build is available. PR artifacts are **unsigned test builds**. An unsigned beta offers Windows and Linux downloads only. Check its release notes for limitations. Keep separate backups of real manuscripts. Do not disable OS security protections to run an untrusted build.
 
 | Computer | Download | Installation |
 | --- | --- | --- |
@@ -12,6 +14,10 @@ Use the [published releases](https://github.com/almeidava93/scidoc/releases) whe
 | Linux x64 or ARM64 | Matching `.AppImage` or `.deb` | Make the AppImage executable and run it, or install the local Debian package with your package manager. |
 
 These are filename suffixes. Choose the CPU shown by About This Mac or `uname -m` on Linux (x86_64 means x64, aarch64 means arm64). AppImage may need FUSE and desktop integration for file associations. Use the Debian package on supported Debian-based systems if those are unavailable. Compare the download's SHA-256 digest to SHA256SUMS from the same release. ZIPs, blockmaps and YAML files support updates.
+
+### Remove SciDoc
+
+Quit the app before uninstalling. On Windows, go to **Settings → Apps → Installed apps → SciDoc → Uninstall**. On macOS, move SciDoc from Applications to Trash. On Linux, remove the Debian package using your package manager or delete the AppImage and any shortcut you created. Installation may create launcher entries, shortcuts and a file association for `.scidoc`. The working profile, downloaded language tools and saved documents can remain on disk. Back up your work before removing any user data. See the [privacy policy](../PRIVACY.md#control-and-removal) for removing credentials.
 
 ### Your work
 
@@ -41,11 +47,20 @@ The backend uses a private loopback port assigned at launch. The host adds a ran
 
 ## Release procedure
 
-1. Review dependencies and their redistribution terms. Include corresponding source for the precise shipped GPL components and required notices alongside binaries. Review the TeX cache contents, Git helpers and optional language tools. The generated third-party notice is an inventory aid. Resolve any missing notices or source obligations before publication.
-2. Run the PR or manual desktop workflow on the release commit. These branch builds have no signing secrets. Review all five jobs and the browser and export CI results. Keep the build directories clean between versions.
-3. Restrict version tags to trusted maintainers. Configure repository Actions secrets for Windows (`WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`, base64 PFX) and macOS (`MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD`, base64 Developer ID Application P12, plus `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_SPECIFIC_PASSWORD`). Protect signing keys and use a compatible signing service if the Windows certificate is hardware-backed.
-4. After merge, update the package and lockfile version together before creating a matching stable `vX.Y.Z` tag on the reviewed commit. A tag push reuses the CI workflow and builds signed installers. Missing signing credentials fail the release. Only the final job can create a draft. Check the draft contains every target, updater manifest and checksum, with separate macOS channels and matching ARM64 metadata. Never publish PR artifacts as official updates.
-5. Verify installed copies using the checklist below. Attach source materials and complete the release notes, including tested systems and actual sizes. Publish manually only after review. If any check fails, leave the release unpublished and fix it. Use a new higher version for a correction to an already published release.
+1. Review [redistribution terms and corresponding source](distribution.md) for all included software. Restrict version tags to trusted maintainers. Use multi-factor authentication and review all changes to the release workflow.
+2. Choose the release type below. Update the root version in both package files together, for example with `npm version 0.3.0-beta.1 --no-git-tag-version`. Commit those changes for review. The example version does not reserve a release number.
+3. Run the PR or manual desktop workflow. These builds are unsigned, even when manually run on a tag. Review all five targets and the app and export checks. After merge, push a matching version tag on the reviewed commit. Only a tag push can create a release draft.
+4. Inspect the draft and verify the installed packages using the checklist below. Attach corresponding source and its checksums. Complete the release notes with the supported systems, sizes and known limitations. Publish manually only after review. If a published release needs correction, use a higher version.
+
+### Unsigned beta
+
+A tag like `v0.3.0-beta.1` creates a draft prerelease. The beta number must be a positive integer without leading zeros. The workflow checks all five targets and selects the Windows x64 installer, Linux x64 and arm64 AppImages and Debian packages, and SHA256SUMS. It excludes macOS downloads and updater files. Verify the unsigned warning, disabled automatic updates and prerelease designation before publication. Windows users need only the .exe to install.
+
+### Stable release
+
+A tag like `v0.3.0` requires signing credentials. The current workflow uses Windows secrets `WINDOWS_CERTIFICATE` (base64 PFX) and `WINDOWS_CERTIFICATE_PASSWORD`. macOS uses `MAC_CERTIFICATE` (base64 Developer ID Application P12), `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD`. Missing credentials fail the release. See [Windows signing plans](distribution.md#applying-for-windows-signing) for the proposed service integration.
+
+Check the draft for signed Windows installers, signed and notarized macOS packages, Linux packages, updater manifests and checksums. Confirm separate macOS channels and matching ARM64 metadata. Never publish PR artifacts as official updates.
 
 ### Release evidence to record for each target
 
@@ -53,5 +68,5 @@ The backend uses a private loopback port assigned at launch. The host adds a ran
 - [ ] Repeat the [submission walk-through](release-v0.2.md). Open a project produced on another OS, including a figure, references, comments, journal profile and versions. Verify two live editors, save, compare and restore. Interrupt a write and check draft recovery.
 - [ ] Disconnect the network. Export DOCX, LaTeX and PDF. Inspect their contents, including figures, equation layout and citation fields. Test English checking, then reconnect to install multilingual proofreading. Cancel, retry, restart and test offline again.
 - [ ] Test a mock AI connection using a disposable key, then lock and unlock the keyring. Verify secrets are absent from disk settings, project archives and logs.
-- [ ] Upgrade between two controlled signed builds. Exercise deferred restart, an interrupted or invalid download, open live drafts, file links, preferences and test credentials. Confirm rollback or reinstall from a verified package works. Remove the test key.
+- [ ] For a beta, confirm that SciDoc makes no automatic update check. For a stable release, upgrade between two controlled signed builds. Exercise deferred restart, an interrupted or invalid download, open live drafts, file links, preferences and test credentials. Confirm rollback or reinstall from a verified package works. Remove the test key.
 - [ ] Uninstall and reinstall. Verify external documents and the working profile survive and no backend or Java service remains after quitting.

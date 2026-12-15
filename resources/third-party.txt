@@ -7,6 +7,13 @@ Pandoc 3.9.0.2 (GPL) https://github.com/jgm/pandoc/tree/3.9.0.2
 Tectonic 0.17.0 (MIT) https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0
 TeX packages and fonts in the prepared cache retain their individual licenses.
 Citation styles include attribution and license information in their CSL files.
+citeproc-js 2.5.0 (Frank Bennett) https://github.com/Juris-M/citeproc-js
+SciDoc uses the CPAL 1.0 option in the upstream LICENSE and source header.
+The unmodified JavaScript source, copyright notice and CPAL 1.0 terms are
+available under that license in citeproc-source beside this notice.
+The bundled JavaScript in the editor is compiled and minified by Vite.
+Upstream also offers GNU AGPL v3 or later.
+LiteLLM model price data https://github.com/BerriAI/litellm
 Optional downloads
 LanguageTool 6.6 https://github.com/languagetool-org/languagetool
 Eclipse Temurin 21 https://github.com/adoptium/temurin21-binaries

@@ -2,6 +2,10 @@
 
 SciDoc is a local scientific manuscript editor. The editor supports numbered headings and scientific blocks, rich text, editable equations and tables, and cross-references. A versioned snapshot stores the manuscript, its title, authors, abstract, and bibliography. The schema also preserves citation groups and figure asset paths and captions.
 
+SciDoc's original code is available under the [MIT License](LICENSE). Third-party software and data retain their own licenses. Your manuscripts are outside the scope of this license.
+
+[Code signing policy](CODE_SIGNING.md) · [Privacy policy](PRIVACY.md) · [Third-party software](docs/distribution.md)
+
 ## Desktop app
 
 See the [desktop guide](docs/desktop.md) for downloads, installation, data storage, updates and the release checklist. The desktop pipeline targets Windows x64, Intel and Apple silicon Macs, and Linux x64 and arm64. PR builds are unsigned previews.

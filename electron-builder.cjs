@@ -15,6 +15,10 @@ module.exports = {
   extraResources: [
     { from: ".tools/desktop-git", to: "git" },
     { from: ".tools", to: "tools", filter: ["pandoc-3.9.0.2/**/*", "tectonic-0.17.0/**/*", "tectonic-cache/**/*", "tectonic-cache/.scidoc-warm"] },
+    { from: "LICENSE", to: "LICENSE.txt" },
+    { from: "build/citeproc-source", to: "citeproc-source" },
+    { from: "PRIVACY.md", to: "PRIVACY.md" },
+    { from: "CODE_SIGNING.md", to: "CODE_SIGNING.md" },
     { from: "build/third-party.txt", to: "third-party.txt" },
   ],
   fileAssociations: [{ ext: "scidoc", name: "SciDoc manuscript", role: "Editor", mimeType: "application/vnd.scidoc+zip" }],

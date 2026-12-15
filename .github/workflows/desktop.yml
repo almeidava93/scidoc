@@ -35,7 +35,9 @@ jobs:
         shell: bash
     env:
       SCIDOC_SKIP_TOOLS: '1'
-      SCIDOC_SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+      SCIDOC_SIGN: '0'
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -45,10 +47,14 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Verify target and version
+        id: plan
         run: |
           test "$(node -p process.arch)" = '${{ matrix.cpu }}'
-          if [[ "$SCIDOC_SIGN" = 1 ]]; then
-            test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          node --test scripts/test-release.mjs
+          mode=$(node scripts/release-mode.mjs)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == stable ]]; then
+            echo 'SCIDOC_SIGN=1' >> "$GITHUB_ENV"
           fi
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -64,12 +70,12 @@ jobs:
           export SCIDOC_GIT_DIR="$(node -p 'require("path").resolve(".tools/desktop-git")')"
           npm run test:runtime
       - name: Build unsigned packages
-        if: env.SCIDOC_SIGN != '1' || runner.os == 'Linux'
+        if: steps.plan.outputs.mode != 'stable' || runner.os == 'Linux'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --config electron-builder.cjs --publish never
       - name: Sign and verify Windows packages
-        if: env.SCIDOC_SIGN == '1' && runner.os == 'Windows'
+        if: steps.plan.outputs.mode == 'stable' && runner.os == 'Windows'
         shell: pwsh
         env:
           CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -82,7 +88,7 @@ jobs:
             if ((Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid') { throw "Invalid signature on $_" }
           }
       - name: Sign and notarize macOS packages
-        if: env.SCIDOC_SIGN == '1' && runner.os == 'macOS'
+        if: steps.plan.outputs.mode == 'stable' && runner.os == 'macOS'
         env:
           CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
@@ -140,13 +146,33 @@ jobs:
           path: downloads
       - name: Collect verified outputs and create one unpublished release
         env:
+          MODE: ${{ needs.package.outputs.mode }}
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir assets
-          for file in downloads/*/*; do
-            test ! -e "assets/$(basename "$file")"
-            cp "$file" assets/
-          done
+          docs="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          notes="SciDoc is a local scientific manuscript editor. [Install or remove SciDoc]($docs/docs/desktop.md) · [Code signing policy]($docs/CODE_SIGNING.md) · [Privacy policy]($docs/PRIVACY.md)"
+          flags=()
+          case "$MODE" in
+            beta)
+              version=${GITHUB_REF_NAME#v}
+              cp "downloads/desktop-win-x64/SciDoc-$version-win-x64.exe" \
+                 "downloads/desktop-linux-x64/SciDoc-$version-linux-x86_64.AppImage" \
+                 "downloads/desktop-linux-x64/SciDoc-$version-linux-amd64.deb" \
+                 "downloads/desktop-linux-arm64/SciDoc-$version-linux-arm64.AppImage" \
+                 "downloads/desktop-linux-arm64/SciDoc-$version-linux-arm64.deb" assets/
+              flags+=(--prerelease --latest=false)
+              notes="**Unsigned Windows and Linux beta.** Automatic updates are disabled. Verify the SHA-256 checksum before installing. Keep backups of your manuscripts."$'\n\n'"$notes"
+              ;;
+            stable)
+              for file in downloads/*/*; do
+                test ! -e "assets/$(basename "$file")"
+                cp "$file" assets/
+              done
+              ;;
+            *) exit 1 ;;
+          esac
           cd assets
-          sha256sum SciDoc-* latest*.yml > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes --title "SciDoc $GITHUB_REF_NAME" ./*
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            "${flags[@]}" --notes "$notes" --generate-notes --title "SciDoc $GITHUB_REF_NAME" ./*
