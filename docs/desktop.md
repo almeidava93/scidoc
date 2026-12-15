@@ -54,7 +54,7 @@ The backend uses a private loopback port assigned at launch. The host adds a ran
 
 ### Unsigned beta
 
-A tag like `v0.3.0-beta.1` creates a draft prerelease. The beta number must be a positive integer without leading zeros. The workflow checks all five targets and selects the Windows x64 installer, Linux x64 and arm64 AppImages and Debian packages, the companion source ZIP and SHA256SUMS. It excludes macOS downloads and updater files. Verify the unsigned warning, disabled automatic updates and prerelease designation before publication. Windows users need only the .exe to install.
+Add the release notes and download instructions under `docs/releases/` using the tag as the filename, for example [v0.3.0-beta.1.md](releases/v0.3.0-beta.1.md). A tag like `v0.3.0-beta.1` creates a draft prerelease with those notes. The beta number must be a positive integer without leading zeros. The workflow checks all five targets and selects the Windows x64 installer, Linux x64 and arm64 AppImages and Debian packages, the companion source ZIP and SHA256SUMS. It excludes macOS downloads and updater files. Verify the unsigned warning, disabled automatic updates and prerelease designation before publication. Windows users need only the .exe to install.
 
 ### Stable release
 
