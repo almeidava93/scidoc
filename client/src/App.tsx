@@ -1,3 +1,5 @@
+import { ProofingInstall } from "./shell/ProofingInstall.tsx";
+import { storage } from "./storage.ts";
 import { createPortal } from "react-dom";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
@@ -169,6 +171,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [aiProgress, setAIProgress] = useState<AICheckProgress | null>(null);
   const [showAICheck, setShowAICheck] = useState(false);
   const [showAIReview, setShowAIReview] = useState(false);
+  const [showProofingInstall, setShowProofingInstall] = useState(false);
   const [showLanguage, setShowLanguage] = useState(false);
   /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
   const shortcuts = useRef({ cite: () => {}, checkWithAI: () => {}, reviewWithAI: () => {}, chatWithAI: () => {} });
@@ -199,6 +202,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [projectError, setProjectError] = useState("");
   const [projectStatus, setProjectStatus] = useState("");
   const projectPicker = useRef<HTMLInputElement>(null);
+  const desktopLink = useRef<string | null>(null);
   const projectHandle = useRef<ProjectFileHandle | null>(null);
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
@@ -212,13 +216,19 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     revision.current += 1;
     setDraftRevision(revision.current);
     setDirty(true);
-    if (projectHandle.current || unlinkedProject) setDiskOutdated(true);
+    if (desktopLink.current || projectHandle.current || unlinkedProject) setDiskOutdated(true);
     setProjectStatus("");
   }, [unlinkedProject]);
 
   useEffect(() => {
     let active = true;
-    setUnlinkedProject(localStorage.getItem("scidoc-unlinked-project") === initial.workspaceId);
+    if (window.sciDoc) {
+      void window.sciDoc.linkedName().then(name => {
+        if (active) desktopLink.current = name;
+      }).catch(() => setProjectError("Could not load the linked project.")).finally(() => { if (active) setProjectFileReady(true); });
+      return () => { active = false; };
+    }
+    setUnlinkedProject(storage.getItem("scidoc-unlinked-project") === initial.workspaceId);
     void projectFile(initial.workspaceId).then((handle) => {
       if (active) projectHandle.current = handle;
     }).catch(() => {}).finally(() => { if (active) setProjectFileReady(true); });
@@ -386,7 +396,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
    */
   async function save({ auto = false, baseEtag }: { auto?: boolean; baseEtag?: string } = {}): Promise<boolean> {
     if (!editor || saving || projectBusy || !liveReady || !projectFileReady || (conflict && !baseEtag)) return false;
-    if (!dirty) return !auto && diskOutdated ? writeProjectFile() : true;
+    if (!dirty) return !auto && (desktopLink.current || diskOutdated) ? writeProjectFile() : true;
     const savedRevision = revision.current;
     const settings = document && liveDraft(document).settings;
     const savedVersion = baseEtag ?? settings?.get("savedVersion") ?? etag;
@@ -432,7 +442,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       if (revision.current === savedRevision) {
         setDirty(false);
         if (auto) return true;
-        if (projectHandle.current || unlinkedProject) {
+        if (desktopLink.current || projectHandle.current || unlinkedProject) {
           const written = await writeProjectFile();
           if (!written) setDiskOutdated(true);
           return written;
@@ -474,6 +484,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error ?? "Restart SciDoc to enable manuscript exports.");
       }
+      if (window.sciDoc) {
+        await window.sciDoc.writeFile(exportFormat, initial.workspaceId, new Uint8Array(await response.arrayBuffer()));
+        return;
+      }
       const url = URL.createObjectURL(await response.blob());
       const link = window.document.createElement("a");
       link.href = url;
@@ -487,13 +501,21 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     }
   }
 
-  async function writeProjectFile(): Promise<boolean> {
+  async function writeProjectFile(saveAs = false): Promise<boolean> {
     if (projectBusy) return false;
     setProjectBusy(true);
     setProjectError("");
     try {
       const response = await fetch("/api/project?save=1", { method: "POST" });
       if (!response.ok) throw new Error((await response.json()).error ?? "Could not package the project.");
+      if (window.sciDoc) {
+        const name = await window.sciDoc.writeFile(saveAs ? "as" : "save", initial.workspaceId, new Uint8Array(await response.arrayBuffer()));
+        if (!name) return false;
+        desktopLink.current = name;
+        setProjectStatus(`Saved to ${name}.`);
+        setDiskOutdated(false);
+        return true;
+      }
       const file = await response.blob();
       const picker = window as Window & { showSaveFilePicker?: (options: object) => Promise<ProjectFileHandle> };
       if (projectHandle.current || picker.showSaveFilePicker) {
@@ -513,11 +535,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         try {
           await rememberProjectFile(initial.workspaceId, projectHandle.current);
           setUnlinkedProject(false);
-          localStorage.removeItem("scidoc-unlinked-project");
+          storage.removeItem("scidoc-unlinked-project");
           setProjectStatus(`Saved to ${projectHandle.current.name}.`);
         } catch {
           setUnlinkedProject(true);
-          localStorage.setItem("scidoc-unlinked-project", initial.workspaceId);
+          storage.setItem("scidoc-unlinked-project", initial.workspaceId);
           setProjectStatus(`Saved to ${projectHandle.current.name}. This browser may ask you to choose the file again after reopening SciDoc.`);
         }
       } else {
@@ -542,7 +564,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     if (projectBusy || saving || !projectFileReady) return;
     if (dirty) {
       const saved = await save();
-      if (!saved || projectHandle.current || unlinkedProject) return;
+      if (!saved || desktopLink.current || projectHandle.current || unlinkedProject) return;
     }
     await writeProjectFile();
   }
@@ -558,10 +580,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       if (handle) {
         try {
           await rememberProjectFile(projectId, handle);
-          localStorage.removeItem("scidoc-unlinked-project");
-        } catch { localStorage.setItem("scidoc-unlinked-project", projectId); }
+          storage.removeItem("scidoc-unlinked-project");
+        } catch { storage.setItem("scidoc-unlinked-project", projectId); }
       } else {
-        localStorage.setItem("scidoc-unlinked-project", projectId);
+        storage.setItem("scidoc-unlinked-project", projectId);
       }
       window.location.reload();
     } catch (reason) {
@@ -570,7 +592,31 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     }
   }
 
+  async function desktopOpen(queued: boolean) {
+    if (!window.sciDoc || dirty || saving || projectBusy || live || !projectFileReady) return;
+    try {
+      if (await window.sciDoc.openProject(queued)) {
+        leaving.current = true;
+        window.location.reload();
+      }
+    } catch (error) { setProjectError(error instanceof Error ? error.message : "Could not open project."); }
+  }
+
+  const openRef = useRef(desktopOpen);
+  openRef.current = desktopOpen;
+  useEffect(() => {
+    if (!window.sciDoc || !projectFileReady || live || dirty || saving || projectBusy) return;
+    const check = () => void openRef.current(true);
+    check();
+    return window.sciDoc.onOpen(check);
+  }, [projectFileReady, live, dirty, saving, projectBusy]);
+
+  async function saveAs() {
+    if (!dirty || await save({ auto: true })) await writeProjectFile(true);
+  }
+
   async function chooseProject() {
+    if (window.sciDoc) return desktopOpen(false);
     const picker = window as Window & { showOpenFilePicker?: (options: object) => Promise<ProjectFileHandle[]> };
     if (!picker.showOpenFilePicker) { projectPicker.current?.click(); return; }
     try {
@@ -605,6 +651,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   // Ctrl+S always means "save now" in a local workspace, so the button stays available.
   const canSave = Boolean(editor) && (autosave || dirty || diskOutdated) && !saving && !projectBusy && projectFileReady && liveReady && !conflict;
   const canExport = Boolean(editor) && (autosave || !dirty) && !saving && !exporting && !conflict;
+  const chooseRef = useRef(chooseProject);
+  chooseRef.current = chooseProject;
+  const asRef = useRef(saveAs);
+  asRef.current = saveAs;
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -612,7 +662,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "s") { event.preventDefault(); void saveRef.current(); }
+      if (key === "s") {
+        event.preventDefault();
+        if (window.sciDoc && event.shiftKey) void asRef.current();
+        else void saveRef.current();
+      }
+      if (window.sciDoc && key === "o") { event.preventDefault(); void chooseRef.current(); }
       if (key === "/") { event.preventDefault(); setShowShortcuts(true); }
       if (key === "f" && !event.shiftKey) { event.preventDefault(); setFindMode((mode) => mode ?? "find"); }
       if (key === "h" && !event.shiftKey) { event.preventDefault(); setFindMode("replace"); }
@@ -641,11 +696,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }, [autosave, dirty, saving, projectBusy, conflict, editor, projectFileReady, draftRevision, autosaveFailed]);
 
   useEffect(() => {
-    if (live || !dirty) return;
+    if (window.sciDoc ? !(saving || (live ? live.pending : dirty)) : live || !dirty) return;
     const warn = (event: BeforeUnloadEvent) => { if (!leaving.current) event.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [live, dirty]);
+  }, [live, dirty, saving]);
 
   useEffect(() => { applyTheme(view.theme); }, [view.theme]);
 
@@ -783,6 +838,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     { label: "File", items: [
       { label: live ? "Save manuscript" : "Save", shortcut: `${mod}S`, disabled: !canSave, onSelect: () => void save() },
       { label: "Save project", disabled: !editor || saving || projectBusy || !projectFileReady || !liveReady, onSelect: () => void saveProject() },
+      ...(window.sciDoc ? [{ label: "Save As…", shortcut: `${mod}Shift+S`, disabled: !editor || saving || projectBusy || !projectFileReady || !liveReady, onSelect: () => void saveAs() }] : []),
       { label: "New manuscript", disabled: dirty || saving || projectBusy, onSelect: () => void newManuscript() },
       { label: "Open project…", disabled: dirty || saving || projectBusy, onSelect: () => void chooseProject() },
       { label: "Open recent…", disabled: dirty || saving || projectBusy, onSelect: () => setShowRecent(true) },
@@ -875,6 +931,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     { label: "Tools", items: [
       { label: "Check spelling and grammar", checked: view.proofing, onSelect: () => updateView({ proofing: !view.proofing }),
         description: proofingAvailable(language) ? "Underlines mistakes as you type, on this computer" : "Not available for this language" },
+      ...(window.sciDoc ? [{ label: "Multilingual proofreading…", onSelect: () => setShowProofingInstall(true) }] : []),
       { label: "Document language…", description: documentLanguages(language).find(([tag]) => tag === language)?.[1] ?? language,
         onSelect: () => setShowLanguage(true) },
       { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
@@ -907,6 +964,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "AI usage in this document…", description: "Tokens and cost per model", onSelect: () => setShowAIUsage(true) },
     ] },
     { label: "Help", items: [
+      ...(window.sciDoc ? [{ label: "Check for updates…", onSelect: () => void window.sciDoc?.checkUpdates() }] : []),
       { label: "Command palette", shortcut: `${mod}Shift+P`, onSelect: () => setShowPalette(true) },
       { label: "Keyboard shortcuts", shortcut: `${mod}/`, onSelect: () => setShowShortcuts(true) },
     ] },
@@ -1038,6 +1096,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
+      {showProofingInstall && <ProofingInstall onClose={() => setShowProofingInstall(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {editor && showWordCount && <WordCountDialog editor={editor} abstract={abstract} onClose={() => setShowWordCount(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}

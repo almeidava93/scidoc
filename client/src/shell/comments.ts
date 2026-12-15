@@ -1,3 +1,4 @@
+import { storage } from "../storage.ts";
 import type { Editor } from "@tiptap/core";
 import { Fragment, type Mark, type MarkType, type Node as DocumentNode, Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -25,11 +26,11 @@ export function newCommentId() {
 }
 
 export function savedAuthor() {
-  return localStorage.getItem(authorKey) ?? "";
+  return storage.getItem(authorKey) ?? "";
 }
 
 export function rememberAuthor(name: string) {
-  localStorage.setItem(authorKey, name.trim());
+  storage.setItem(authorKey, name.trim());
 }
 
 export function samePositions(a: Map<string, number> | null, b: Map<string, number> | null) {

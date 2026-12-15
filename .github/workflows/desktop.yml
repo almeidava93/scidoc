@@ -1,0 +1,152 @@
+name: Desktop
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: ${{ matrix.os }} ${{ matrix.cpu }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, os: win, cpu: x64 }
+          - { runner: macos-15, os: mac, cpu: arm64 }
+          - { runner: macos-15-intel, os: mac, cpu: x64 }
+          - { runner: ubuntu-24.04, os: linux, cpu: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, cpu: arm64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCIDOC_SKIP_TOOLS: '1'
+      SCIDOC_SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify target and version
+        run: |
+          test "$(node -p process.arch)" = '${{ matrix.cpu }}'
+          if [[ "$SCIDOC_SIGN" = 1 ]]; then
+            test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          fi
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libsecret-1-0 rpm fakeroot ruby-dev squashfs-tools
+          sudo gem install fpm --no-document
+          echo USE_SYSTEM_FPM=true >> "$GITHUB_ENV"
+      - run: npm ci --no-audit
+      - run: npm run stage:desktop
+      - name: Exercise the compiled server with portable Git
+        run: |
+          export SCIDOC_GIT_DIR="$(node -p 'require("path").resolve(".tools/desktop-git")')"
+          npm run test:runtime
+      - name: Build unsigned packages
+        if: env.SCIDOC_SIGN != '1' || runner.os == 'Linux'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --config electron-builder.cjs --publish never
+      - name: Sign and verify Windows packages
+        if: env.SCIDOC_SIGN == '1' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (!$env:CSC_LINK -or !$env:CSC_KEY_PASSWORD) { throw 'Missing Windows signing credentials' }
+          npx electron-builder --config electron-builder.cjs --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem release/*.exe,release/win-unpacked/SciDoc.exe | ForEach-Object {
+            if ((Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid') { throw "Invalid signature on $_" }
+          }
+      - name: Sign and notarize macOS packages
+        if: env.SCIDOC_SIGN == '1' && runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${CSC_LINK:?}" "${CSC_KEY_PASSWORD:?}" "${APPLE_ID:?}" "${APPLE_APP_SPECIFIC_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
+          npx electron-builder --config electron-builder.cjs --publish never
+          codesign --verify --deep --strict release/mac*/SciDoc.app
+          xcrun stapler validate release/mac*/SciDoc.app
+          spctl --assess --type execute release/mac*/SciDoc.app
+      - name: Smoke-test packaged editor
+        run: |
+          # Test away from the checkout so a missing runtime dependency cannot resolve from node_modules.
+          mkdir "$RUNNER_TEMP/isolated"
+          case "$RUNNER_OS" in
+            Windows)
+              cp -R release/win-unpacked "$RUNNER_TEMP/isolated/"
+              export SCIDOC_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/isolated/win-unpacked/SciDoc.exe")" ;;
+            macOS)
+              ditto release/mac*/SciDoc.app "$RUNNER_TEMP/isolated/SciDoc.app"
+              export SCIDOC_EXECUTABLE="$RUNNER_TEMP/isolated/SciDoc.app/Contents/MacOS/SciDoc" ;;
+            Linux)
+              cp -a release/linux*unpacked/. "$RUNNER_TEMP/isolated/"
+              export SCIDOC_EXECUTABLE="$RUNNER_TEMP/isolated/scidoc"
+              sudo chown root:root "$(dirname "$SCIDOC_EXECUTABLE")/chrome-sandbox"
+              sudo chmod 4755 "$(dirname "$SCIDOC_EXECUTABLE")/chrome-sandbox"
+              xvfb-run -a npm run test:desktop
+              exit 0 ;;
+          esac
+          npm run test:desktop
+      - name: Check downloads and updater metadata
+        run: node scripts/check-artifacts.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.cpu }}
+          path: |
+            release/SciDoc-*
+            release/latest*.yml
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+  draft:
+    needs: [checks, package]
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: desktop-*
+          path: downloads
+      - name: Collect verified outputs and create one unpublished release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir assets
+          for file in downloads/*/*; do
+            test ! -e "assets/$(basename "$file")"
+            cp "$file" assets/
+          done
+          cd assets
+          sha256sum SciDoc-* latest*.yml > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes --title "SciDoc $GITHUB_REF_NAME" ./*

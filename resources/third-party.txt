@@ -1,0 +1,13 @@
+SciDoc desktop distribution
+
+Electron ships its license and Chromium notices with the application.
+Git is provided by https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1
+See the git directory for its license and component notices.
+Pandoc 3.9.0.2 (GPL) https://github.com/jgm/pandoc/tree/3.9.0.2
+Tectonic 0.17.0 (MIT) https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0
+TeX packages and fonts in the prepared cache retain their individual licenses.
+Citation styles include attribution and license information in their CSL files.
+Optional downloads
+LanguageTool 6.6 https://github.com/languagetool-org/languagetool
+Eclipse Temurin 21 https://github.com/adoptium/temurin21-binaries
+See their original distributions for terms and notices.

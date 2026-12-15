@@ -1,3 +1,4 @@
+import { storage } from "../storage.ts";
 import { Extension } from "@tiptap/core";
 import type { Editor } from "@tiptap/react";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
@@ -140,7 +141,7 @@ const dictionaryKey = "scidoc-dictionary";
 /** The personal dictionary belongs to this browser, as Word's and Google Docs' do to the user. */
 export function personalWords(): string[] {
   try {
-    const words = JSON.parse(localStorage.getItem(dictionaryKey) ?? "[]") as unknown;
+    const words = JSON.parse(storage.getItem(dictionaryKey) ?? "[]") as unknown;
     return Array.isArray(words) ? words.filter((word): word is string => typeof word === "string") : [];
   } catch {
     return [];
@@ -150,7 +151,7 @@ export function personalWords(): string[] {
 function savePersonalWord(word: string) {
   const words = new Set(personalWords());
   words.add(word);
-  localStorage.setItem(dictionaryKey, JSON.stringify([...words].sort((a, b) => a.localeCompare(b))));
+  storage.setItem(dictionaryKey, JSON.stringify([...words].sort((a, b) => a.localeCompare(b))));
 }
 
 /** Acronyms, gene and drug codes, initials and units are not spelling mistakes in a manuscript. */

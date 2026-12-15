@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,12 +64,12 @@ export function bundledToolPath(name: ToolName) {
 }
 
 /** Tectonic keeps the TeX packages it downloads next to the bundled program. */
-export const tectonicCacheDirectory = join(toolsDirectory, "tectonic-cache");
+export const tectonicCacheDirectory = process.env.SCIDOC_TEX_CACHE ?? join(toolsDirectory, "tectonic-cache");
 
 /** The command to run: the bundled program when installed, otherwise one on PATH. */
 export function toolCommand(name: ToolName) {
   const bundled = bundledToolPath(name);
-  return existsSync(bundled) ? bundled : name;
+  return process.env.SCIDOC_TEX_CACHE || existsSync(bundled) ? bundled : name;
 }
 
 /** Environment for running a tool: Tectonic reads and fills SciDoc's own package cache. */
@@ -109,8 +109,12 @@ export const javaArchives: Record<string, FolderArchive & { java: string }> = {
     sha256: "52bc58323d9266538a6361a3cf8365fc1186dd9510d7f33f623681c4aabb7e72", root: javaRoot, java: "bin/java" },
 };
 
-export const javaDirectory = join(toolsDirectory, `java-${javaVersion}`);
-export const languageToolDirectory = join(toolsDirectory, `languagetool-${languageToolVersion}`);
+const proofingRoot = process.env.SCIDOC_PROOFING_DIR;
+const pointer = proofingRoot && join(proofingRoot, "active");
+const pack = pointer && existsSync(pointer) ? readFileSync(pointer, "utf8") : "";
+const proofing = proofingRoot ? join(proofingRoot, /^pack-[a-z0-9]+$/iu.test(pack) ? pack : "empty") : toolsDirectory;
+export const javaDirectory = join(proofing, `java-${javaVersion}`);
+export const languageToolDirectory = join(proofing, `languagetool-${languageToolVersion}`);
 
 /** The bundled Java runtime, or null when it is not installed. */
 export function bundledJava() {

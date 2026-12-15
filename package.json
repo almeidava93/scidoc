@@ -11,10 +11,16 @@
     "postinstall": "tsx scripts/install-tools.ts",
     "tools": "tsx scripts/install-tools.ts",
     "prices": "tsx scripts/update-prices.ts",
-    "lint": "biome lint --error-on-warnings client server shared scripts tests vite.config.ts playwright.config.ts",
+    "lint": "biome lint --error-on-warnings client desktop server shared scripts tests vite.config.ts playwright.config.ts",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build"
+    "build": "npm run typecheck && vite build",
+    "build:desktop": "npm run build && tsc -p tsconfig.desktop.json && node scripts/runtime.mjs",
+    "test:runtime": "node scripts/test-runtime.mjs",
+    "desktop": "npm run build:desktop && electron .",
+    "test:desktop": "node scripts/test-desktop.mjs",
+    "stage:desktop": "npm run build:desktop && node scripts/stage-git.mjs && tsx scripts/stage-desktop.ts",
+    "package:desktop": "npm run stage:desktop && electron-builder --config electron-builder.cjs --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
@@ -39,6 +45,7 @@
     "@tiptap/y-tiptap": "3.3.2",
     "cheerio": "1.2.0",
     "dompurify": "3.5.1",
+    "electron-updater": "6.8.11",
     "fflate": "0.8.4",
     "harper.js": "3.2.0",
     "ipaddr.js": "2.5.0",
@@ -47,19 +54,29 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "ws": "8.23.1",
+    "y-protocols": "1.0.7",
     "yjs": "13.6.33",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@playwright/test": "1.65.2",
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "js-yaml": "4.3.3",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.2"
-  }
+  },
+  "main": "runtime/desktop/main.js",
+  "productName": "SciDoc",
+  "description": "Local scientific manuscript editor",
+  "author": "SciDoc contributors",
+  "homepage": "https://github.com/almeidava93/scidoc"
 }

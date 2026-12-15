@@ -1,3 +1,4 @@
+import { storage } from "../storage.ts";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommentAction } from "../../../shared/comments.ts";
@@ -36,7 +37,7 @@ export function AIReviewDialog({ editor, language, abstract, act, onDone, onNeed
   const hasSelection = !editor.state.selection.empty;
   const section = currentSection(editor);
   const [scope, setScope] = useState<AIReviewScope>(hasSelection ? "selection" : section ? "section" : "manuscript");
-  const [instruction, setInstruction] = useState(() => localStorage.getItem(lastRequestKey) ?? "");
+  const [instruction, setInstruction] = useState(() => storage.getItem(lastRequestKey) ?? "");
   const [connections, setConnections] = useState<AIConnectionSummary[] | null>(null);
   const [connectionId, setConnectionId] = useState("");
   const [price, setPrice] = useState<ModelPrice | null | undefined>(undefined);
@@ -76,7 +77,7 @@ export function AIReviewDialog({ editor, language, abstract, act, onDone, onNeed
 
   async function review() {
     if (!connection || !instruction.trim() || running) return;
-    localStorage.setItem(lastRequestKey, instruction.trim());
+    storage.setItem(lastRequestKey, instruction.trim());
     const controller = new AbortController();
     setRunning(controller);
     setError("");
