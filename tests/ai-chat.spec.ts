@@ -810,7 +810,11 @@ test("adds formatted text, lists, a table, an equation, citations and cross-refe
   const preview = editor.getByLabel("Suggested addition");
   await expect(preview.locator("h2")).toHaveText("Results by site");
   await expect(preview.locator("strong").first()).toHaveText("larger");
-  await expect(preview.locator("table caption")).toHaveText("Drift by site");
+  await expect(preview.locator(".table-caption")).toHaveText("Table 1.Drift by site");
+  // Maths drawn with KaTeX, and the citation in the manuscript's style, as the editor shows them.
+  await expect(preview.locator(".equation-preview .katex-display")).toHaveCount(1);
+  await expect(preview.locator("[data-inline-math] .katex")).toHaveCount(1);
+  await expect(preview.locator("[data-citation]")).toHaveText("(Zylberfeld, 2021, p. 4)");
   await expect(preview.locator("th")).toHaveText(["Site", "Drift"]);
   await expect(answer.getByRole("listitem", { name: "Suggested edit: Results." }).getByRole("table")).toBeVisible();
 

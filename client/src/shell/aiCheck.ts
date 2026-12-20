@@ -4,7 +4,9 @@ import { type EditorState, Plugin, PluginKey, TextSelection, type Transaction } 
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
+import { renderEquation } from "./equations.ts";
 import { insertionNodes } from "./insertMarkdown.ts";
+import { renderInlineMath } from "./scientific.tsx";
 import { proofingSegments } from "./proofing.ts";
 import { appendixPosition } from "../structure.ts";
 import { currentSection } from "./StatusBar.tsx";
@@ -33,11 +35,13 @@ export type AISuggestion = {
   /**
    * New blocks to add, rather than a change to text: `from` and `to` are the same place, between two blocks at the
    * top level, `original` is empty, `replacement` is the Markdown they were written in, and `blocks` the manuscript
-   * blocks it became (see insertMarkdown.ts). `labels` names the cross-references in them, for the preview.
+   * blocks it became (see insertMarkdown.ts). For the preview: `labels` names the cross-references in them, and
+   * `citations` gives each citation's text in the manuscript's style, in order.
    */
   insert?: true;
   blocks?: JSONContent[];
   labels?: Record<string, string>;
+  citations?: string[];
 };
 
 /**
@@ -76,10 +80,33 @@ function insertionPreview(doc: DocumentNode, suggestion: AISuggestion, id: strin
   for (const element of preview.querySelectorAll<HTMLElement>("[data-cross-reference]")) {
     element.textContent = suggestion.labels?.[element.dataset.crossReference ?? ""] ?? element.textContent;
   }
-  for (const element of preview.querySelectorAll<HTMLElement>("table[data-caption]")) {
-    const caption = document.createElement("caption");
-    caption.textContent = element.dataset.caption ?? "";
-    element.prepend(caption);
+  // Maths, citations and tables as the editor draws them.
+  for (const element of preview.querySelectorAll<HTMLElement>("[data-inline-math]")) {
+    element.innerHTML = renderInlineMath(element.dataset.inlineMath ?? element.textContent ?? "");
+  }
+  for (const element of preview.querySelectorAll<HTMLElement>("pre[data-equation]")) {
+    const equation = document.createElement("div");
+    equation.className = "equation-preview";
+    equation.innerHTML = renderEquation(element.textContent ?? "");
+    element.replaceWith(equation);
+  }
+  preview.querySelectorAll<HTMLElement>("[data-citation]").forEach((element, index) => {
+    const text = suggestion.citations?.[index];
+    if (text) element.textContent = text;
+  });
+  let tables = 0;
+  doc.nodesBetween(0, Math.min(suggestion.from, doc.content.size), (node) => {
+    if (node.type.name === "table") tables++;
+    return node.type.name !== "table";
+  });
+  for (const element of preview.querySelectorAll<HTMLElement>("table")) {
+    const caption = document.createElement("div");
+    caption.className = "table-caption";
+    const label = caption.appendChild(document.createElement("span"));
+    label.className = "table-label";
+    label.textContent = `Table ${++tables}.`;
+    caption.append(element.dataset.caption ?? "");
+    element.before(caption);
   }
   return preview;
 }

@@ -4,7 +4,7 @@ import { type AgentMessage, maxAgentSteps, type ToolCall, type ToolImage, type T
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import type { CommentAction, CommentThread, EditProposal } from "../../../shared/comments.ts";
 import type { ChatSummary } from "../../../shared/chats.ts";
-import type { CitationStyle, Reference } from "../../../shared/manuscript.ts";
+import type { CitationItem, CitationStyle, Reference } from "../../../shared/manuscript.ts";
 import {
   AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
   insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
@@ -14,6 +14,7 @@ import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "
 import { newCommentId } from "./comments.ts";
 import { describeInsertion, insertionNodes, type InsertContext, markdownInsertion } from "./insertMarkdown.ts";
 import { getTargets } from "../structure.ts";
+import { formatCitations } from "../citation-format.ts";
 import type { JSONContent } from "@tiptap/core";
 import { documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
 
@@ -145,6 +146,30 @@ function historyOf(messages: ChatMessage[]): AgentMessage[] {
     : [...message.steps ?? [], { role: "assistant", content: message.sent }]);
 }
 
+/**
+ * The citations in new blocks as they will read, in the manuscript's style, for the preview: formatted after the
+ * manuscript's own citations, so numbered styles carry on from them.
+ */
+function previewCitations(editor: Editor, blocks: JSONContent[], references: Reference[], style: CitationStyle) {
+  const added: CitationItem[][] = [];
+  const walk = (node: JSONContent) => {
+    if (node.type === "citation") added.push(node.attrs?.items as CitationItem[]);
+    node.content?.forEach(walk);
+  };
+  blocks.forEach(walk);
+  if (!added.length) return [];
+  const existing: CitationItem[][] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "citation") existing.push(node.attrs.items as CitationItem[]);
+  });
+  try {
+    const { labels } = formatCitations([...existing, ...added], new Map(references.map((reference) => [reference.id, reference])), style);
+    return added.map((_, index) => new DOMParser().parseFromString(labels.get(existing.length + index) ?? "", "text/html").body.textContent?.trim() ?? "");
+  } catch {
+    return [];
+  }
+}
+
 /** Connections that turned out not to use tools, in this window. */
 const plainConnections = new Set<string>();
 
@@ -179,7 +204,8 @@ function toolRunner(editor: Editor, options: {
   model: () => string;
   place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps";
   /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
-  insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string> }, after: number | null) => number;
+  insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string>; citations: string[] },
+    after: number | null) => number;
   did: (action: string) => void;
 }) {
   let missed = 0;
@@ -265,7 +291,8 @@ function toolRunner(editor: Editor, options: {
           if (!range) return text(`Not placed: there is no paragraph ¶${String(input.after)}. Read the outline for the paragraph numbers as they are now.`);
           after = range.from + 1;
         }
-        const placed = options.insert({ text: added, reason: field(input, "reason").trim().slice(0, 500), blocks, labels }, after);
+        const citations = previewCitations(editor, blocks, options.details.references, options.details.citationStyle);
+        const placed = options.insert({ text: added, reason: field(input, "reason").trim().slice(0, 500), blocks, labels, citations }, after);
         options.did(`Suggested edit ${placed}`);
         return text(`Placed as suggested edit ${placed} (${describeInsertion(blocks)}), for the author to accept or ignore. It is not in the text until they accept it, so paragraph numbers have not changed.`);
       }
@@ -428,7 +455,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
           const editId = id("e");
           const position = insertionPosition(editor.state.doc, after);
           const suggestion: AISuggestion = { from: position, to: position, original: "", replacement: addition.text, insert: true,
-            blocks: addition.blocks, labels: addition.labels, category: "chat",
+            blocks: addition.blocks, labels: addition.labels, citations: addition.citations, category: "chat",
             explanation: addition.reason || "Suggested in the chat.", source, chatEditId: editId };
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
