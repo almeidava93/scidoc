@@ -33,6 +33,31 @@ function edits(messages: Request["messages"]) {
 }
 
 /** One step: tool calls, or the answer once the tools have run. */
+/** New text with everything insert_text understands. */
+const richDraft = [
+  "## 4 Results by site",
+  "",
+  "Drift was **larger** at *inland* sites [@zylberfeld2021, p. 4], as [[Section 2]] describes.^[Measured in mm.]",
+  "",
+  "- Lisbon",
+  "- Porto",
+  "  1. Morning",
+  "  2. Evening",
+  "",
+  "Table: Drift by site",
+  "",
+  "| Site | Drift |",
+  "| --- | ---: |",
+  "| Lisbon | 0.4 |",
+  "| Porto | **0.6** |",
+  "",
+  "$$",
+  "d = \\frac{a}{b}",
+  "$$",
+  "",
+  "CO~2~ rose and x^2^ too, with $p < 0.05$ and ~~no~~ [a link](https://example.org).",
+].join("\n");
+
 function step({ messages }: Request, final: boolean): { text: string; calls: Call[] } {
   const question = [...messages].reverse().find(({ role, content }) => role === "user" && !content.startsWith("[result"));
   const latest = words(question?.content ?? "");
@@ -58,6 +83,12 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
   if (latest.startsWith("Draft the introduction.")) {
     return afterTools ? { text: "Here is a first draft.", calls: [] } : { text: "", calls: [{ name: "insert_text", input: {
       text: "# 1 Introduction\n\nDrift is a known problem\nin multi-site studies.\n\n## Aims\n\nWe ask how large it is.", reason: "A first draft." } }] };
+  }
+  if (latest.startsWith("Draft the results.")) {
+    return afterTools ? { text: "Drafted the results.", calls: [] } : { text: "", calls: [
+      { name: "insert_text", input: { text: richDraft, reason: "Results." } },
+      { name: "insert_text", input: { text: "As [@nobody2020] and [[Figure 9]] show.", reason: "Wrong." } },
+    ] };
   }
   if (latest.startsWith("Add a limitation.")) {
     return afterTools ? { text: "Added a limitation.", calls: [] } : { text: "", calls: [
@@ -762,4 +793,48 @@ test("adds new text after the paragraph the model names, only once the author ac
   await expect(added).toHaveCount(1);
   await expect(editor.locator("p", { hasText: "An introduction that sets out the question." }).locator("xpath=following-sibling::*[1]")).toHaveText("Three sites may not be enough.");
   await expect(added.locator("xpath=following-sibling::*[1]")).toHaveText("2 Methods");
+});
+
+test("adds formatted text, lists, a table, an equation, citations and cross-references", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Draft the results.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Drafted the results.");
+  const results = requests[1].messages.at(-1)?.content ?? "";
+  expect(results).toContain("Placed as suggested edit 1 (1 heading, 2 paragraphs, 1 list, 1 table and 1 equation)");
+  expect(results).toContain("Not placed: These citation keys are not in the reference library: @nobody2020.");
+  expect(results).toContain("There is nothing labelled “Figure 9” to refer to.");
+
+  // The preview shows it as it will look; the card shows the Markdown formatted.
+  const preview = editor.getByLabel("Suggested addition");
+  await expect(preview.locator("h2")).toHaveText("Results by site");
+  await expect(preview.locator("strong").first()).toHaveText("larger");
+  await expect(preview.locator("table caption")).toHaveText("Drift by site");
+  await expect(preview.locator("th")).toHaveText(["Site", "Drift"]);
+  await expect(answer.getByRole("listitem", { name: "Suggested edit: Results." }).getByRole("table")).toBeVisible();
+
+  await answer.getByRole("button", { name: "Accept" }).click();
+  await expect(preview).toHaveCount(0);
+  const added = editor.locator("p", { hasText: "Drift was larger at inland sites" });
+  await expect(added.locator("strong")).toHaveText("larger");
+  await expect(added.locator("em")).toHaveText("inland");
+  await expect(added.locator("[data-citation], .citation")).toHaveCount(1);
+  await expect(added).toContainText("p. 4");
+  await expect(added.locator("[data-cross-reference]")).toHaveAttribute("data-cross-reference", "sec-methods");
+  await expect(added.locator(".footnote")).toHaveText("Measured in mm.");
+  await expect(editor.locator("ul > li")).toHaveCount(2);
+  await expect(editor.locator("ul > li ol > li")).toHaveText(["Morning", "Evening"]);
+  const table = editor.locator("table").last();
+  await expect(table.locator("th")).toHaveText(["Site", "Drift"]);
+  await expect(table.locator("td")).toHaveText(["Lisbon", "0.4", "Porto", "0.6"]);
+  await expect(table.locator("td strong")).toHaveText("0.6");
+  await expect(editor.locator(".table-caption-input").last()).toHaveValue("Drift by site");
+  await expect(editor.locator("[data-equation]")).toHaveCount(1);
+  const last = editor.locator("p", { hasText: "rose and" });
+  await expect(last.locator("sub")).toHaveText("2");
+  await expect(last.locator("sup")).toHaveText("2");
+  await expect(last.locator("s")).toHaveText("no");
+  await expect(last.getByRole("link", { name: "a link" })).toHaveAttribute("href", "https://example.org");
+  await expect(last.locator("[data-inline-math]")).toHaveCount(1);
 });

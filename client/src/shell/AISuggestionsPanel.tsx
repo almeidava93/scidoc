@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
+import { Markdown } from "./Markdown.tsx";
 import {
   type AICheckProgress, acceptAISuggestion, acceptAllAISuggestions, clearAISuggestions, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
   showAISuggestion,
@@ -79,13 +80,17 @@ export function AISuggestionsPanel({ editor, progress, onStop, onClose, onOpenCo
           return (
             <li key={suggestion.id} aria-label={`${categories[suggestion.category] ?? suggestion.category}: ${suggestion.explanation}`}>
               {heading !== null && heading !== "" && <h3>{heading}</h3>}
-              <button type="button" className="ai-suggestion-change" onClick={() => show(suggestion)} title="Show in the text">
-                {suggestion.insert ? <span className="ai-addition">Add</span> : <del>{shown(suggestion.original)}</del>}
+              {suggestion.insert ? <div className="ai-suggestion-change ai-suggestion-addition">
+                <span className="ai-addition">Add</span>
+                <Markdown text={suggestion.replacement} />
+              </div> : <button type="button" className="ai-suggestion-change" onClick={() => show(suggestion)} title="Show in the text">
+                <del>{shown(suggestion.original)}</del>
                 {suggestion.replacement ? <ins>{shown(suggestion.replacement)}</ins> : <span className="ai-removal">Remove</span>}
-              </button>
+              </button>}
               <p className="ai-suggestion-why"><span className="ai-badge">{categories[suggestion.category] ?? suggestion.category}</span> {suggestion.explanation}</p>
               <div className="ai-suggestion-buttons">
                 <button type="button" onClick={() => acceptAISuggestion(editor, suggestion)}>Accept</button>
+                {suggestion.insert && <button type="button" className="link-button" onClick={() => show(suggestion)}>Show in the text</button>}
                 <button type="button" onClick={() => ignoreAISuggestion(editor, suggestion)}>Ignore</button>
                 {suggestion.threadId && <button type="button" className="link-button" onClick={() => onOpenComment(suggestion.threadId as string)}>Open comment</button>}
                 <span className="ai-suggestion-source">{suggestion.source}</span>

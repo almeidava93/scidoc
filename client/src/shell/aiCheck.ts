@@ -1,9 +1,10 @@
-import { Extension } from "@tiptap/core";
-import type { Node as DocumentNode } from "@tiptap/pm/model";
+import { Extension, type JSONContent } from "@tiptap/core";
+import { DOMSerializer, Fragment, type Node as DocumentNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
+import { insertionNodes } from "./insertMarkdown.ts";
 import { proofingSegments } from "./proofing.ts";
 import { appendixPosition } from "../structure.ts";
 import { currentSection } from "./StatusBar.tsx";
@@ -30,38 +31,14 @@ export type AISuggestion = {
   /** For an edit the AI chat proposed: its id in the conversation. */
   chatEditId?: string;
   /**
-   * New paragraphs and headings to add, rather than a change to text: `from` and `to` are the same place, between
-   * two blocks at the top level, `original` is empty and `replacement` holds the blocks, as `insertionBlocks` reads them.
+   * New blocks to add, rather than a change to text: `from` and `to` are the same place, between two blocks at the
+   * top level, `original` is empty, `replacement` is the Markdown they were written in, and `blocks` the manuscript
+   * blocks it became (see insertMarkdown.ts). `labels` names the cross-references in them, for the preview.
    */
   insert?: true;
+  blocks?: JSONContent[];
+  labels?: Record<string, string>;
 };
-
-export type InsertionBlock = { kind: "heading"; level: 1 | 2 | 3; text: string } | { kind: "paragraph"; text: string };
-
-/**
- * New text to add, read as blocks: one per paragraph, separated by blank lines; a line starting with #, ## or ###
- * is a heading at that level, its number (such as "2.1") dropped, since SciDoc numbers sections itself.
- */
-export function insertionBlocks(text: string): InsertionBlock[] {
-  const blocks: InsertionBlock[] = [];
-  for (const chunk of text.replace(/\r\n?/gu, "\n").split(/\n\s*\n/u)) {
-    let paragraph: string[] = [];
-    const flush = () => {
-      const joined = paragraph.join(" ").replace(/\s+/gu, " ").trim();
-      if (joined) blocks.push({ kind: "paragraph", text: joined });
-      paragraph = [];
-    };
-    for (const line of chunk.split("\n")) {
-      const heading = /^\s*(#{1,6})\s+(.*)$/u.exec(line);
-      if (!heading) { paragraph.push(line); continue; }
-      flush();
-      const title = heading[2].replace(/^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\.?\s+/u, "").replace(/\s+/gu, " ").trim();
-      if (title) blocks.push({ kind: "heading", level: Math.min(3, heading[1].length) as 1 | 2 | 3, text: title });
-    }
-    flush();
-  }
-  return blocks;
-}
 
 /**
  * Where new blocks go: after the top-level block holding `after` (a position inside it), at the start of the
@@ -86,18 +63,23 @@ export function insertionPosition(doc: DocumentNode, after: number | null) {
   return position;
 }
 
-/** The preview of new blocks, shown where they would go. */
-function insertionPreview(suggestion: AISuggestion, id: string) {
+/** The preview of new blocks, shown where they would go, built as the editor would draw them. */
+function insertionPreview(doc: DocumentNode, suggestion: AISuggestion, id: string) {
   const preview = document.createElement("div");
   preview.className = "ai-suggestion-insert";
   preview.contentEditable = "false";
   preview.dataset.aiSuggestion = id;
   preview.title = `Suggested addition: ${suggestion.explanation} (${suggestion.source})`;
   preview.setAttribute("aria-label", "Suggested addition");
-  for (const block of insertionBlocks(suggestion.replacement)) {
-    const element = document.createElement(block.kind === "heading" ? `h${block.level}` : "p");
-    element.textContent = block.text;
-    preview.append(element);
+  const nodes = insertionNodes(doc.type.schema, suggestion.blocks ?? []);
+  if (nodes) preview.append(DOMSerializer.fromSchema(doc.type.schema).serializeFragment(Fragment.from(nodes)));
+  for (const element of preview.querySelectorAll<HTMLElement>("[data-cross-reference]")) {
+    element.textContent = suggestion.labels?.[element.dataset.crossReference ?? ""] ?? element.textContent;
+  }
+  for (const element of preview.querySelectorAll<HTMLElement>("table[data-caption]")) {
+    const caption = document.createElement("caption");
+    caption.textContent = element.dataset.caption ?? "";
+    element.prepend(caption);
   }
   return preview;
 }
@@ -187,7 +169,7 @@ export const AISuggestions = Extension.create({
             set = set.add(tr.doc, meta.add.map((suggestion) => {
               const id = String(nextId++);
               if (suggestion.insert) {
-                return Decoration.widget(suggestion.from, () => insertionPreview(suggestion, id), { suggestion, id, key: `ai-insert-${id}`, side: -1 });
+                return Decoration.widget(suggestion.from, () => insertionPreview(tr.doc, suggestion, id), { suggestion, id, key: `ai-insert-${id}`, side: -1 });
               }
               return Decoration.inline(suggestion.from, suggestion.to,
                 { class: "ai-suggestion", title: `${suggestion.explanation} (${suggestion.source})`, "data-ai-suggestion": id },
@@ -292,11 +274,8 @@ function applySuggestion(tr: Transaction, suggestion: AISuggestion) {
   if (suggestion.insert) {
     // New blocks go only between blocks at the top level, as they were placed.
     if (suggestion.from !== suggestion.to || suggestion.from > doc.content.size || doc.resolve(suggestion.from).depth !== 0) return false;
-    const { schema } = doc.type;
-    const nodes = insertionBlocks(suggestion.replacement).map((block) => block.kind === "heading"
-      ? schema.nodes.heading.create({ level: block.level }, schema.text(block.text))
-      : schema.nodes.paragraph.create(null, schema.text(block.text)));
-    if (!nodes.length) return false;
+    const nodes = insertionNodes(doc.type.schema, suggestion.blocks ?? []);
+    if (!nodes?.length) return false;
     tr.insert(suggestion.from, nodes);
     const meta = (tr.getMeta(aiSuggestionsKey) as Meta | undefined) ?? {};
     tr.setMeta(aiSuggestionsKey, { ...meta, inserted: [...meta.inserted ?? [], suggestion] });

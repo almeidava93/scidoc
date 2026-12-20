@@ -7,11 +7,14 @@ import type { ChatSummary } from "../../../shared/chats.ts";
 import type { CitationStyle, Reference } from "../../../shared/manuscript.ts";
 import {
   AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
-  insertionBlocks, insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
+  insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
 } from "./aiCheck.ts";
 import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
 import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "./chatHistory.ts";
 import { newCommentId } from "./comments.ts";
+import { describeInsertion, insertionNodes, type InsertContext, markdownInsertion } from "./insertMarkdown.ts";
+import { getTargets } from "../structure.ts";
+import type { JSONContent } from "@tiptap/core";
 import { documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
 
 /**
@@ -176,7 +179,7 @@ function toolRunner(editor: Editor, options: {
   model: () => string;
   place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps";
   /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
-  insert: (addition: { text: string; reason: string }, after: number | null) => number;
+  insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string> }, after: number | null) => number;
   did: (action: string) => void;
 }) {
   let missed = 0;
@@ -246,9 +249,15 @@ function toolRunner(editor: Editor, options: {
         return text(`Placed as suggested edit ${placed}, for the author to accept or ignore.`);
       }
       case "insert_text": {
-        const added = field(input, "text").trim().slice(0, 20_000);
-        const blocks = insertionBlocks(added);
+        const added = field(input, "text").trim().slice(0, 40_000);
+        const context: InsertContext = {
+          references: new Set(options.details.references.map(({ id: referenceId }) => referenceId)),
+          targets: new Map(getTargets(editor).map((target) => [target.label.toLowerCase(), target.id])),
+        };
+        const { blocks, problems, labels } = markdownInsertion(added, context);
+        if (problems.length) return text(`Not placed: ${problems.join(" ")}`);
         if (!blocks.length) return text("Not placed: give the text to add.");
+        if (!insertionNodes(editor.schema, blocks)) return text("Not placed: that text could not be turned into manuscript blocks. Simplify its structure and try again.");
         let after: number | null = null;
         if (input.after === 0) after = 0;
         else if (input.after !== undefined && input.after !== null) {
@@ -256,13 +265,9 @@ function toolRunner(editor: Editor, options: {
           if (!range) return text(`Not placed: there is no paragraph ¶${String(input.after)}. Read the outline for the paragraph numbers as they are now.`);
           after = range.from + 1;
         }
-        const placed = options.insert({ text: blocks.map((block) => block.kind === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text).join("\n\n"),
-          reason: field(input, "reason").trim().slice(0, 500) }, after);
+        const placed = options.insert({ text: added, reason: field(input, "reason").trim().slice(0, 500), blocks, labels }, after);
         options.did(`Suggested edit ${placed}`);
-        const headings = blocks.filter(({ kind }) => kind === "heading").length;
-        const paragraphs = blocks.length - headings;
-        const parts = [headings ? `${headings} heading${headings === 1 ? "" : "s"}` : "", paragraphs ? `${paragraphs} paragraph${paragraphs === 1 ? "" : "s"}` : ""].filter(Boolean);
-        return text(`Placed as suggested edit ${placed} (${parts.join(" and ")}), for the author to accept or ignore. It is not in the text until they accept it, so paragraph numbers have not changed.`);
+        return text(`Placed as suggested edit ${placed} (${describeInsertion(blocks)}), for the author to accept or ignore. It is not in the text until they accept it, so paragraph numbers have not changed.`);
       }
       case "add_comment": {
         const quote = field(input, "quote");
@@ -422,7 +427,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
         insert: (addition, after) => {
           const editId = id("e");
           const position = insertionPosition(editor.state.doc, after);
-          const suggestion: AISuggestion = { from: position, to: position, original: "", replacement: addition.text, insert: true, category: "chat",
+          const suggestion: AISuggestion = { from: position, to: position, original: "", replacement: addition.text, insert: true,
+            blocks: addition.blocks, labels: addition.labels, category: "chat",
             explanation: addition.reason || "Suggested in the chat.", source, chatEditId: editId };
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);

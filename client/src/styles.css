@@ -1295,6 +1295,8 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ai-suggestion-insert::before { content: "Suggested addition"; display: block; margin-top: 0.4em; color: #7b3fc4; font: 600 0.7rem/1.2 system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
 [data-theme="dark"] .ai-suggestion-insert { border-color: #c39bff; background: #c39bff14; }
 [data-theme="dark"] .ai-suggestion-insert::before { color: #c39bff; }
+.ai-suggestion-addition { display: grid; gap: 0.2rem; cursor: default; }
+.ai-suggestion-addition:hover { background: #7b3fc40d; }
 .ai-addition { color: #7b3fc4; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .menu-note { padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }
 
@@ -1353,3 +1355,9 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .markdown pre code { padding: 0; background: none; }
 .markdown hr { margin: 0.8em 0; border: 0; border-top: 1px solid var(--border); }
 .chat-markdown { white-space: normal; }
+
+/* A suggested addition's tables, previewed in the page. */
+.paper .ai-suggestion-insert table { margin: 0.5em 0; border-collapse: collapse; }
+.paper .ai-suggestion-insert caption { padding-bottom: 0.3em; caption-side: top; text-align: left; font-size: 0.9em; }
+.paper .ai-suggestion-insert :is(th, td) { padding: 0.25em 0.55em; border: 1px solid var(--border-strong); vertical-align: top; }
+.paper .ai-suggestion-insert :is(th, td) p { margin: 0; }

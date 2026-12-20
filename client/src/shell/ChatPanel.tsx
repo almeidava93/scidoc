@@ -31,15 +31,19 @@ function EditCard({ editor, edit, suggestion }: { editor: Editor; edit: ChatEdit
   }
   return (
     <li className={`chat-edit chat-edit-${status}`} aria-label={`Suggested edit: ${edit.reason || shown(edit.replacement) || "remove text"}`}>
-      <button type="button" className="ai-suggestion-change chat-edit-change" onClick={show} disabled={!suggestion} title={suggestion ? "Show in the text" : undefined}>
-        {edit.insert ? <span className="ai-addition">Add</span> : <del>{shown(edit.original)}</del>}
+      {edit.insert ? <div className="ai-suggestion-change chat-edit-change ai-suggestion-addition">
+        <span className="ai-addition">Add</span>
+        <Markdown text={edit.replacement} />
+      </div> : <button type="button" className="ai-suggestion-change chat-edit-change" onClick={show} disabled={!suggestion} title={suggestion ? "Show in the text" : undefined}>
+        <del>{shown(edit.original)}</del>
         {edit.replacement ? <ins>{shown(edit.replacement)}</ins> : <span className="ai-removal">Remove</span>}
-      </button>
+      </button>}
       {edit.reason && <p className="ai-suggestion-why">{edit.reason}</p>}
       <div className="ai-suggestion-buttons">
         {status === "proposed" && suggestion ? <>
           <button type="button" onClick={() => acceptAISuggestion(editor, suggestion)}>Accept</button>
           <button type="button" onClick={() => ignoreAISuggestion(editor, suggestion)}>Ignore</button>
+          {edit.insert && <button type="button" className="link-button" onClick={show}>Show in the text</button>}
         </> : <span className="chat-edit-status">{label}</span>}
       </div>
     </li>
