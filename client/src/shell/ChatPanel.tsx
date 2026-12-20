@@ -83,9 +83,42 @@ function Answer({ editor, chat, message, suggestions }: {
   );
 }
 
+/** The chat panel's width, kept between sessions; drag its left edge, or use the arrow keys on it, to change it. */
+const widthKey = "scidoc-chat-width";
+const defaultWidth = 416;
+const minWidth = 320;
+const maxWidth = () => Math.max(minWidth, Math.round(window.innerWidth * 0.8));
+const clampWidth = (width: number) => Math.round(Math.min(maxWidth(), Math.max(minWidth, width)));
+function savedWidth() {
+  const stored = Number(localStorage.getItem(widthKey));
+  return Number.isFinite(stored) && stored > 0 ? clampWidth(stored) : defaultWidth;
+}
+
+/** The saved chats, to reopen one or delete it. */
+function History({ chat, onClose }: { chat: AIChat; onClose: () => void }) {
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  if (!chat.chats.length) return <p className="chat-note chat-history-empty">No saved chats yet. Each conversation is saved here as it goes.</p>;
+  return (
+    <ul className="chat-history" aria-label="Saved chats">
+      {chat.chats.map((saved) => (
+        <li key={saved.id} className={saved.id === chat.chatId ? "current" : undefined}>
+          <button type="button" className="chat-history-open" aria-current={saved.id === chat.chatId ? "true" : undefined}
+            onClick={() => { void chat.openChat(saved.id); onClose(); }}>
+            <span className="chat-history-title">{saved.title}</span>
+            <span className="chat-history-when">{date.format(new Date(saved.updated))} · {saved.messages} message{saved.messages === 1 ? "" : "s"}</span>
+          </button>
+          <button type="button" className="link-button chat-history-delete" aria-label={`Delete the chat “${saved.title}”`}
+            onClick={() => { if (window.confirm(`Delete the chat “${saved.title}”? This can't be undone.`)) void chat.deleteChat(saved.id); }}>Delete</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * AI → Chat with AI: a conversation about the manuscript beside the editor. The estimate under the box counts
- * what the next message would send, and how much of it is new since the last turn; the conversation is kept until Clear chat or the window closes.
+ * AI → Chat with AI: a conversation about the manuscript beside the editor. The model reads the manuscript with its
+ * tools; the estimate under the box counts what the next message sends before it reads anything. Conversations are
+ * saved in the workspace as they go, and History reopens them.
  */
 export function ChatPanel({ editor, chat, onClose, onConnections }: {
   editor: Editor; chat: AIChat;
@@ -96,6 +129,20 @@ export function ChatPanel({ editor, chat, onClose, onConnections }: {
   /** Undefined while loading; null when there is no connection to use. */
   const [price, setPrice] = useState<{ name: string; model: string; price: ModelPrice | null; caching: boolean } | null>();
   const [revision, setRevision] = useState(0);
+  const [showHistory, setShowHistory] = useState(false);
+  const [width, setWidth] = useState(savedWidth);
+  const drag = useRef<{ x: number; width: number } | null>(null);
+
+  // The page leaves room for the panel at its width; see .chat-open in styles.css.
+  useEffect(() => {
+    document.documentElement.style.setProperty("--chat-panel-width", `${width}px`);
+    localStorage.setItem(widthKey, String(width));
+  }, [width]);
+  useEffect(() => {
+    const fit = () => setWidth((current) => clampWidth(current));
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const suggestions = useEditorState({ editor, selector: ({ editor }) => editor ? chatSuggestions(editor) : new Map<string, ListedSuggestion>(), equalityFn: sameSuggestions });
@@ -149,22 +196,36 @@ export function ChatPanel({ editor, chat, onClose, onConnections }: {
     ? (inputTokens * price.price.input + chatAnswerTokens * price.price.output) / 1_000_000 : null;
 
   return (
-    <dialog open className="side-panel chat-panel" aria-labelledby="chat-title"
+    <dialog open className="side-panel chat-panel" aria-labelledby="chat-title" style={{ width: `min(${width}px, 100vw)` }}
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }} onClose={onClose}>
+      {/* biome-ignore lint/a11y/useSemanticElements: a focusable splitter is a separator with a value, which <hr> cannot be. */}
+      <div className="chat-resize" role="separator" aria-orientation="vertical" aria-label="Resize the chat" tabIndex={0}
+        aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth()} title="Drag to resize; double-click to reset"
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { x: event.clientX, width };
+        }}
+        onPointerMove={(event) => { if (drag.current) setWidth(clampWidth(drag.current.width + drag.current.x - event.clientX)); }}
+        onPointerUp={() => { drag.current = null; }}
+        onPointerCancel={() => { drag.current = null; }}
+        onDoubleClick={() => setWidth(defaultWidth)}
+        onKeyDown={(event) => {
+          const step = event.shiftKey ? 64 : 16;
+          if (event.key === "ArrowLeft") { event.preventDefault(); setWidth((current) => clampWidth(current + step)); }
+          if (event.key === "ArrowRight") { event.preventDefault(); setWidth((current) => clampWidth(current - step)); }
+          if (event.key === "Home") { event.preventDefault(); setWidth(defaultWidth); }
+        }} />
       <header className="dialog-header">
         <h2 id="chat-title">Chat with AI</h2>
-        <button type="button" disabled={!chat.messages.length && !chat.busy} onClick={chat.clear}>Clear chat</button>
+        <button type="button" aria-expanded={showHistory} onClick={() => { setShowHistory((open) => !open); void chat.refreshChats(); }}>History</button>
+        <button type="button" disabled={!chat.messages.length && !chat.busy} onClick={() => { chat.newChat(); setShowHistory(false); }}>New chat</button>
         <button type="button" onClick={onClose}>Close</button>
       </header>
-      <fieldset className="segmented chat-scope">
-        <legend className="visually-hidden">The chat sees</legend>
-        <button type="button" aria-pressed={chat.scope === "manuscript"} onClick={() => chat.setScope("manuscript")}>Whole manuscript</button>
-        <button type="button" aria-pressed={chat.scope === "section"} onClick={() => chat.setScope("section")}>This section</button>
-      </fieldset>
+      {showHistory && <History chat={chat} onClose={() => setShowHistory(false)} />}
       <p className="chat-note">
-        The first message sends {chat.scope === "manuscript" ? "the whole manuscript" : "the section around the cursor"}, with the title,
-        abstract and open comments; later ones send only what changed, and your selection. The chat stays in this window: it is
-        not saved or shared.
+        The AI reads the manuscript, its figures, tables, references and comments as it needs them. Each message sends the title,
+        where your cursor is and your selection. Chats are saved in this workspace, never in versions or exports.
       </p>
       {!chat.messages.length && !chat.busy && <div className="empty-state chat-empty">
         <p>Ask about the manuscript, or ask for changes. For example:</p>
@@ -197,14 +258,14 @@ export function ChatPanel({ editor, chat, onClose, onConnections }: {
         <div className="chat-form-row">
           <span className="chat-estimate">
             {estimate && <>About {new Intl.NumberFormat().format(estimate.tokens)} tokens to send
-              {estimate.full ? (chat.messages.length ? ", with the whole text again" : "") : `, ${new Intl.NumberFormat().format(estimate.fresh)} of them new`}
-              {cost !== null ? `, about ${formatCost(cost)}` : ""}.</>}
+              {chat.messages.length ? `, ${new Intl.NumberFormat().format(estimate.fresh)} of them new` : ""}
+              {cost !== null ? `, about ${formatCost(cost)}` : ""}, plus what it reads.</>}
             {price === null && <> <button type="button" className="link-button" onClick={onConnections}>Add an AI connection</button></>}
           </span>
           <button type="submit" disabled={!draft.trim() || Boolean(chat.busy)}>Send</button>
         </div>
         {estimate?.long && <p className="chat-note chat-warning" role="note">
-          This is a long message for most models. Choose This section, or Clear chat to start over.
+          This conversation is long for most models. Start a new chat to keep answers fast and cheap.
         </p>}
       </form>
     </dialog>

@@ -977,7 +977,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     : diskOutdated ? "Project file needs saving" : "All changes saved";
 
   return (
-    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}${focusMode ? " focus-mode" : ""}`}>
+    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}${!referenceDialog && panel === "chat" ? " chat-open" : ""}${focusMode ? " focus-mode" : ""}`}>
       <header className="app-bar">
         <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
         <div className="app-bar-main">

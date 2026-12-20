@@ -7,11 +7,12 @@ import { askForJSON, askWithTools, type TokenUsage, ToolsUnsupported } from "./p
 import type { EditProposal } from "./review.ts";
 
 /**
- * Chat with AI: a conversation about the manuscript. The editor sends the manuscript (or one section) once, in
- * the first message, with an id on every paragraph; later messages carry only what changed since the model's
- * last reply. Earlier messages are sent again exactly as they were, so the provider can reuse its cache of the
- * conversation and each turn pays full price only for what is new. An answer can propose several edits; the
- * editor shows them as AI suggestions the author accepts or ignores, and checks that their text is there.
+ * Chat with AI: a conversation about the manuscript. The model is not sent the manuscript: each of the author's
+ * messages starts with a short <context> (the title, where the cursor is, what became of the model's edits), and
+ * the model reads what it needs with tools the editor runs on the live document. Earlier messages are sent again
+ * exactly as they were, so the provider can reuse its cache. An answer can propose several edits; the editor shows
+ * them as AI suggestions the author accepts or ignores. Connections that cannot use tools get the manuscript's
+ * text with the author's latest message instead, and answer with their edits in one go.
  */
 
 /** Edits one answer may propose, so the author can still weigh each of them. */
@@ -25,8 +26,8 @@ export const chatRequest = z.object({
   connectionId: z.string().max(40).optional(),
   language: z.string().min(2).max(35),
   /**
-   * The conversation, oldest first, ending with the author's new message. The author's messages start with the
-   * manuscript in <manuscript> tags, or the changes since the last reply in <changes> tags.
+   * The conversation, oldest first, ending with the author's new message. The latest message starts with the
+   * manuscript in <manuscript> tags; earlier ones start with their <context>.
    */
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(450_000) })).min(1).max(100)
     .refine((messages) => messages.every(({ role }, index) => role === (index % 2 ? "assistant" : "user")) && messages.length % 2 === 1,
@@ -70,9 +71,7 @@ export function chatSystemPrompt(language: string) {
     "You are an experienced scientific editor and peer reviewer, talking with the author about their manuscript in a chat beside the editor.",
     `Answer in ${name}, as a helpful colleague: specifically, briefly unless asked for more, and honestly about weaknesses.`,
     "How the manuscript reaches you:",
-    "- The author's first message starts with the manuscript, or one section of it, between <manuscript> tags: the title, abstract, the text one paragraph per line, and the open comment threads.",
-    "- Each paragraph starts with an id in brackets, such as [p12]. Ids are only for following changes: they are not part of the text, so never copy them into an edit.",
-    "- Later messages start with <changes> tags listing only what changed since your last reply: paragraphs that now read differently, were removed or were added, a new title or abstract, the open comment threads when they changed, and what the author did with the edits you proposed. Apply them to your picture of the text. If a message starts with <manuscript> again, it replaces everything before.",
+    "- The author's latest message starts with the manuscript as it is now, between <manuscript> tags: the title, abstract and the text, one paragraph per line. Earlier messages start with a short <context>: rely on the latest manuscript, not on text quoted earlier.",
     "- Headings appear as \"# 2 Methods\": the # marks and the number are not part of the text. To retitle a section, quote only the title.",
     "- Text in parentheses or brackets such as (Silva, 2021) or Figure 2 stands for citations and cross-references.",
     "Rules for edits:",
@@ -137,6 +136,11 @@ export const agentRequest = z.object({
   final: z.boolean().default(false),
   /** The connection cannot use tools: ask for an answer with edits in one go, as the plain chat does. */
   plain: z.boolean().default(false),
+  /**
+   * The manuscript as the reader sees it, sent with a turn's first step only. A connection that cannot use tools
+   * gets it with the author's latest message; the agent never sees it, and reads with its tools instead.
+   */
+  manuscript: z.string().max(450_000).optional(),
 });
 export type AgentRequest = z.infer<typeof agentRequest>;
 
@@ -149,19 +153,17 @@ export function agentSystemPrompt(language: string) {
     "You are an experienced scientific editor and peer reviewer, working with the author on their manuscript in a chat beside the editor.",
     `Answer in ${name}, as a helpful colleague: specifically, briefly unless asked for more, and honestly about weaknesses.`,
     "How the manuscript reaches you:",
-    "- The author's first message starts with the manuscript, or one section of it, between <manuscript> tags: the title, abstract, the text one paragraph per line, and the open comment threads, each with an id in brackets.",
-    "- Each paragraph there starts with an id in brackets, such as [p12]. Ids are only for following changes: they are not part of the text, so never quote them.",
-    "- Later messages start with <changes> tags listing only what changed since your last answer, and what the author did with your edits. Apply them to your picture of the text. If a message starts with <manuscript> again, it replaces everything before.",
-    "- Headings appear as \"# 2 Methods\": the # marks and the number are not part of the text. To retitle a section, quote only the title.",
+    "- You are not sent the manuscript. Each of the author's messages starts with a short <context>: the title, where the author's cursor is, the text they selected if any, and what they did with the edits you proposed. Read everything else with your tools.",
+    "- Start from the outline for anything beyond a passage you already read, and read before you answer about the text: never guess what it says. Text you read in earlier answers may have changed since; read it again before quoting it.",
+    "- Headings read as \"# 2 Methods\": the # marks and the number are not part of the text. To retitle a section, quote only the title.",
     "- Text in parentheses or brackets such as (Silva, 2021) or Figure 2 stands for citations and cross-references.",
-    "- Figures are not in that text, and table cells appear one per line. Use the tools to see them.",
     "Your tools, which work on the manuscript as it is now:",
     "- To find your way: get_outline (sections, figures, tables and equations, with paragraph numbers), get_metadata (title, abstract, authors, word counts), list_comments, and get_references (the reference library, what is cited where, what is never cited).",
     "- To read: read_section, read_paragraphs (by paragraph number, ¶), search_text (every place a phrase appears), get_table (a table as rows and columns) and view_figure (a figure's image and caption).",
-    "- Paragraph numbers (¶) are positions in the manuscript as it is now. They differ from the [p] ids above, and change when paragraphs are added or removed, so take them from your latest reading.",
+    "- Paragraph numbers (¶) are positions in the manuscript as it is now. They change when paragraphs are added or removed, so take them from your latest reading.",
     "- To act: propose_edit suggests a change the author accepts or ignores; add_comment leaves a comment on a passage for the author and co-authors; reply_to_comment replies in a thread.",
     "How to work:",
-    "- Read before you quote text you have not been sent, and check claims against the text, tables, figures and references rather than guessing. Use as many steps as the task needs, and call several tools at once when they don't depend on each other.",
+    "- Check claims against the text, tables, figures and references rather than guessing. Read only what the task needs: a section or a few paragraphs rather than the whole manuscript, unless the author asks about all of it. Use as many steps as the task needs, and call several tools at once when they don't depend on each other.",
     `- You have at most ${maxAgentSteps} steps in one answer, with at most ${maxToolCalls} tool calls each. Tool results say how many steps are left: leave yourself one to answer.`,
     "- Edits: keep each small (a phrase, a sentence or a few); several small edits are better than rewriting a section. Copy `original` exactly, and give its paragraph number when you know it. Keep citation and cross-reference labels exactly as written, in the same order, so they stay linked. Never invent citations.",
     "- Only edit, comment or reply when the author asks for it, or when it clearly serves what they asked. Never put notes for the author into the text as edits: use comments.",
@@ -183,9 +185,16 @@ export function plainTurns(messages: AgentMessage[]) {
   return turns;
 }
 
+/** Puts the manuscript before the author's latest message, for a connection that cannot read it with tools. */
+export function withManuscript(turns: { role: "user" | "assistant"; content: string }[], manuscript: string | undefined) {
+  const last = turns.at(-1);
+  if (!last || !manuscript?.trim()) return turns;
+  return [...turns.slice(0, -1), { ...last, content: `<manuscript>\n${manuscript.trim()}\n</manuscript>\n\n${last.content}`.slice(0, 450_000) }];
+}
+
 export async function chatStep(connection: ResolvedConnection, request: AgentRequest, usage: TokenUsage) {
   const plain = async (reason?: string) => ({ mode: "plain" as const, ...(reason && { fallback: reason }),
-    ...await chat(connection, { language: request.language, messages: plainTurns(request.messages) }, usage) });
+    ...await chat(connection, { language: request.language, messages: withManuscript(plainTurns(request.messages), request.manuscript) }, usage) });
   if (request.plain) return plain();
   try {
     const answer = await askWithTools(connection, { system: agentSystemPrompt(request.language), messages: request.messages,

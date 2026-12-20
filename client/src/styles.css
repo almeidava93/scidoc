@@ -339,7 +339,11 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   border-top: 1px solid var(--border);
 }
 .outline-hidden .workspace-body { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1100px) { .panel-open .workspace-body { margin-right: min(26rem, 100vw); } }
+@media (min-width: 1100px) {
+  .panel-open .workspace-body { margin-right: min(26rem, 100vw); }
+  /* The chat panel can be resized: the page keeps clear of it at its width. */
+  .panel-open.chat-open .workspace-body { margin-right: min(var(--chat-panel-width, 26rem), 100vw); }
+}
 
 .outline-panel { min-height: 0; overflow: auto; padding: 0.9rem 0.6rem 1.5rem 0.9rem; }
 .panel-title {
@@ -634,8 +638,16 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-panel[open] { display: flex; flex-direction: column; gap: 0.6rem; padding-bottom: 0.9rem; overflow: hidden; }
 .chat-panel .dialog-header { gap: 0.5rem; }
 .chat-title-gap { flex: 1; }
-.chat-scope { align-self: flex-start; margin: 0; }
-.chat-scope button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); }
+.chat-resize { position: absolute; inset: 0 auto 0 0; z-index: 1; width: 6px; cursor: col-resize; touch-action: none; }
+.chat-resize:hover, .chat-resize:focus-visible { background: var(--accent-soft); outline: none; box-shadow: inset 2px 0 0 var(--accent-strong); }
+.chat-history { display: grid; gap: 0.15rem; max-height: 40%; margin: 0; padding: 0.3rem; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); list-style: none; }
+.chat-history li { display: flex; align-items: center; gap: 0.5rem; }
+.chat-history li.current { border-radius: 4px; background: var(--accent-soft); }
+.chat-history-open { display: grid; flex: 1; min-width: 0; gap: 0.1rem; padding: 0.3rem 0.45rem; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.chat-history-open:hover { background: var(--tint); }
+.chat-history-title { overflow: hidden; font-size: 0.875rem; text-overflow: ellipsis; white-space: nowrap; }
+.chat-history-when { color: var(--muted); font-size: 0.75rem; }
+.chat-history-delete { padding-right: 0.4rem; font-size: 0.75rem; }
 .chat-note { margin: 0; color: var(--muted); font-size: 0.8rem; line-height: 1.4; }
 .chat-warning { color: var(--danger); }
 .chat-empty { color: var(--muted); font-size: 0.875rem; }
@@ -1326,6 +1338,10 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .markdown li > ul, .markdown li > ol, .markdown li > p { margin: 0.2em 0 0; }
 .markdown h4, .markdown h5, .markdown h6 { margin: 0.8em 0 0.3em; font-size: 1em; }
 .markdown blockquote { padding-left: 0.7em; border-left: 3px solid var(--border-strong); color: var(--muted); }
+.markdown-table { max-width: 100%; margin: 0 0 0.55em; overflow-x: auto; }
+.markdown .markdown-table table { border-collapse: collapse; font-size: 0.9em; }
+.markdown .markdown-table :is(th, td) { padding: 0.25em 0.55em; border: 1px solid var(--border-strong); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.markdown .markdown-table th { background: var(--tint); font-weight: 600; }
 .markdown code { padding: 0.05em 0.3em; border-radius: 4px; background: var(--border); font-size: 0.88em; }
 .markdown pre { padding: 0.5em 0.7em; overflow-x: auto; border-radius: var(--radius); background: var(--border); white-space: pre; }
 .markdown pre code { padding: 0; background: none; }

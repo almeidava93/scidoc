@@ -17,6 +17,7 @@ import { profileFileRoute, profilesRoute } from "./profiles.ts";
 import { projectRoute } from "./project.ts";
 import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
+import { chatsRoute } from "./chats.ts";
 import { aiRoute } from "./ai/route.ts";
 import { proofingRoute, stopLanguageTool } from "./languagetool.ts";
 import { proofingInstall } from "./proofing-install.ts";
@@ -67,6 +68,7 @@ export async function startServer(options: {
     }, defaultWorkspace);
     const handleRecovery = recoveryRoute(() => workspacePath, origin, enqueue);
     const handleComments = commentsRoute(() => workspacePath, origin, enqueue);
+    const handleChats = chatsRoute(() => workspacePath, origin, enqueue);
     const handleProofing = proofingRoute(origin);
     const handleAI = aiRoute(origin, () => workspacePath, enqueue);
     const serve = await options.frontend(server, origin);
@@ -109,6 +111,10 @@ export async function startServer(options: {
       }
       if (url && url.pathname === "/api/comments") {
         void handleComments(request, response);
+        return;
+      }
+      if (url && (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/"))) {
+        void handleChats(request, response, url.pathname);
         return;
       }
       if (url && url.pathname === "/api/recovery") {

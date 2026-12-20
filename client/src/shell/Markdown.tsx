@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 
 /**
  * The Markdown models write in their answers, shown as text: paragraphs, headings, bullet and numbered lists
- * (nested by indentation), quotes, code, rules, and bold, italic, struck-through, code and link spans. It builds
+ * (nested by indentation), quotes, code, rules, tables, and bold, italic, struck-through, code and link spans. It builds
  * React elements, never HTML, so nothing a model writes can run in the page. Links open only for http(s).
  */
 export function Markdown({ text, className }: { text: string; className?: string }) {
@@ -17,6 +17,40 @@ const listMarker = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/u;
 const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/u;
 const rule = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/u;
 const fence = /^\s*(```|~~~)/u;
+/** A table's delimiter row, such as "| --- | :---: |", which follows its header row. */
+const delimiter = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u;
+
+/** A table row's cells: split at pipes that are not escaped, without the outer pipes. */
+function cells(line: string) {
+  const parts = line.trim().replace(/^\|/u, "").replace(/(?<!\\)\|$/u, "").split(/(?<!\\)\|/u);
+  return parts.map((cell) => cell.trim().replaceAll("\\|", "|"));
+}
+
+const startsTable = (lines: string[], index: number) =>
+  lines[index].includes("|") && index + 1 < lines.length && delimiter.test(lines[index + 1]) && lines[index + 1].includes("-")
+  && cells(lines[index]).length === cells(lines[index + 1]).length;
+
+function table(lines: string[], key: number): ReactNode {
+  const header = cells(lines[0]);
+  const align = cells(lines[1]).map((cell): "left" | "center" | "right" | undefined =>
+    cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : cell.startsWith(":") ? "left" : undefined);
+  const rows = lines.slice(2).map(cells);
+  const style = (column: number) => align[column] ? { textAlign: align[column] } : undefined;
+  return (
+    <div key={key} className="markdown-table">
+      <table>
+        {/* biome-ignore lint/suspicious/noArrayIndexKey: table cells have no identity beyond their place. */}
+        <thead><tr>{header.map((cell, column) => <th key={column} style={style(column)}>{inline(cell, `h${column}`)}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((row, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: table rows have no identity beyond their place.
+            <tr key={at}>{header.map((_, column) => <td key={column} style={style(column)}>{inline(row[column] ?? "", `c${at}-${column}`)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function blocks(lines: string[]): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -43,6 +77,13 @@ function blocks(lines: string[]): ReactNode[] {
       index++;
       continue;
     }
+    if (startsTable(lines, index)) {
+      const start = index;
+      index += 2;
+      while (index < lines.length && lines[index].trim() && lines[index].includes("|")) index++;
+      nodes.push(table(lines.slice(start, index), key++));
+      continue;
+    }
     if (rule.test(line)) { nodes.push(<hr key={key++} />); index++; continue; }
     if (/^\s*>/u.test(line)) {
       const quoted: string[] = [];
@@ -62,7 +103,8 @@ function blocks(lines: string[]): ReactNode[] {
     }
     const paragraph: string[] = [];
     while (index < lines.length && lines[index].trim() && !fence.test(lines[index]) && !heading.test(lines[index])
-      && !rule.test(lines[index]) && !/^\s*>/u.test(lines[index]) && !listMarker.test(lines[index])) paragraph.push(lines[index++].trim());
+      && !rule.test(lines[index]) && !/^\s*>/u.test(lines[index]) && !listMarker.test(lines[index])
+      && !(paragraph.length && startsTable(lines, index))) paragraph.push(lines[index++].trim());
     nodes.push(<p key={key++}>{paragraph.flatMap((part, at) => at
       // biome-ignore lint/suspicious/noArrayIndexKey: a line break has no identity beyond its place.
       ? [<br key={`b${at}`} />, ...inline(part, `l${at}`)] : inline(part, `l${at}`))}</p>);
