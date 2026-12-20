@@ -219,7 +219,8 @@ async function open(page: Page, request: APIRequestContext, model = "claude-opus
     ? { name: "OpenAI", provider, baseUrl: `${base}/openai/v1`, model, apiKey: "sk-openai-chat-test-0001" }
     : { name: "Claude", provider, baseUrl: `${base}/anthropic`, model, apiKey: key } })).ok()).toBe(true);
   const current = await request.get("/api/manuscript");
-  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: withExtras(extend) })).ok()).toBe(true);
+  const snapshot = withExtras(extend);
+  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot })).ok()).toBe(true);
   for (const [threadId, quote, body] of [["thread-open01", "consistent across sites", "How many sites?"], ["thread-resolved", "sets out the question", "Settled point."]]) {
     expect((await request.post("/api/comments", { data: { action: "create", threadId, commentId: `${threadId}-c`, quote, author: "Mira Chen", body } })).ok()).toBe(true);
   }
@@ -227,7 +228,8 @@ async function open(page: Page, request: APIRequestContext, model = "claude-opus
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.addInitScript(() => localStorage.setItem("scidoc-view", JSON.stringify({ proofing: false })));
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Manuscript" }).getByText("showed, the effect").click();
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await (snapshot.document.content?.length === 1 ? editor : editor.getByText("showed, the effect")).click();
   await page.keyboard.press("ControlOrMeta+Alt+j");
   const panel = page.getByRole("dialog", { name: "Chat with AI" });
   await expect(panel).toBeVisible();
@@ -624,4 +626,12 @@ test("keeps what the tools did when a later step fails", async ({ page, request 
   const history = requests.at(-1)?.messages.map(({ content }) => content).join("\n") ?? "";
   expect(history).toContain("[This answer stopped early because of an error:");
   expect(history).toContain("Before that, you did this: Suggested edit 1.");
+});
+
+test("chats about a manuscript with no text yet", async ({ page, request }) => {
+  const panel = await open(page, request, undefined, undefined, (snapshot) => { snapshot.document.content = [{ type: "paragraph" }]; });
+  await say(panel, "Help me plan the introduction.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("You said: Help me plan the introduction.");
+  expect(requests[0].messages[0].content).toContain("There is no text in the manuscript yet.");
+  await expect(panel.getByText("to discuss")).toHaveCount(0);
 });

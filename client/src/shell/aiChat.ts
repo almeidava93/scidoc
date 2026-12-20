@@ -165,8 +165,8 @@ function contextFor(editor: Editor, scope: ChatScope, threads: CommentThread[], 
       `Title: ${metadata.title || "(untitled)"}`,
       ...(metadata.abstract ? [`Abstract: ${metadata.abstract}`] : []),
       ...(scope === "section" && now.outline ? ["Outline of the manuscript:", now.outline] : []),
-      `The text of ${now.what}, one paragraph per line:`,
-      ...paragraphs.map(({ id: paragraph, text }) => `[${paragraph}] ${text}`),
+      ...(paragraphs.length ? [`The text of ${now.what}, one paragraph per line:`, ...paragraphs.map(({ id: paragraph, text }) => `[${paragraph}] ${text}`)]
+        : [`There is no text in ${now.what} yet.`]),
       "Open comment threads:",
       now.threads,
       ...(outcomes ? ["", outcomes] : []),
@@ -459,11 +459,6 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     const answers = messages.filter(({ role }) => role === "assistant");
     const next = contextFor(editor, scope, threads, { title, abstract }, seen.current, answers);
     const now = current(editor, scope, threads);
-    if (!now.paragraphs.length) {
-      controller.current = null;
-      setError(`There is no text in ${now.what} to discuss.`);
-      return false;
-    }
     const ask: ChatMessage = { id: id("m"), role: "user", content, sent: question(next.block, content, now.selection), full: next.full };
     const conversation = [...messages, ask];
     setMessages(conversation);

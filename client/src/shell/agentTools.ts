@@ -136,7 +136,8 @@ function findHeading(map: DocumentMap, wanted: string) {
 
 export function outline(editor: Editor) {
   const map = documentMap(editor);
-  const lines: string[] = [`The manuscript has ${map.paragraphs.length} paragraphs (¶1–¶${map.paragraphs.length}).`];
+  const lines: string[] = [map.paragraphs.length ? `The manuscript has ${map.paragraphs.length} paragraphs (¶1–¶${map.paragraphs.length}).`
+    : "The manuscript has no text yet."];
   const headings = map.targets.filter(({ kind }) => kind === "heading");
   if (headings.length) {
     lines.push("Sections:");
