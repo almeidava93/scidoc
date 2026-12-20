@@ -55,6 +55,16 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
     ] };
   }
   if (latest.startsWith("Format it.")) return { text: markdownAnswer, calls: [] };
+  if (latest.startsWith("Draft the introduction.")) {
+    return afterTools ? { text: "Here is a first draft.", calls: [] } : { text: "", calls: [{ name: "insert_text", input: {
+      text: "# 1 Introduction\n\nDrift is a known problem\nin multi-site studies.\n\n## Aims\n\nWe ask how large it is.", reason: "A first draft." } }] };
+  }
+  if (latest.startsWith("Add a limitation.")) {
+    return afterTools ? { text: "Added a limitation.", calls: [] } : { text: "", calls: [
+      { name: "insert_text", input: { text: "Three sites may not be enough.", after: 2, reason: "Say the limit." } as unknown as Record<string, string> },
+      { name: "insert_text", input: { text: "Lost text.", after: 99, reason: "Nowhere." } as unknown as Record<string, string> },
+    ] };
+  }
   // The newer tools: one step that reads everything, or a search, then an edit placed by paragraph number.
   const asked = question ? messages.lastIndexOf(question) : -1;
   const results = messages.slice(asked + 1).filter(({ content }) => content.startsWith("[result"));
@@ -705,4 +715,51 @@ test("resizes the chat panel by dragging its edge or with the keyboard, and keep
   await page.keyboard.press("ControlOrMeta+Alt+j");
   await expect.poll(async () => Math.round((await page.getByRole("dialog", { name: "Chat with AI" }).boundingBox())?.width ?? 0)).toBe(320);
   await page.evaluate(() => localStorage.removeItem("scidoc-chat-width"));
+});
+
+test("drafts new sections in an empty manuscript as a suggested addition the author accepts", async ({ page, request }) => {
+  const panel = await open(page, request, undefined, undefined, (snapshot) => { snapshot.document.content = [{ type: "paragraph" }]; });
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Draft the introduction.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Here is a first draft.");
+  expect(requests[1].messages.at(-1)?.content).toContain("Placed as suggested edit 1 (2 headings and 2 paragraphs), for the author to accept or ignore.");
+  // Nothing is in the text yet: the addition is a preview, with a card to accept or ignore it.
+  const preview = editor.getByLabel("Suggested addition");
+  await expect(preview.locator("h1")).toHaveText("Introduction");
+  await expect(preview.locator("h2")).toHaveText("Aims");
+  await expect(preview.locator("p")).toHaveText(["Drift is a known problem in multi-site studies.", "We ask how large it is."]);
+  await expect(editor.locator("h1:not(.ai-suggestion-insert *)")).toHaveCount(0);
+  const card = answer.getByRole("listitem", { name: "Suggested edit: A first draft." });
+  await expect(card).toContainText("Add");
+  await card.getByRole("button", { name: "Accept" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(editor.getByRole("heading")).toHaveText(["1 Introduction", "1.1 Aims"]);
+  await expect(editor.locator("p").first()).toHaveText("Drift is a known problem in multi-site studies.");
+  await expect(card).toContainText("Accepted");
+});
+
+test("adds new text after the paragraph the model names, only once the author accepts it", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  const before = await editor.textContent();
+  await say(panel, "Add a limitation.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Added a limitation.");
+  const results = requests[1].messages.at(-1)?.content ?? "";
+  expect(results).toContain("Placed as suggested edit 1 (1 paragraph)");
+  expect(results).toContain("Not placed: there is no paragraph ¶99.");
+  // Ignoring it leaves the text as it was.
+  await expect(editor.getByLabel("Suggested addition")).toHaveText("Three sites may not be enough.");
+  await answer.getByRole("button", { name: "Ignore" }).click();
+  await expect(editor.getByLabel("Suggested addition")).toHaveCount(0);
+  expect(await editor.textContent()).toBe(before);
+
+  // Asked again and accepted, it goes right after ¶2, the introduction's paragraph, before the Methods heading.
+  await say(panel, "Add a limitation.");
+  await panel.getByRole("listitem", { name: "AI answer" }).last().getByRole("button", { name: "Accept" }).click();
+  const added = editor.locator("p", { hasText: "Three sites may not be enough." });
+  await expect(added).toHaveCount(1);
+  await expect(editor.locator("p", { hasText: "An introduction that sets out the question." }).locator("xpath=following-sibling::*[1]")).toHaveText("Three sites may not be enough.");
+  await expect(added.locator("xpath=following-sibling::*[1]")).toHaveText("2 Methods");
 });

@@ -7,7 +7,7 @@ import type { ChatSummary } from "../../../shared/chats.ts";
 import type { CitationStyle, Reference } from "../../../shared/manuscript.ts";
 import {
   AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
-  listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
+  insertionBlocks, insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
 } from "./aiCheck.ts";
 import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
 import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "./chatHistory.ts";
@@ -29,7 +29,8 @@ import { documentMap, getTable, listComments, metadata, outline, paragraphRange,
  */
 
 export type ChatEditStatus = "proposed" | "accepted" | "ignored";
-export type ChatEdit = EditProposal & { id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus };
+/** An edit the chat proposed; with `insert`, new text to add (`original` is empty). */
+export type ChatEdit = EditProposal & { id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true };
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -116,7 +117,8 @@ function editOutcomes(answers: ChatMessage[]) {
 function sentAnswer(reply: string, edits: ChatEdit[], dropped: number) {
   if (!edits.length && !dropped) return reply;
   return [reply, "", ...(edits.length ? ["[Edits proposed in this answer:",
-    ...edits.map(({ original, replacement }, index) => `${index + 1}. “${original.slice(0, 300)}” → “${replacement.slice(0, 300)}”`)] : ["["]),
+    ...edits.map(({ original, replacement, insert }, index) => insert ? `${index + 1}. Add: “${replacement.slice(0, 300)}”`
+      : `${index + 1}. “${original.slice(0, 300)}” → “${replacement.slice(0, 300)}”`)] : ["["]),
   ...(dropped ? [`(${dropped} more could not be placed: their text was not found in the manuscript.)`] : []), "]"].join("\n").slice(0, 40_000);
 }
 
@@ -173,6 +175,8 @@ function toolRunner(editor: Editor, options: {
   details: { title: string; abstract: string; authors: string; language: string; citationStyle: CitationStyle; references: Reference[] };
   model: () => string;
   place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps";
+  /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
+  insert: (addition: { text: string; reason: string }, after: number | null) => number;
   did: (action: string) => void;
 }) {
   let missed = 0;
@@ -240,6 +244,25 @@ function toolRunner(editor: Editor, options: {
         }
         options.did(`Suggested edit ${placed}`);
         return text(`Placed as suggested edit ${placed}, for the author to accept or ignore.`);
+      }
+      case "insert_text": {
+        const added = field(input, "text").trim().slice(0, 20_000);
+        const blocks = insertionBlocks(added);
+        if (!blocks.length) return text("Not placed: give the text to add.");
+        let after: number | null = null;
+        if (input.after === 0) after = 0;
+        else if (input.after !== undefined && input.after !== null) {
+          const range = paragraphRange(editor, input.after);
+          if (!range) return text(`Not placed: there is no paragraph ¶${String(input.after)}. Read the outline for the paragraph numbers as they are now.`);
+          after = range.from + 1;
+        }
+        const placed = options.insert({ text: blocks.map((block) => block.kind === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text).join("\n\n"),
+          reason: field(input, "reason").trim().slice(0, 500) }, after);
+        options.did(`Suggested edit ${placed}`);
+        const headings = blocks.filter(({ kind }) => kind === "heading").length;
+        const paragraphs = blocks.length - headings;
+        const parts = [headings ? `${headings} heading${headings === 1 ? "" : "s"}` : "", paragraphs ? `${paragraphs} paragraph${paragraphs === 1 ? "" : "s"}` : ""].filter(Boolean);
+        return text(`Placed as suggested edit ${placed} (${parts.join(" and ")}), for the author to accept or ignore. It is not in the text until they accept it, so paragraph numbers have not changed.`);
       }
       case "add_comment": {
         const quote = field(input, "quote");
@@ -394,6 +417,16 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
           edits.push({ ...edit, id: editId, status: "proposed", reported: "proposed" });
+          return edits.length;
+        },
+        insert: (addition, after) => {
+          const editId = id("e");
+          const position = insertionPosition(editor.state.doc, after);
+          const suggestion: AISuggestion = { from: position, to: position, original: "", replacement: addition.text, insert: true, category: "chat",
+            explanation: addition.reason || "Suggested in the chat.", source, chatEditId: editId };
+          placed.push(suggestion);
+          addAISuggestions(editor, [suggestion]);
+          edits.push({ original: "", replacement: addition.text, reason: addition.reason, id: editId, status: "proposed", reported: "proposed", insert: true });
           return edits.length;
         },
         did: (action) => { actions.push(action); setActivity(action); } });

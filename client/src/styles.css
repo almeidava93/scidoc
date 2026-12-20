@@ -1290,6 +1290,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 }
 [data-theme="dark"] .ai-suggestion { text-decoration-color: #c39bff; background: #c39bff1f; }
 .focus-mode .ai-suggestion { text-decoration-line: none; background: none; }
+/* A suggested addition: the new blocks, previewed where they would go, until the author accepts or ignores them. */
+.ai-suggestion-insert { margin: 0.6em 0; padding: 0.1em 0.8em; border: 1px dashed #7b3fc4; border-inline-start: 3px solid #7b3fc4; border-radius: 4px; background: #7b3fc40d; color: var(--text); cursor: default; user-select: none; }
+.ai-suggestion-insert::before { content: "Suggested addition"; display: block; margin-top: 0.4em; color: #7b3fc4; font: 600 0.7rem/1.2 system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
+[data-theme="dark"] .ai-suggestion-insert { border-color: #c39bff; background: #c39bff14; }
+[data-theme="dark"] .ai-suggestion-insert::before { color: #c39bff; }
+.ai-addition { color: #7b3fc4; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .menu-note { padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }
 
 /* AI review comments */

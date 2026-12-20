@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
@@ -29,7 +29,78 @@ export type AISuggestion = {
   commentId?: string;
   /** For an edit the AI chat proposed: its id in the conversation. */
   chatEditId?: string;
+  /**
+   * New paragraphs and headings to add, rather than a change to text: `from` and `to` are the same place, between
+   * two blocks at the top level, `original` is empty and `replacement` holds the blocks, as `insertionBlocks` reads them.
+   */
+  insert?: true;
 };
+
+export type InsertionBlock = { kind: "heading"; level: 1 | 2 | 3; text: string } | { kind: "paragraph"; text: string };
+
+/**
+ * New text to add, read as blocks: one per paragraph, separated by blank lines; a line starting with #, ## or ###
+ * is a heading at that level, its number (such as "2.1") dropped, since SciDoc numbers sections itself.
+ */
+export function insertionBlocks(text: string): InsertionBlock[] {
+  const blocks: InsertionBlock[] = [];
+  for (const chunk of text.replace(/\r\n?/gu, "\n").split(/\n\s*\n/u)) {
+    let paragraph: string[] = [];
+    const flush = () => {
+      const joined = paragraph.join(" ").replace(/\s+/gu, " ").trim();
+      if (joined) blocks.push({ kind: "paragraph", text: joined });
+      paragraph = [];
+    };
+    for (const line of chunk.split("\n")) {
+      const heading = /^\s*(#{1,6})\s+(.*)$/u.exec(line);
+      if (!heading) { paragraph.push(line); continue; }
+      flush();
+      const title = heading[2].replace(/^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\.?\s+/u, "").replace(/\s+/gu, " ").trim();
+      if (title) blocks.push({ kind: "heading", level: Math.min(3, heading[1].length) as 1 | 2 | 3, text: title });
+    }
+    flush();
+  }
+  return blocks;
+}
+
+/**
+ * Where new blocks go: after the top-level block holding `after` (a position inside it), at the start of the
+ * manuscript when `after` is 0, or at the end of the main text, before any appendix, when it is null. Empty
+ * paragraphs just before that place are passed over, so new text never follows a blank line.
+ */
+export function insertionPosition(doc: DocumentNode, after: number | null) {
+  let position: number;
+  if (after === 0) position = 0;
+  else if (after === null) {
+    const appendix = appendixPosition(doc);
+    position = appendix >= 0 ? appendix : doc.content.size;
+  } else {
+    const resolved = doc.resolve(Math.min(after, doc.content.size));
+    position = resolved.depth ? resolved.after(1) : after;
+  }
+  for (;;) {
+    const before = doc.resolve(position).nodeBefore;
+    if (before?.type.name !== "paragraph" || before.content.size) break;
+    position -= before.nodeSize;
+  }
+  return position;
+}
+
+/** The preview of new blocks, shown where they would go. */
+function insertionPreview(suggestion: AISuggestion, id: string) {
+  const preview = document.createElement("div");
+  preview.className = "ai-suggestion-insert";
+  preview.contentEditable = "false";
+  preview.dataset.aiSuggestion = id;
+  preview.title = `Suggested addition: ${suggestion.explanation} (${suggestion.source})`;
+  preview.setAttribute("aria-label", "Suggested addition");
+  for (const block of insertionBlocks(suggestion.replacement)) {
+    const element = document.createElement(block.kind === "heading" ? `h${block.level}` : "p");
+    element.textContent = block.text;
+    preview.append(element);
+  }
+  return preview;
+}
 
 type Decision = (suggestion: AISuggestion, status: "accepted" | "ignored") => void;
 let decided: Decision | null = null;
@@ -62,7 +133,10 @@ export const placeholder = "￼";
 export const aiSuggestionsKey = new PluginKey<DecorationSet>("aiSuggestions");
 /** Tells apart the pieces of one suggestion (split around a citation, say) from separate suggestions. */
 let nextId = 1;
-type Meta = { add?: AISuggestion[]; remove?: AISuggestion; removeAll?: AISuggestion[]; clear?: true };
+/** `inserted`: additions accepted in this transaction, whose previews go (no text changed under them to drop them). */
+type Meta = { add?: AISuggestion[]; remove?: AISuggestion; removeAll?: AISuggestion[]; inserted?: AISuggestion[]; clear?: true };
+const sameAddition = (a: AISuggestion, b: AISuggestion) =>
+  a.insert && b.insert && a.replacement === b.replacement && a.explanation === b.explanation && a.source === b.source && a.chatEditId === b.chatEditId;
 
 const isCode = (node: DocumentNode) => node.marks.some((mark) => mark.type.name === "code");
 
@@ -101,6 +175,10 @@ export const AISuggestions = Extension.create({
           const meta = tr.getMeta(aiSuggestionsKey) as Meta | undefined;
           if (meta?.clear) set = DecorationSet.empty;
           if (meta?.remove) set = set.remove(set.find(undefined, undefined, (spec) => spec.suggestion === meta.remove));
+          if (meta?.inserted?.length) {
+            const inserted = meta.inserted;
+            set = set.remove(set.find(undefined, undefined, (spec) => inserted.some((added) => sameAddition(added, spec.suggestion as AISuggestion))));
+          }
           if (meta?.removeAll?.length) {
             const gone = new Set(meta.removeAll);
             set = set.remove(set.find(undefined, undefined, (spec) => gone.has(spec.suggestion)));
@@ -108,6 +186,9 @@ export const AISuggestions = Extension.create({
           if (meta?.add?.length) {
             set = set.add(tr.doc, meta.add.map((suggestion) => {
               const id = String(nextId++);
+              if (suggestion.insert) {
+                return Decoration.widget(suggestion.from, () => insertionPreview(suggestion, id), { suggestion, id, key: `ai-insert-${id}`, side: -1 });
+              }
               return Decoration.inline(suggestion.from, suggestion.to,
                 { class: "ai-suggestion", title: `${suggestion.explanation} (${suggestion.source})`, "data-ai-suggestion": id },
                 { suggestion, id, inclusiveStart: false, inclusiveEnd: false });
@@ -120,6 +201,15 @@ export const AISuggestions = Extension.create({
     })];
   },
 });
+
+/** Selects a suggestion's text, or, for an addition, puts the cursor where it would go; and brings it into view. */
+export function showAISuggestion(editor: Editor, suggestion: { from: number; to: number }) {
+  const { state, view } = editor;
+  const selection = suggestion.from === suggestion.to ? TextSelection.near(state.doc.resolve(suggestion.from))
+    : TextSelection.create(state.doc, suggestion.from, suggestion.to);
+  view.dispatch(state.tr.setSelection(selection).scrollIntoView());
+  view.focus();
+}
 
 /** The AI suggestion under a position, with its current place in the document. */
 export function aiSuggestionAt(state: EditorState, position: number): AISuggestion | undefined {
@@ -143,7 +233,8 @@ export function listAISuggestions(state: EditorState): ListedSuggestion[] {
 
 function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
   const decoration = aiSuggestionsKey.getState(editor.state)?.find(suggestion.from, suggestion.to)
-    .find((candidate) => (candidate.spec.suggestion as AISuggestion).original === suggestion.original);
+    .find((candidate) => (candidate.spec.suggestion as AISuggestion).original === suggestion.original
+      && (candidate.spec.suggestion as AISuggestion).replacement === suggestion.replacement);
   if (decoration) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { remove: decoration.spec.suggestion }));
 }
 
@@ -198,6 +289,19 @@ export function acceptAllAISuggestions(editor: Editor, which: (suggestion: Liste
 /** Adds the suggestion's change to a transaction; false if its text no longer matches. */
 function applySuggestion(tr: Transaction, suggestion: AISuggestion) {
   const { doc } = tr;
+  if (suggestion.insert) {
+    // New blocks go only between blocks at the top level, as they were placed.
+    if (suggestion.from !== suggestion.to || suggestion.from > doc.content.size || doc.resolve(suggestion.from).depth !== 0) return false;
+    const { schema } = doc.type;
+    const nodes = insertionBlocks(suggestion.replacement).map((block) => block.kind === "heading"
+      ? schema.nodes.heading.create({ level: block.level }, schema.text(block.text))
+      : schema.nodes.paragraph.create(null, schema.text(block.text)));
+    if (!nodes.length) return false;
+    tr.insert(suggestion.from, nodes);
+    const meta = (tr.getMeta(aiSuggestionsKey) as Meta | undefined) ?? {};
+    tr.setMeta(aiSuggestionsKey, { ...meta, inserted: [...meta.inserted ?? [], suggestion] });
+    return true;
+  }
   if (rangeText(doc, suggestion.from, suggestion.to) !== suggestion.original) return false;
   const runs: { from: number; to: number }[] = [{ from: suggestion.from, to: suggestion.from }];
   doc.nodesBetween(suggestion.from, suggestion.to, (node, position) => {

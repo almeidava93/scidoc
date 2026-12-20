@@ -1,11 +1,10 @@
 import { Markdown } from "./Markdown.tsx";
-import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import {
   acceptAISuggestion, connectionPrice, defaultAIConnection, formatCost, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
-  type ModelPrice,
+  type ModelPrice, showAISuggestion,
 } from "./aiCheck.ts";
 import { type AIChat, type ChatEdit, type ChatEstimate, type ChatMessage, chatAnswerTokens } from "./aiChat.ts";
 
@@ -28,15 +27,12 @@ function EditCard({ editor, edit, suggestion }: { editor: Editor; edit: ChatEdit
   const status = edit.status === "proposed" && !suggestion ? "stale" : edit.status;
   const label = { proposed: "", accepted: "Accepted", ignored: "Ignored", unplaced: "Not found in the text", stale: "No longer fits the text" }[status];
   function show() {
-    if (!suggestion) return;
-    const { state, view } = editor;
-    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, suggestion.from, suggestion.to)).scrollIntoView());
-    view.focus();
+    if (suggestion) showAISuggestion(editor, suggestion);
   }
   return (
     <li className={`chat-edit chat-edit-${status}`} aria-label={`Suggested edit: ${edit.reason || shown(edit.replacement) || "remove text"}`}>
       <button type="button" className="ai-suggestion-change chat-edit-change" onClick={show} disabled={!suggestion} title={suggestion ? "Show in the text" : undefined}>
-        <del>{shown(edit.original)}</del>
+        {edit.insert ? <span className="ai-addition">Add</span> : <del>{shown(edit.original)}</del>}
         {edit.replacement ? <ins>{shown(edit.replacement)}</ins> : <span className="ai-removal">Remove</span>}
       </button>
       {edit.reason && <p className="ai-suggestion-why">{edit.reason}</p>}

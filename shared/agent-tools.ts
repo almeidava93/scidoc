@@ -56,6 +56,12 @@ export const agentTools: ToolDefinition[] = [
       reason: text("Why, in a short sentence."),
       paragraph,
     }, ["original", "replacement", "reason"]) },
+  { name: "insert_text", description: "Add new text: paragraphs, or new sections and subsections with their headings. Use it to write text that is not there yet, such as a first draft in an empty manuscript or a missing section. It appears in the manuscript as a suggested addition the author accepts or ignores; nothing is added until they accept it. To change text that is already there, use propose_edit.",
+    parameters: object({
+      text: text("The text to add, in plain text. Separate paragraphs with a blank line. Start a heading's line with # for a section, ## for a subsection or ### below that, without a number: SciDoc numbers sections. No lists, tables, citations or formatting."),
+      after: integer("Optional: the number of the paragraph (¶) to add the text after, from your latest reading; after a section's heading puts it at the start of that section, after its last paragraph at the end. 0 adds it at the very start. Leave it out to add it at the end of the main text, before any appendix."),
+      reason: text("Why, in a short sentence."),
+    }, ["text", "reason"]) },
   { name: "add_comment", description: "Add a comment on a passage, for the author and co-authors, such as a question to answer or a problem to fix later. Use it when the author asks for comments, or for a point that belongs beside the text rather than in the chat.",
     parameters: object({
       quote: text("The exact passage the comment is about, a few words to a sentence, copied from the text as it is now."),

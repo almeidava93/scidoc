@@ -1,8 +1,8 @@
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
-import { TextSelection } from "@tiptap/pm/state";
 import {
   type AICheckProgress, acceptAISuggestion, acceptAllAISuggestions, clearAISuggestions, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
+  showAISuggestion,
 } from "./aiCheck.ts";
 
 /**
@@ -39,11 +39,7 @@ export function AISuggestionsPanel({ editor, progress, onStop, onClose, onOpenCo
 }) {
   const suggestions = useEditorState({ editor, selector: ({ editor }) => listAISuggestions(editor.state), equalityFn: same });
 
-  function show(suggestion: ListedSuggestion) {
-    const { state, view } = editor;
-    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, suggestion.from, suggestion.to)).scrollIntoView());
-    view.focus();
-  }
+  const show = (suggestion: ListedSuggestion) => showAISuggestion(editor, suggestion);
 
   let section: string | null = null;
   return (
@@ -84,7 +80,7 @@ export function AISuggestionsPanel({ editor, progress, onStop, onClose, onOpenCo
             <li key={suggestion.id} aria-label={`${categories[suggestion.category] ?? suggestion.category}: ${suggestion.explanation}`}>
               {heading !== null && heading !== "" && <h3>{heading}</h3>}
               <button type="button" className="ai-suggestion-change" onClick={() => show(suggestion)} title="Show in the text">
-                <del>{shown(suggestion.original)}</del>
+                {suggestion.insert ? <span className="ai-addition">Add</span> : <del>{shown(suggestion.original)}</del>}
                 {suggestion.replacement ? <ins>{shown(suggestion.replacement)}</ins> : <span className="ai-removal">Remove</span>}
               </button>
               <p className="ai-suggestion-why"><span className="ai-badge">{categories[suggestion.category] ?? suggestion.category}</span> {suggestion.explanation}</p>
