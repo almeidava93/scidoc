@@ -64,6 +64,7 @@ export const agentTools: ToolDefinition[] = [
         "Formatting: **bold**, *italic*, ~~struck~~, `code`, ^superscript^, ~subscript~, [text](https://link).",
         "Blocks: bullet (-) and numbered (1.) lists, nested by indenting, > quotes, ``` code blocks, and --- rules.",
         "Tables: a pipe table with a header row and a | --- | row, and a line \"Table: the caption\" just before it.",
+        "For merged cells, write the table in HTML instead: <table> with <caption>, <tr>, <th> for header cells (across the top or down the side) and <td>, with colspan and rowspan; only these tags and <b>, <i>, <sup>, <sub>, <code> and <br> inside cells are read.",
         "Maths: $x^2$ inline, or an equation on its own between $$ lines.",
         "Citations: [@id] or [@id, p. 4; @other-id], with ids from get_references; never invent one.",
         "Cross-references: [[Figure 1]], [[Table 2]] or [[Section 2.1]], with labels from get_outline. Footnotes: ^[the note].",

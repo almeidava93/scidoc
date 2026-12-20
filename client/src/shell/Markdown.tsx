@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { htmlTableEnd, parseHtmlTable } from "./htmlTable.ts";
 
 /**
  * The Markdown models write in their answers, shown as text: paragraphs, headings, bullet and numbered lists
@@ -84,6 +85,29 @@ function blocks(lines: string[]): ReactNode[] {
       nodes.push(table(lines.slice(start, index), key++));
       continue;
     }
+    // An HTML table, for merged cells: drawn from its rows, cells, spans and text, never as HTML.
+    const htmlEnd = htmlTableEnd(lines, index);
+    if (htmlEnd >= 0) {
+      const parsed = parseHtmlTable(lines.slice(index, htmlEnd).join("\n"));
+      index = htmlEnd;
+      if (parsed) nodes.push(
+        <div key={key++} className="markdown-table">
+          <table>
+            {parsed.caption && <caption>{parsed.caption}</caption>}
+            <tbody>
+              {parsed.rows.map((row, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: table rows have no identity beyond their place.
+                <tr key={at}>{row.map((cell, column) => {
+                  const Cell = cell.header ? "th" : "td";
+                  // biome-ignore lint/suspicious/noArrayIndexKey: table cells have no identity beyond their place.
+                  return <Cell key={column} colSpan={cell.colspan} rowSpan={cell.rowspan}>{inline(cell.markdown.replace(/\n\s*\n/gu, " "), `t${at}-${column}`)}</Cell>;
+                })}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>);
+      continue;
+    }
     if (rule.test(line)) { nodes.push(<hr key={key++} />); index++; continue; }
     if (/^\s*>/u.test(line)) {
       const quoted: string[] = [];
@@ -104,7 +128,7 @@ function blocks(lines: string[]): ReactNode[] {
     const paragraph: string[] = [];
     while (index < lines.length && lines[index].trim() && !fence.test(lines[index]) && !heading.test(lines[index])
       && !rule.test(lines[index]) && !/^\s*>/u.test(lines[index]) && !listMarker.test(lines[index])
-      && !(paragraph.length && startsTable(lines, index))) paragraph.push(lines[index++].trim());
+      && !(paragraph.length && startsTable(lines, index)) && !(paragraph.length && htmlTableEnd(lines, index) >= 0)) paragraph.push(lines[index++].trim());
     nodes.push(<p key={key++}>{paragraph.flatMap((part, at) => at
       // biome-ignore lint/suspicious/noArrayIndexKey: a line break has no identity beyond its place.
       ? [<br key={`b${at}`} />, ...inline(part, `l${at}`)] : inline(part, `l${at}`))}</p>);

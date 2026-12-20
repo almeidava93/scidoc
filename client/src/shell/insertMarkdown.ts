@@ -1,11 +1,13 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
+import { htmlTableEnd, parseHtmlTable } from "./htmlTable.ts";
 
 /**
  * Text the AI chat adds, written in Markdown, turned into manuscript blocks:
  * - headings (#, ## and ###; any number the model gives them is dropped, since SciDoc numbers sections),
  *   paragraphs, bullet and numbered lists (nested by indentation), quotes, code blocks and rules;
- * - tables as pipe tables, with a "Table: caption" line just before or after;
+ * - tables as pipe tables, with a "Table: caption" line just before or after; or, for merged cells, as an HTML
+ *   <table> (only its rows, cells, spans, caption and basic formatting are read: see htmlTable.ts);
  * - equations between $$ lines, and inline maths between single dollars;
  * - bold, italic, strikethrough, code, superscript (^x^), subscript (~x~) and links;
  * - citations as [@id] or [@id, p. 4; @other], using reference ids from the library;
@@ -224,7 +226,8 @@ export function markdownInsertion(markdown: string, context: InsertContext): Ins
         continue;
       }
       const tableCaption = caption.exec(line);
-      if (tableCaption && index + 2 < lines.length && startsTable(lines, index + (lines[index + 1].trim() ? 1 : 2))) {
+      const next = index + 1 < lines.length && lines[index + 1].trim() ? index + 1 : index + 2;
+      if (tableCaption && next < lines.length && (startsTable(lines, next) || htmlTableEnd(lines, next) >= 0)) {
         pendingCaption = tableCaption[1];
         index++;
         continue;
@@ -241,6 +244,25 @@ export function markdownInsertion(markdown: string, context: InsertContext): Ins
         const trailing = after < lines.length ? caption.exec(lines[after]) : null;
         if (!found && trailing) { found = trailing[1]; index = after + 1; }
         nodes.push(table(rows, found));
+        continue;
+      }
+      const htmlEnd = htmlTableEnd(lines, index);
+      if (htmlEnd >= 0) {
+        const parsed = parseHtmlTable(lines.slice(index, htmlEnd).join("\n"));
+        index = htmlEnd;
+        if (!parsed) continue;
+        let found = parsed.caption || pendingCaption;
+        pendingCaption = "";
+        const after = index < lines.length && !lines[index].trim() ? index + 1 : index;
+        const trailing = after < lines.length ? caption.exec(lines[after]) : null;
+        if (!found && trailing) { found = trailing[1]; index = after + 1; }
+        const cellParagraphs = (markdown: string) => {
+          const parts = markdown.split(/\n\s*\n/u).filter((part) => part.trim()).map(paragraph);
+          return parts.length ? parts : [{ type: "paragraph" }];
+        };
+        nodes.push({ type: "table", attrs: { caption: found.trim() }, content: parsed.rows.map((row) => ({ type: "tableRow",
+          content: row.map((cell) => ({ type: cell.header ? "tableHeader" : "tableCell",
+            attrs: { colspan: cell.colspan, rowspan: cell.rowspan }, content: cellParagraphs(cell.markdown) })) })) });
         continue;
       }
       if (rule.test(line)) { nodes.push({ type: "horizontalRule" }); index++; continue; }
@@ -260,7 +282,8 @@ export function markdownInsertion(markdown: string, context: InsertContext): Ins
       const text: string[] = [];
       while (index < lines.length && lines[index].trim() && !fence.test(lines[index]) && !heading.test(lines[index])
         && !lines[index].trim().startsWith("$$") && !rule.test(lines[index]) && !/^\s*>/u.test(lines[index])
-        && !listMarker.test(lines[index]) && !(text.length && startsTable(lines, index)) && !caption.test(lines[index])) text.push(lines[index++]);
+        && !listMarker.test(lines[index]) && !(text.length && startsTable(lines, index)) && !caption.test(lines[index])
+        && htmlTableEnd(lines, index) < 0) text.push(lines[index++]);
       if (!text.length) { text.push(lines[index++]); }
       nodes.push(paragraph(text.join(" ")));
     }

@@ -90,6 +90,15 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
       { name: "insert_text", input: { text: "As [@nobody2020] and [[Figure 9]] show.", reason: "Wrong." } },
     ] };
   }
+  if (latest.startsWith("Merge the cells.")) {
+    return afterTools ? { text: "Added the table.", calls: [] } : { text: "", calls: [{ name: "insert_text", input: { reason: "Merged.", text: [
+      "**Merged-cell test.**",
+      "<table> <caption>Visits by initiative</caption> <thead> <tr><th rowspan=\"2\" scope=\"col\">Initiative</th><th colspan=\"2\" scope=\"colgroup\">Visits</th>",
+      "</tr> <tr><th scope=\"col\">Scheduled</th><th scope=\"col\">Completed</th></tr> </thead> <tbody>",
+      "<tr><th scope=\"row\">A</th><td>12</td><td><b>9</b> <script>alert(1)</script></td></tr>",
+      "<tr><th scope=\"row\">B</th><td>12</td><td onclick=\"alert(1)\">9<sup>a</sup></td></tr> </tbody> </table>",
+    ].join("\n") } }] };
+  }
   if (latest.startsWith("Add a limitation.")) {
     return afterTools ? { text: "Added a limitation.", calls: [] } : { text: "", calls: [
       { name: "insert_text", input: { text: "Three sites may not be enough.", after: 2, reason: "Say the limit." } as unknown as Record<string, string> },
@@ -841,4 +850,35 @@ test("adds formatted text, lists, a table, an equation, citations and cross-refe
   await expect(last.locator("s")).toHaveText("no");
   await expect(last.getByRole("link", { name: "a link" })).toHaveAttribute("href", "https://example.org");
   await expect(last.locator("[data-inline-math]")).toHaveCount(1);
+});
+
+test("adds a table with merged cells, written in HTML, without using its HTML", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Merge the cells.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Added the table.");
+  expect(requests[1].messages.at(-1)?.content).toContain("Placed as suggested edit 1 (1 paragraph and 1 table)");
+
+  // The card and the preview both draw the table, spans included, and no script or handler gets through.
+  const card = answer.getByRole("listitem", { name: "Suggested edit: Merged." });
+  await expect(card.locator("caption")).toHaveText("Visits by initiative");
+  await expect(card.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
+  await expect(card.locator("th", { hasText: "Initiative" })).toHaveAttribute("rowspan", "2");
+  const preview = editor.getByLabel("Suggested addition");
+  await expect(preview.locator(".table-caption")).toHaveText("Table 1.Visits by initiative");
+  await expect(preview.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
+  await expect(page.locator("script", { hasText: "alert" })).toHaveCount(0);
+  await expect(page.locator("[onclick]")).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Accept" }).click();
+  const table = editor.locator("table").last();
+  await expect(table.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
+  await expect(table.locator("th", { hasText: "Initiative" })).toHaveAttribute("rowspan", "2");
+  await expect(table.locator("th")).toHaveText(["Initiative", "Visits", "Scheduled", "Completed", "A", "B"]);
+  await expect(table.locator("td")).toHaveText(["12", "9", "12", "9a"]);
+  await expect(table.locator("td strong")).toHaveText("9");
+  await expect(table.locator("td sup")).toHaveText("a");
+  await expect(editor.locator(".table-caption-input").last()).toHaveValue("Visits by initiative");
+  await expect(editor.locator("p strong", { hasText: "Merged-cell test." })).toHaveCount(1);
 });
