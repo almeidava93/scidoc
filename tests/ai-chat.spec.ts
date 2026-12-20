@@ -2,6 +2,8 @@ import { readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { agentTools } from "../shared/agent-tools.ts";
+import { maxAgentSteps } from "../shared/ai-chat.ts";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
 
 /**
@@ -34,7 +36,7 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
   const question = [...messages].reverse().find(({ role, content }) => role === "user" && !content.startsWith("[result"));
   const latest = words(question?.content ?? "");
   const afterTools = messages.at(-1)?.content.startsWith("[result") ?? false;
-  if (latest.startsWith("LOOP")) return final ? { text: "Stopped reading.", calls: [] } : { text: "", calls: [{ name: "read_text", input: {} }] };
+  if (latest.startsWith("LOOP")) return final ? { text: "Stopped reading.", calls: [] } : { text: "", calls: [{ name: "read_section", input: {} }] };
   if (latest.startsWith("Tighten the methods.")) {
     return afterTools ? { text: "Two changes make the methods tighter.", calls: [] }
       : { text: "", calls: edits(messages).map((input) => ({ name: "propose_edit", input })) };
@@ -45,13 +47,41 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
   }
   if (latest.startsWith("Comment on the sites.")) {
     return afterTools ? { text: "Done: one comment and one reply.", calls: [] } : { text: "Let me look.", calls: [
-      { name: "read_text", input: { section: "Methods" } },
+      { name: "read_section", input: { section: "Methods" } },
       { name: "add_comment", input: { quote: "consistent across sites", comment: "Name the three sites." } },
       { name: "reply_to_comment", input: { thread: "thread-open01", reply: "Three: Lisbon, Porto and Braga." } },
       { name: "add_comment", input: { quote: "a passage that is not there", comment: "Lost." } },
     ] };
   }
   if (latest.startsWith("Format it.")) return { text: markdownAnswer, calls: [] };
+  // The newer tools: one step that reads everything, or a search, then an edit placed by paragraph number.
+  const asked = question ? messages.lastIndexOf(question) : -1;
+  const results = messages.slice(asked + 1).filter(({ content }) => content.startsWith("[result"));
+  const numbers = (input: Record<string, unknown>) => input as Record<string, string>;
+  if (latest.startsWith("Survey the paper.")) {
+    return afterTools ? { text: "Surveyed.", calls: [] } : { text: "", calls: [
+      { name: "get_outline", input: {} },
+      { name: "get_metadata", input: {} },
+      { name: "read_paragraphs", input: numbers({ from: 4, to: 5 }) },
+      { name: "search_text", input: { query: "drift was larger" } },
+      { name: "get_table", input: { table: "Table 1" } },
+      { name: "get_references", input: {} },
+      { name: "list_comments", input: numbers({ include_resolved: true }) },
+      { name: "view_figure", input: { figure: "1" } },
+    ] };
+  }
+  if (latest.startsWith("Fix the inland drift.")) {
+    if (!results.length) return { text: "", calls: [{ name: "search_text", input: { query: "drift was larger" } }] };
+    if (results.length === 1) {
+      const inland = /¶(\d+) \(in [^)]*\): …Inland, \[drift was larger\]/u.exec(results[0].content)?.[1];
+      return { text: "", calls: [{ name: "propose_edit", input: numbers({ original: "drift was larger", replacement: "drift was much larger",
+        reason: "Stronger.", paragraph: Number(inland) }) }] };
+    }
+    return { text: "Strengthened the inland finding.", calls: [] };
+  }
+  if (latest.startsWith("Fail midway.") && !results.length) {
+    return { text: "", calls: [{ name: "propose_edit", input: edits(messages)[0] }] };
+  }
   return { text: `You said: ${latest.split("\n")[0]}`, calls: [] };
 }
 
@@ -108,7 +138,11 @@ test.beforeAll(async () => {
       return json(400, { type: "error", error: { type: "invalid_request_error", message: "tools: this model does not support tools" } });
     }
     type Block = { type?: string; text?: string; content?: string; name?: string; input?: unknown; cache_control?: unknown };
-    const flat = (block: Block) => block.text ?? (block.type === "tool_result" ? `[result ${block.content}]`
+    type Part = { type?: string; text?: string; source?: { media_type?: string; data?: string } };
+    const resultText = (content: unknown) => Array.isArray(content)
+      ? (content as Part[]).map((part) => part.type === "image" ? `[image ${part.source?.media_type} ${part.source?.data?.slice(0, 4)}]` : part.text ?? "").join("")
+      : content;
+    const flat = (block: Block) => block.text ?? (block.type === "tool_result" ? `[result ${resultText(block.content)}]`
       : block.type === "tool_use" ? `[call ${block.name} ${JSON.stringify(block.input)}]` : "");
     const blocks: Block[] = Array.isArray(body.system) ? body.system : [{ text: body.system }];
     const messages = (body.messages as { role: string; content: string | Block[] }[]).map(({ role, content }) => ({ role,
@@ -120,6 +154,11 @@ test.beforeAll(async () => {
     // Record arrival before delaying the response. A cancelled request can finish during a later test.
     requests.push(seen);
     if (words(seen.messages.at(-1)?.content ?? "").startsWith("SLOW")) await new Promise((done) => setTimeout(done, 4000));
+    // A step that fails once a tool has run: the answer stops early and keeps what the tools did.
+    if (seen.messages.at(-1)?.content.startsWith("[result") && seen.messages.some(({ content }) => words(content).startsWith("Fail midway."))
+      && !seen.messages.some(({ content }) => words(content).startsWith("Thanks"))) {
+      return json(400, { type: "error", error: { type: "invalid_request_error", message: "the request broke" } });
+    }
     const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 800 };
     if (!body.tools) {
       const latest = words(seen.messages.at(-1)?.content ?? "");
@@ -167,12 +206,20 @@ async function removeConnections(request: APIRequestContext) {
   for (const { id } of connections) await request.delete(`/api/ai/connections/${id}`);
 }
 
-async function open(page: Page, request: APIRequestContext, model = "claude-opus-5-5", provider = "anthropic") {
+/** The test manuscript, with more added by a test that needs it. */
+function withExtras(extend?: (snapshot: ManuscriptSnapshot) => void) {
+  const snapshot = manuscript();
+  extend?.(snapshot);
+  return snapshot;
+}
+
+async function open(page: Page, request: APIRequestContext, model = "claude-opus-5-5", provider = "anthropic",
+  extend?: (snapshot: ManuscriptSnapshot) => void) {
   expect((await request.post("/api/ai/connections", { data: provider === "openai"
     ? { name: "OpenAI", provider, baseUrl: `${base}/openai/v1`, model, apiKey: "sk-openai-chat-test-0001" }
     : { name: "Claude", provider, baseUrl: `${base}/anthropic`, model, apiKey: key } })).ok()).toBe(true);
   const current = await request.get("/api/manuscript");
-  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: manuscript() })).ok()).toBe(true);
+  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: withExtras(extend) })).ok()).toBe(true);
   for (const [threadId, quote, body] of [["thread-open01", "consistent across sites", "How many sites?"], ["thread-resolved", "sets out the question", "Settled point."]]) {
     expect((await request.post("/api/comments", { data: { action: "create", threadId, commentId: `${threadId}-c`, quote, author: "Mira Chen", body } })).ok()).toBe(true);
   }
@@ -365,15 +412,16 @@ test("reads the text, comments on passages and replies in threads with tools", a
   const answer = panel.getByRole("listitem", { name: "AI answer" });
   await expect(answer).toContainText("Done: one comment and one reply.");
   const done = answer.getByRole("list", { name: "What it did" });
-  await expect(done.getByRole("listitem")).toHaveText(["Read “Methods”", "Commented on “consistent across sites”",
+  await expect(done.getByRole("listitem")).toHaveText(["Read “2 Methods”", "Commented on “consistent across sites”",
     "Replied in the thread on “consistent across sites”"]);
 
   // Each tool told the model what it did, the read with the text as it is now.
   const results = requests[1].messages[2].content;
-  expect(results).toContain("[result The text of the section “Methods” as it is now:\n# 2 Methods\nThe results were consistent across sites.");
+  expect(results).toContain("[result The text of the section 2 Methods as it is now:\n¶3 # 2 Methods\n¶4 The results were consistent across sites.");
   expect(results).not.toContain("An introduction that");
   expect(results).toContain("[result Added the comment, in a new thread [");
   expect(results).toContain("[result Posted the reply.]");
+  expect(results).toContain("quote it exactly.\n\n[Steps left: 18, then you must answer.]]");
   expect(results).toContain("[result Not added: that passage is not in the manuscript");
 
   // The comment and the reply are saved, by the model, with the AI badge.
@@ -404,8 +452,8 @@ test("uses tools with OpenAI through the Responses API, sending its reasoning ba
   const [first, second] = openAIRequests;
   expect(first.store).toBe(false);
   expect(first.include).toEqual(["reasoning.encrypted_content"]);
-  expect(first.tools).toHaveLength(4);
-  expect(first.instructions).toContain("add_comment: leave a comment");
+  expect(first.tools).toHaveLength(agentTools.length);
+  expect(first.instructions).toContain("add_comment leaves a comment");
   expect(first.input).toHaveLength(1);
   expect(second.input.map(({ type, role }) => type ?? role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
   expect(second.input[1].encrypted_content).toBe("sealed-thoughts");
@@ -438,7 +486,7 @@ test("makes the model answer after the most steps a turn may take", async ({ pag
   const panel = await open(page, request);
   await say(panel, "LOOP through the text.");
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Stopped reading.");
-  expect(requests).toHaveLength(8);
+  expect(requests).toHaveLength(maxAgentSteps);
   await expect(panel.getByRole("list", { name: "What it did" }).getByRole("listitem")).toHaveText(["Read the manuscript"]);
 });
 
@@ -473,4 +521,107 @@ test("asks for a connection when there is none", async ({ page, request }) => {
   await say(panel, "Hello?");
   await expect(panel.getByRole("alert")).toContainText("Add an AI connection first.");
   await expect(page.getByRole("dialog", { name: "AI connections" })).toBeVisible();
+});
+
+/** Results with two similar findings, a table and a figure, after the rest of the manuscript. */
+function withResults(asset: string) {
+  return (snapshot: ManuscriptSnapshot) => {
+    const cell = (type: string, value: string) => ({ type, content: [{ type: "paragraph", content: [text(value)] }] });
+    snapshot.document.content?.push(
+      { type: "heading", attrs: { id: "sec-results", level: 1 }, content: [text("Results")] },
+      { type: "paragraph", content: [text("At the coast, drift was larger.")] },
+      { type: "paragraph", content: [text("Inland, drift was larger.")] },
+      { type: "table", attrs: { id: "tab-sites", caption: "Drift by site" }, content: [
+        { type: "tableRow", content: [cell("tableHeader", "Site"), cell("tableHeader", "Drift")] },
+        { type: "tableRow", content: [cell("tableCell", "Lisbon"), cell("tableCell", "0.4")] },
+        { type: "tableRow", content: [cell("tableCell", "Porto"), cell("tableCell", "0.6")] },
+      ] },
+      { type: "figure", attrs: { id: "fig-map", data: { asset, alt: "A map of Portugal", caption: "Map of the sites" } } },
+    );
+  };
+}
+
+async function uploadFigure(request: APIRequestContext) {
+  const response = await request.post("/api/figures", { headers: { "Content-Type": "image/png" },
+    data: await readFile("fixtures/export/figures/calibration.png") });
+  expect(response.ok()).toBe(true);
+  return (await response.json()).asset as string;
+}
+
+test("finds its way with the outline, metadata, paragraphs, search, tables, references, comments and figures", async ({ page, request }) => {
+  const asset = await uploadFigure(request);
+  try {
+    const panel = await open(page, request, undefined, undefined, withResults(asset));
+    await say(panel, "Survey the paper.");
+    const answer = panel.getByRole("listitem", { name: "AI answer" });
+    await expect(answer).toContainText("Surveyed.");
+    const done = answer.getByRole("list", { name: "What it did" });
+    for (const action of ["Read the outline", "Read the title and abstract", "Read ¶4–¶5", "Searched for “drift was larger”", "Read Table 1",
+      "Read the references", "Read the comments", "Looked at Figure 1"]) await expect(done).toContainText(action);
+
+    const results = requests[1].messages[2].content;
+    // The outline: sections with their paragraphs, then the table and the figure.
+    expect(results).toContain("Sections:\n- 1 Introduction (¶1–¶2)\n- 2 Methods (¶3–¶5)\n- 3 Discussion (¶6–¶7)\n- 4 Results (¶8–¶10)");
+    expect(results).toContain("Figures:\n- Figure 1 (after ¶10): Map of the sites");
+    expect(results).toContain("Tables:\n- Table 1 (after ¶10, 3 rows × 2 columns): Drift by site");
+    // The metadata, without authors' personal details.
+    expect(results).toContain("Title: Drift across sites\nAbstract: We measured drift at three sites.");
+    expect(results).toContain("Citation style: apa");
+    // Paragraphs by number, and every place a phrase appears.
+    expect(results).toContain("¶4–¶5 of 10, as they are now:\n¶4 The results were consistent across sites.\n¶5 As (");
+    expect(results).toContain("“drift was larger” appears 2 times:\n- ¶9 (in 4 Results): …At the coast, [drift was larger].…\n- ¶10 (in 4 Results): …Inland, [drift was larger].…");
+    // The table as rows, with its header.
+    expect(results).toContain("[Table 1: Drift by site. 3 rows × 2 columns, the first a header:\n| Site | Drift |\n| Lisbon | 0.4 |\n| Porto | 0.6 |]");
+    // The library, with how each reference is cited, and resolved threads on request.
+    expect(results).toMatch(/\[zylberfeld2021\] Zylberfeld \(2021\)\. A secret reference title\. Cited once, as \(.*Zylberfeld.*\)\./u);
+    expect(results).toContain("Every reference is cited at least once.");
+    expect(results).toContain("Thread [thread-resolved] (resolved) on “sets out the question”");
+    // The figure: its details, and its image scaled to a JPEG.
+    expect(results).toContain("Caption: Map of the sites\nAlt text: A map of Portugal");
+    expect(results).toContain("The image follows.");
+    expect(results).toContain("[image image/jpeg /9j/");
+
+    // Later turns send the figure's details again, but not its image.
+    await say(panel, "Thanks.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+    const later = requests[2].messages.map(({ content }) => content).join("\n");
+    expect(later).toContain("Caption: Map of the sites");
+    expect(later).toContain("You saw the image in this step");
+    expect(later).not.toContain("[image ");
+  } finally {
+    await rm(`${workspace}/${asset}`, { force: true });
+  }
+});
+
+test("places an edit in the paragraph the model names when its words appear twice", async ({ page, request }) => {
+  const asset = await uploadFigure(request);
+  try {
+    const panel = await open(page, request, undefined, undefined, withResults(asset));
+    await say(panel, "Fix the inland drift.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Strengthened the inland finding.");
+    const manuscriptText = page.getByRole("textbox", { name: "Manuscript" });
+    await expect(manuscriptText.locator("p", { hasText: "Inland" }).locator("[data-ai-suggestion]").first()).toBeVisible();
+    await expect(manuscriptText.locator("p", { hasText: "At the coast" }).locator("[data-ai-suggestion]")).toHaveCount(0);
+    expect(requests).toHaveLength(3);
+  } finally {
+    await rm(`${workspace}/${asset}`, { force: true });
+  }
+});
+
+test("keeps what the tools did when a later step fails", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Fail midway.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("I stopped before finishing:");
+  await expect(answer).toContainText("the request broke");
+  await expect(answer).toContainText("What I did before that stays.");
+  // The edit it proposed before the failure is still in the text.
+  await expect.poll(() => suggestionCount(page)).toBe(1);
+
+  // The next message carries on, and the model is told how the last answer ended.
+  await say(panel, "Thanks.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+  const history = requests.at(-1)?.messages.map(({ content }) => content).join("\n") ?? "";
+  expect(history).toContain("[This answer stopped early because of an error:");
+  expect(history).toContain("Before that, you did this: Suggested edit 1.");
 });

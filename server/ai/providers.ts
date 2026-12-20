@@ -3,7 +3,8 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import type { z } from "zod";
-import type { AgentMessage, ToolCall } from "../../shared/ai-chat.ts";
+import type { AgentMessage, ToolCall, ToolImage } from "../../shared/ai-chat.ts";
+import type { ToolDefinition } from "../../shared/agent-tools.ts";
 import { providerNames, type ResolvedConnection } from "./connections.ts";
 
 /**
@@ -306,12 +307,11 @@ export async function askForJSON<T>(connection: ResolvedConnection, request: JSO
   }
 }
 
-export interface ToolDefinition {
-  name: string;
-  description: string;
-  /** JSON Schema for the tool's input: an object. */
-  parameters: Record<string, unknown>;
-}
+export type { ToolDefinition };
+
+const dataUrl = ({ mediaType, data }: ToolImage) => `data:${mediaType};base64,${data}`;
+/** Said with images that go in a message of their own, for APIs whose tool results take only text. */
+const imagesNote = "The images from the tool results above:";
 
 export interface ToolsRequest {
   system: string;
@@ -352,7 +352,9 @@ async function stepOnce(connection: ResolvedConnection, request: ToolsRequest, u
       const messages: Anthropic.Messages.MessageParam[] = request.messages.map((message) => {
         if (message.role === "user") return { role: "user", content: [{ type: "text", text: message.content }] as Block[] };
         if (message.role === "tool") {
-          return { role: "user", content: message.results.map(({ id, content }) => ({ type: "tool_result" as const, tool_use_id: id, content })) };
+          return { role: "user", content: message.results.map(({ id, content, images }) => ({ type: "tool_result" as const, tool_use_id: id,
+            content: images?.length ? [{ type: "text" as const, text: content }, ...images.map(({ mediaType, data }) => ({ type: "image" as const,
+              source: { type: "base64" as const, media_type: mediaType, data } }))] : content })) };
         }
         return { role: "assistant", content: [
           ...(message.content.trim() ? [{ type: "text" as const, text: message.content }] : []),
@@ -389,7 +391,11 @@ async function stepOnce(connection: ResolvedConnection, request: ToolsRequest, u
       for (const message of request.messages) {
         if (message.role === "user") input.push({ role: "user", content: message.content });
         else if (message.role === "tool") {
-          for (const { id, content } of message.results) input.push({ type: "function_call_output", call_id: id, output: content });
+          for (const { id, content, images } of message.results) {
+            input.push({ type: "function_call_output", call_id: id, output: images?.length
+              ? [{ type: "input_text", text: content }, ...images.map((image) => ({ type: "input_image" as const, image_url: dataUrl(image), detail: "auto" as const }))]
+              : content });
+          }
         } else {
           const calls = message.toolCalls ?? [];
           const reasoning = calls[0]?.signature;
@@ -429,6 +435,11 @@ async function stepOnce(connection: ResolvedConnection, request: ToolsRequest, u
         if (message.role === "user") messages.push({ role: "user", content: message.content });
         else if (message.role === "tool") {
           for (const { id, content } of message.results) messages.push({ role: "tool", tool_call_id: id, content });
+          const images = message.results.flatMap((result) => result.images ?? []);
+          if (images.length) {
+            messages.push({ role: "user", content: [{ type: "text", text: imagesNote },
+              ...images.map((image) => ({ type: "image_url" as const, image_url: { url: dataUrl(image) } }))] });
+          }
         } else {
           const calls = message.toolCalls ?? [];
           messages.push({ role: "assistant", content: message.content || null,
@@ -455,7 +466,8 @@ async function stepOnce(connection: ResolvedConnection, request: ToolsRequest, u
       const contents = request.messages.map((message) => {
         if (message.role === "user") return { role: "user", parts: [{ text: message.content }] };
         if (message.role === "tool") {
-          return { role: "user", parts: message.results.map(({ id, name, content }) => ({ functionResponse: { id, name, response: { result: content } } })) };
+          return { role: "user", parts: message.results.map(({ id, name, content, images }) => ({ functionResponse: { id, name, response: { result: content },
+            ...(images?.length && { parts: images.map(({ mediaType, data }) => ({ inlineData: { mimeType: mediaType, data } })) }) } })) };
         }
         return { role: "model", parts: [
           ...(message.content.trim() ? [{ text: message.content }] : []),
@@ -488,6 +500,8 @@ async function stepOnce(connection: ResolvedConnection, request: ToolsRequest, u
         if (message.role === "user") messages.push({ role: "user", content: message.content });
         else if (message.role === "tool") {
           for (const { name, content } of message.results) messages.push({ role: "tool", tool_name: name, content });
+          const images = message.results.flatMap((result) => result.images ?? []);
+          if (images.length) messages.push({ role: "user", content: imagesNote, images: images.map(({ data }) => data) });
         } else {
           messages.push({ role: "assistant", content: message.content,
             ...(message.toolCalls?.length && { tool_calls: message.toolCalls.map(({ name, input }) => ({ function: { name, arguments: input } })) }) });

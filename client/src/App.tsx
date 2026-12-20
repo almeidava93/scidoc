@@ -723,7 +723,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
   const replies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
   const commentEdits = useCommentEdits({ editor, threads: comments.threads, act: comments.act, onNotice: showNotice });
-  const chat = useAIChat({ editor, threads: comments.threads, title, abstract, language, act: comments.act, onNotice: showNotice,
+  const chat = useAIChat({ editor, threads: comments.threads, title, abstract, authors, citationStyle, references, language, act: comments.act, onNotice: showNotice,
     onNeedsConnection: needsAIConnection });
   const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
