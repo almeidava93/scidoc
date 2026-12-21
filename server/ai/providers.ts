@@ -24,7 +24,7 @@ export interface ModelOption {
  * Newest first: by the release (or, for Ollama, install) date where the API gives one, otherwise
  * by the version in the name, so gemini-3 comes before gemini-2.5.
  */
-function newestFirst(models: (ModelOption & { date?: number })[]): ModelOption[] {
+export function newestFirst(models: (ModelOption & { date?: number })[]): ModelOption[] {
   return models
     .sort((a, b) => (b.date ?? 0) - (a.date ?? 0) || b.id.localeCompare(a.id, "en", { numeric: true }))
     .map(({ id, name }) => ({ id, name }));
@@ -47,14 +47,14 @@ const anthropicClient = (connection: ResolvedConnection, wait = timeout) => new 
   baseURL: connection.baseUrl, timeout: wait, maxRetries: 1,
 });
 
-const openAIClient = (connection: ResolvedConnection, wait = timeout) => new OpenAI({
+export const openAIClient = (connection: ResolvedConnection, wait = timeout) => new OpenAI({
   // Many self-hosted endpoints take no key, but the SDK requires one.
   apiKey: connection.provider === "openai" ? needKey(connection) : connection.secret.apiKey || "no-key",
   organization: connection.organization || null, project: null, webhookSecret: null,
   baseURL: connection.baseUrl, defaultHeaders: connection.secret.headers, timeout: wait, maxRetries: 1,
 });
 
-const geminiClient = (connection: ResolvedConnection, wait = timeout) => new GoogleGenAI({
+export const geminiClient = (connection: ResolvedConnection, wait = timeout) => new GoogleGenAI({
   apiKey: needKey(connection), vertexai: false, httpOptions: { baseUrl: connection.baseUrl, timeout: wait },
 });
 
@@ -151,7 +151,7 @@ export interface TokenUsage {
 
 export const newUsage = (model: string): TokenUsage => ({ requests: 0, inputTokens: null, outputTokens: null, cachedInputTokens: null, model });
 
-function record(usage: TokenUsage, counts: { input?: number; output?: number; cached?: number; model?: string }) {
+export function record(usage: TokenUsage, counts: { input?: number; output?: number; cached?: number; model?: string }) {
   usage.requests += 1;
   const plus = (total: number | null, value?: number) => value === undefined ? total : (total ?? 0) + value;
   usage.inputTokens = plus(usage.inputTokens, counts.input);
@@ -543,7 +543,7 @@ export async function askWithTools(connection: ResolvedConnection, request: Tool
   }
 }
 
-function hostOf(url: string) {
+export function hostOf(url: string) {
   try {
     return new URL(url).host;
   } catch {
@@ -564,7 +564,7 @@ export function redact(text: string, connection: ResolvedConnection) {
 }
 
 /** Turns an SDK or network error into a short message for the dialog, with secrets removed. */
-function explain(error: unknown, connection: ResolvedConnection) {
+export function explain(error: unknown, connection: ResolvedConnection) {
   if (error instanceof ProviderError) return error;
   const status = (error as { status?: number }).status;
   const host = hostOf(connection.baseUrl);

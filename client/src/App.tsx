@@ -42,6 +42,7 @@ import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { WordCountDialog } from "./shell/WordCountDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
+import { DictationDialog } from "./shell/DictationDialog.tsx";
 import { AISuggestions } from "./shell/aiCheck.ts";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
@@ -150,6 +151,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showWordCount, setShowWordCount] = useState(false);
   const [showAIConnections, setShowAIConnections] = useState(false);
   const [showAIUsage, setShowAIUsage] = useState(false);
+  const [showDictation, setShowDictation] = useState(false);
   const [showSymbols, setShowSymbols] = useState(false);
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   const [showPalette, setShowPalette] = useState(false);
@@ -907,6 +909,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => panel === "chat" ? setPanel(null) : openPanel("chat") },
       { separator: true },
       { label: "AI connections…", description: "Providers, models and keys", onSelect: () => setShowAIConnections(true) },
+      { label: "Dictation…", description: "Speak to the chat, with a model on this computer or a provider", onSelect: () => setShowDictation(true) },
       { label: "AI usage in this document…", description: "Tokens and cost per model", onSelect: () => setShowAIUsage(true) },
     ] },
     { label: "Help", items: [
@@ -1018,8 +1021,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}
         onClose={() => setPanel(null)} />}
-      {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat}
-        onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)} />}
+      {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language}
+        onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
+        onDictation={() => setShowDictation(true)} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
@@ -1028,6 +1032,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && showWordCount && <WordCountDialog editor={editor} abstract={abstract} onClose={() => setShowWordCount(false)} />}
       {showAIConnections && <AIConnectionsDialog onClose={() => setShowAIConnections(false)} />}
       {showAIUsage && <AIUsageDialog onClose={() => setShowAIUsage(false)} />}
+      {showDictation && <DictationDialog onClose={() => setShowDictation(false)}
+        onConnections={() => { setShowDictation(false); setShowAIConnections(true); }} />}
       {editor && <InlineMathDialog editor={editor} />}
       {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
       {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}

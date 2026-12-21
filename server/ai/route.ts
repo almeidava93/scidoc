@@ -1,12 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { summarizeUsage } from "../../shared/ai-usage.ts";
+import { dictationSettings, localModelId, speechCatalog } from "../../shared/speech.ts";
 import type { createWriteQueue } from "../write-queue.ts";
 import { agentRequest, chatStep } from "./chat.ts";
 import {
   addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
-  removeConnection, resolve, secretStoreName,
+  removeConnection, resolve, secretStoreName, updateSettings,
 } from "./connections.ts";
+import { listSpeechModels, speechCost, transcribe, transcribeRequest, transcribes } from "./speech.ts";
+import { cancelInstall, installedModels, installModel, installStatus, isInstalled, removeModel, serveModelFile } from "./speech-models.ts";
 import { currentPriceList, listPrice, updatePriceList } from "./price-list.ts";
 import { ProviderError, listModels, newUsage, testConnection } from "./providers.ts";
 import { reply, replyRequest } from "./review.ts";
@@ -21,6 +24,12 @@ import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
  * /api/ai/chat                      POST a conversation about the manuscript; answers with one step: text and
  *                                   the tools the model calls, which the editor runs. For models without tools,
  *                                   a reply and the edits it proposes.
+ * /api/ai/dictation                 GET dictation's settings, the connections that transcribe, and local models; PUT settings.
+ * /api/ai/dictation/models          POST a connectionId; answers with the models it can transcribe with.
+ * /api/ai/dictation/install         POST { id } to download a local model from Hugging Face, or { cancel: true }.
+ * /api/ai/dictation/local/:owner/:name   DELETE a local model.
+ * /api/ai/speech/files/:owner/:name/:file   GET a local model's file, for the page's speech worker.
+ * /api/ai/transcribe                POST a WAV recording (base64) for a connection to transcribe; answers with the text.
  * /api/ai/usage                     GET the document's request log and its totals per provider and model.
  * /api/ai/prices                    GET the price list's date and size, or with ?provider=&model= one model's price;
  *                                   POST to download the latest list (the only request SciDoc makes for prices).
@@ -49,6 +58,20 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
           chunks.push(chunk);
         }
         return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as unknown;
+      };
+      /** Dictation's settings, the connections it can use, and the models on this computer. */
+      const dictation = async () => {
+        const settings = await loadSettings();
+        return {
+          settings: settings.dictation,
+          connections: settings.connections.filter(({ provider }) => transcribes(provider)).map((saved) => {
+            const { id, name, provider, host, local } = describeConnection(saved);
+            return { id, name, provider, host, local };
+          }),
+          catalog: speechCatalog,
+          installed: await installedModels(),
+          install: installStatus(),
+        };
       };
       const list = async () => {
         const settings = await loadSettings();
@@ -124,6 +147,80 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         const { result, entry } = await run(input.context.text.length + length(input.thread.map(({ body }) => body)),
           () => reply(resolve(saved), input, usage));
         return send(200, { connection, reply: result.reply, edit: result.edit, usage: entry });
+      }
+      if (path.startsWith("/api/ai/speech/files/") && request.method === "GET") {
+        return await serveModelFile(path.slice("/api/ai/speech/files/".length), response);
+      }
+      if (path === "/api/ai/dictation") {
+        if (request.method === "PUT") {
+          const next = dictationSettings.parse(await body());
+          const settings = await loadSettings();
+          if (next.source?.kind === "connection") {
+            const saved = settings.connections.find(({ id }) => id === (next.source as { connectionId: string }).connectionId);
+            if (!saved) throw new NotFound();
+            if (!transcribes(saved.provider)) throw new ProviderError(`${saved.name} cannot transcribe speech.`);
+          }
+          if (next.source?.kind === "local" && !(await isInstalled(next.source.model))) throw new ProviderError("Download that model first.");
+          await updateSettings((current) => { current.dictation = next; });
+        } else if (request.method !== "GET") {
+          return send(405, { error: "Use GET or PUT." });
+        }
+        return send(200, await dictation());
+      }
+      if (path === "/api/ai/dictation/models") {
+        if (request.method !== "POST") return send(405, { error: "Use POST." });
+        const { connectionId } = z.object({ connectionId: z.string() }).parse(await body());
+        const saved = (await loadSettings()).connections.find(({ id }) => id === connectionId);
+        if (!saved) throw new NotFound();
+        return send(200, { models: await listSpeechModels(resolve(saved)) });
+      }
+      if (path === "/api/ai/dictation/install") {
+        if (request.method !== "POST") return send(405, { error: "Use POST." });
+        const action = z.union([z.object({ id: z.string() }), z.object({ cancel: z.literal(true) })]).parse(await body());
+        if ("cancel" in action) cancelInstall();
+        else {
+          try {
+            installModel(action.id);
+          } catch (error) {
+            throw new ProviderError(error instanceof z.ZodError ? error.issues[0]?.message ?? "Check the model's name." : (error as Error).message);
+          }
+        }
+        return send(200, await dictation());
+      }
+      const local = /^\/api\/ai\/dictation\/local\/(.+)$/u.exec(path);
+      if (local) {
+        if (request.method !== "DELETE") return send(405, { error: "Use DELETE." });
+        const id = localModelId.parse(decodeURIComponent(local[1]));
+        try {
+          await removeModel(id);
+        } catch (error) {
+          throw new ProviderError((error as Error).message);
+        }
+        await updateSettings((current) => {
+          if (current.dictation.source?.kind === "local" && current.dictation.source.model === id) current.dictation.source = null;
+        });
+        return send(200, await dictation());
+      }
+      if (path === "/api/ai/transcribe") {
+        if (request.method !== "POST") return send(405, { error: "Use POST." });
+        const input = transcribeRequest.parse(await body(32 * 1024 * 1024));
+        const saved = (await loadSettings()).connections.find(({ id }) => id === input.connectionId);
+        if (!saved) return send(409, { error: "That connection no longer exists. Choose another in Dictation settings.", needsConnection: true });
+        const workspace = getWorkspace();
+        const usage = newUsage(input.model);
+        let seconds = 0;
+        const log = async (ok: boolean, characters: number) => logUsage(workspace, enqueue, {
+          kind: "dictation", connection: saved, usage, characters, ok, priced: await speechCost(saved, usage, seconds),
+        });
+        try {
+          const result = await transcribe(resolve(saved), input, usage);
+          seconds = result.seconds;
+          const entry = await log(true, result.text.length);
+          return send(200, { text: result.text, usage: entry });
+        } catch (error) {
+          if (usage.requests) await log(false, 0);
+          throw error;
+        }
       }
       if (path === "/api/ai/usage" && request.method === "GET") {
         const { file } = await loadUsage(getWorkspace());

@@ -5,7 +5,7 @@ import { emptyUsage, type ShownUsageEntry, type UsageEntry, usageFile } from "..
 import type { createWriteQueue } from "../write-queue.ts";
 import { describe as describeConnection, type SavedConnection } from "./connections.ts";
 import { listPrice } from "./price-list.ts";
-import { costOf, priceFor } from "./pricing.ts";
+import { costOf, type PriceSource, priceFor } from "./pricing.ts";
 import type { TokenUsage } from "./providers.ts";
 
 /** The document's AI request log, beside manuscript.json and saved with the project. */
@@ -26,7 +26,8 @@ export async function loadUsage(workspace: string) {
  */
 export async function priceUnpriced(entries: UsageEntry[]): Promise<ShownUsageEntry[]> {
   return Promise.all(entries.map(async (entry) => {
-    if (entry.cost !== null || entry.inputTokens === null || entry.outputTokens === null || entry.provider === "ollama") return entry;
+    // Dictation is priced by the minute or the audio token, which the text price list cannot do afterwards.
+    if (entry.cost !== null || entry.inputTokens === null || entry.outputTokens === null || entry.provider === "ollama" || entry.kind === "dictation") return entry;
     const listed = await listPrice(entry.provider, entry.model);
     if (!listed) return entry;
     const cost = costOf({ ...listed, source: "list" }, entry);
@@ -37,9 +38,11 @@ export async function priceUnpriced(entries: UsageEntry[]): Promise<ShownUsageEn
 /** Prices the request and adds it to the log of the document it was made for. */
 export async function logUsage(workspace: string, enqueue: ReturnType<typeof createWriteQueue>, details: {
   kind: string; connection: SavedConnection; usage: TokenUsage; characters: number; ok: boolean;
+  /** A cost worked out by the caller, as for dictation, instead of from the text price. */
+  priced?: { cost: number | null; source: PriceSource | null };
 }): Promise<UsageEntry> {
   const { connection, usage } = details;
-  const price = await priceFor(connection, usage.model);
+  const price = details.priced ? null : await priceFor(connection, usage.model);
   const entry: UsageEntry = {
     id: randomUUID(),
     at: new Date().toISOString(),
@@ -54,8 +57,8 @@ export async function logUsage(workspace: string, enqueue: ReturnType<typeof cre
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cachedInputTokens: usage.cachedInputTokens,
-    cost: costOf(price, usage),
-    priceSource: price?.source ?? null,
+    cost: details.priced ? details.priced.cost : costOf(price, usage),
+    priceSource: details.priced ? details.priced.source : price?.source ?? null,
     ok: details.ok,
   };
   await enqueue(async () => {

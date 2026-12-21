@@ -53,8 +53,12 @@ for (const name of ["pandoc-COPYRIGHT.txt", "GPL-2.0-only.txt", "tectonic-LICENS
 }
 const supplemental = await readFile("resources/npm-notices.txt", "utf8");
 const lock = JSON.parse(await readFile("package-lock.json", "utf8"));
+// Development packages that Vite bundles into the page ship with SciDoc too: dictation's speech worker runs
+// transformers.js and the ONNX runtime.
+const bundled = new Set(["node_modules/@huggingface/transformers", "node_modules/@huggingface/jinja", "node_modules/@huggingface/tokenizers",
+  "node_modules/onnxruntime-web", "node_modules/onnxruntime-web/node_modules/onnxruntime-common"]);
 for (const [path, info] of Object.entries(lock.packages) as [string, { dev?: boolean; version: string; license?: string }][]) {
-  if (!path || info.dev) continue;
+  if (!path || (info.dev && !bundled.has(path))) continue;
   const files = await readdir(path).catch(() => []);
   if (!files.length) continue;
   // citeproc 2.5.0 has a stale SPDX field. Preserve its actual distribution notice below.
