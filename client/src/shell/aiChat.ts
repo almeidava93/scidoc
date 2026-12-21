@@ -490,6 +490,10 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   details.current = { title, abstract, authors, language, citationStyle, references };
   /** Edits placed in the text since the page opened; the others came from a chat saved earlier. */
   const placedHere = useRef(new Set<string>());
+  /** Edits accepted or ignored since the page opened: their chat may not be the one open, and learns it when it is. */
+  const decided = useRef(new Map<string, ChatEditStatus>());
+  /** Saves the conversation now, when its last change is still waiting to be. */
+  const saveNow = useRef<(() => void) | null>(null);
 
   const refreshChats = useCallback(async () => {
     try {
@@ -503,17 +507,22 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   // Each change to the conversation is saved, a moment later; the chat panel lists it with the others.
   useEffect(() => {
     if (!chatId || !messages.length || messages === opened.current) return;
-    const timer = window.setTimeout(() => {
+    const save = () => {
+      window.clearTimeout(timer);
+      saveNow.current = null;
       saveChat({ id: chatId, title: chatTitle(messages), created: created.current, updated: new Date().toISOString(), messages })
         .then(refreshChats)
         .catch((failure: unknown) => onNotice(failure instanceof Error ? failure.message : "This chat could not be saved."));
-    }, 400);
+    };
+    const timer = window.setTimeout(save, 400);
+    saveNow.current = save;
     return () => window.clearTimeout(timer);
   }, [chatId, messages, refreshChats, onNotice]);
 
   // Accepting or ignoring a chat edit anywhere, in the text, the suggestions panel or the chat, updates its card.
   useEffect(() => onAISuggestionDecided(({ chatEditId }, status) => {
     if (!chatEditId) return;
+    decided.current.set(chatEditId, status);
     setMessages((list) => list.map((message) => message.edits?.some(({ id: editId }) => editId === chatEditId)
       ? { ...message, edits: message.edits.map((edit) => edit.id === chatEditId ? { ...edit, status } : edit) }
       : message));
@@ -727,26 +736,52 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
 
   const stop = useCallback(() => controller.current?.abort(), []);
 
-  /** Leaves this conversation, saved, for an empty one: its suggestions still waiting in the text go. */
-  const newChat = useCallback(() => {
-    controller.current?.abort();
-    if (editor) removeAISuggestions(editor, (suggestion) => Boolean(suggestion.chatEditId));
+  /** Takes this conversation's suggestions still waiting out of the text; those of other chats stay. */
+  const removeWaiting = useCallback(() => {
+    if (!editor) return;
+    const ids = new Set(messages.flatMap(({ edits }) => edits?.map(({ id: editId }) => editId) ?? []));
+    removeAISuggestions(editor, ({ chatEditId }) => Boolean(chatEditId && ids.has(chatEditId)));
+  }, [editor, messages]);
+
+  const clear = useCallback(() => {
+    saveNow.current?.();
     opened.current = [];
     seen.current = null;
     setChatId(null);
     setMessages([]);
     setError("");
-  }, [editor]);
+  }, []);
 
-  /** Reopens a saved chat to carry on with it. Its edits are no longer suggestions in the text. */
+  /** Leaves this conversation, saved, for an empty one: its suggestions still waiting in the text go. */
+  const newChat = useCallback(() => {
+    controller.current?.abort();
+    removeWaiting();
+    clear();
+  }, [removeWaiting, clear]);
+
+  /**
+   * An empty conversation for a panel that opens. Closing and opening the panel is not a decision about the last one:
+   * its suggestions stay in the text, and an answer still being written is shown rather than stopped.
+   */
+  const startFresh = useCallback(() => {
+    if (!controller.current) clear();
+  }, [clear]);
+
+  /** Reopens a saved chat to carry on with it. Its edits are suggestions in the text only if they still wait there. */
   const openChat = useCallback(async (chatToOpen: string) => {
     if (chatToOpen === chatId) return;
     try {
       const saved = await loadChat(chatToOpen);
       controller.current?.abort();
-      if (editor) removeAISuggestions(editor, (suggestion) => Boolean(suggestion.chatEditId));
-      const loaded = saved.messages as ChatMessage[];
-      opened.current = loaded;
+      saveNow.current?.();
+      removeWaiting();
+      const stored = saved.messages as ChatMessage[];
+      // What the author did with its edits while another chat was open.
+      const missed = ({ id: editId, status }: ChatEdit) => (decided.current.get(editId) ?? status) !== status;
+      const loaded = stored.map((message) => message.edits?.some(missed)
+        ? { ...message, edits: message.edits.map((edit) => ({ ...edit, status: decided.current.get(edit.id) ?? edit.status })) } : message);
+      // Unchanged, it needs no saving.
+      opened.current = stored.some(({ edits }) => edits?.some(missed)) ? [] : loaded;
       seen.current = null;
       created.current = saved.created;
       setChatId(saved.id);
@@ -755,7 +790,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     } catch (failure) {
       onNotice(failure instanceof Error ? failure.message : "That chat could not be opened.");
     }
-  }, [editor, chatId, onNotice]);
+  }, [chatId, removeWaiting, onNotice]);
 
   const deleteChat = useCallback(async (chatToDelete: string) => {
     try {
@@ -816,7 +851,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   /** Whether an edit was placed in the text since the page opened, rather than in a chat saved earlier. */
   const wasPlaced = useCallback((editId: string) => placedHere.current.has(editId), []);
 
-  return { messages, busy, activity, error, estimate, send, stop, newChat, chatId, chats, refreshChats, openChat, deleteChat, waiting, acceptAll, ignoreAll,
+  return { messages, busy, activity, error, estimate, send, stop, newChat, startFresh, chatId, chats, refreshChats, openChat, deleteChat, waiting, acceptAll, ignoreAll,
     addAsComment, wasPlaced };
 }
 

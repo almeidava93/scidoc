@@ -907,6 +907,76 @@ test("the model sees the title and abstract as they are now, changed during its 
   expect(last("<context>")).not.toContain("changed since you last saw it");
 });
 
+test("the shortcut puts the cursor in the message box, with the chat closed, open or showing its history", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const box = panel.getByRole("textbox", { name: "Message" });
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await expect(box).toBeFocused();
+  await page.keyboard.type("Half a question");
+  await editor.getByText("showed, the effect").click();
+  await expect(box).not.toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Alt+j");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("Half a question");
+  await panel.getByRole("button", { name: "History" }).click();
+  await editor.getByText("showed, the effect").click();
+  await page.keyboard.press("ControlOrMeta+Alt+j");
+  await expect(box).toBeFocused();
+  // From the menu too.
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Chat with AI" }).click();
+  await expect(box).toBeFocused();
+});
+
+test("opens on a new chat each time, keeping the last one's suggestions and any answer still being written", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  const questions = panel.getByRole("listitem", { name: "Your message" });
+  const reopen = async () => {
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(panel).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+Alt+j");
+    await expect(panel).toBeVisible();
+  };
+  await say(panel, "Tighten the methods.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Two changes make the methods tighter.");
+  // Closed at once, before the usual moment to save.
+  await reopen();
+  await expect(panel.getByRole("heading", { name: "New chat" })).toBeVisible();
+  await expect(questions).toHaveCount(0);
+  await expect.poll(() => suggestionCount(page)).toBe(2);
+
+  // One is accepted in the text meanwhile; the chat reopened from the history knows, and still offers the other.
+  await editor.getByText("The results were").click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Change to/u }).click();
+  await expect(editor).toContainText("Results were consistent across all three sites.");
+  await panel.getByRole("button", { name: "History" }).click();
+  await panel.getByRole("button", { name: /^Tighten the methods\./u }).click();
+  await expect(questions).toHaveText(["Tighten the methods."]);
+  const cards = panel.getByRole("listitem", { name: /^Suggested edit/u });
+  await expect(cards.first()).toContainText("Accepted");
+  await cards.nth(1).getByRole("button", { name: "Accept" }).click();
+  await expect(editor).toContainText("The effect was small, as (Zylberfeld, 2021) showed.");
+
+  // An answer under way is not stopped by closing the panel, and is there on opening it.
+  let release = () => {};
+  gate = new Promise((done) => { release = done; });
+  try {
+    await say(panel, "Still there?");
+    await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+    await reopen();
+    await expect(questions).toHaveCount(2);
+  } finally {
+    gate = null;
+    release();
+  }
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Still there?");
+  // Done, it gives way to a new chat the next time.
+  await reopen();
+  await expect(questions).toHaveCount(0);
+});
+
 test("the model under the box follows the default connection, and switches connection and model from the chat", async ({ page, request }) => {
   const panel = await open(page, request);
   const picker = panel.getByRole("button", { name: "claude-opus-5-5" });

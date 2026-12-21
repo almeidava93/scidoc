@@ -307,6 +307,68 @@ test("cancels a recording without sending it, and asks where to send speech when
   expect((await (await request.get("/api/ai/dictation")).json()).settings.source).toBeNull();
 });
 
+test("starts, ends and sends a dictation from the keyboard", async ({ page, request }) => {
+  const id = await addOpenAI(request);
+  await request.put("/api/ai/dictation", { data: { source: { kind: "connection", connectionId: id, model: "gpt-live-transcribe" }, language: "document" } });
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Manuscript" }).click();
+  // From the manuscript, with the chat closed.
+  await page.keyboard.press("ControlOrMeta+Alt+v");
+  const panel = page.getByRole("dialog", { name: "Chat with AI" });
+  const box = panel.getByRole("textbox", { name: "Message" });
+  await expect(box).toHaveValue("The live");
+  await expect(box).toBeFocused();
+  // Enter does not send words that are still coming.
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText(/^Listening…/u)).toBeVisible();
+  await expect(box).toHaveValue("The live");
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Alt+v");
+  await expect(box).toHaveValue("The live words.");
+  await expect(panel.getByRole("button", { name: "Dictate" })).toBeVisible();
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toContainText("The live words.");
+
+  // Closed and opened again, the chat does not start listening by itself.
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.keyboard.press("ControlOrMeta+Alt+j");
+  await expect(box).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Dictate" })).toBeVisible();
+  expect(live).toHaveLength(1);
+});
+
+test("a chat closed while the microphone starts leaves it off", async ({ page, request }) => {
+  const id = await addOpenAI(request);
+  await request.put("/api/ai/dictation", { data: { source: { kind: "connection", connectionId: id, model: "whisper-1" }, language: "document" } });
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const real = devices.getUserMedia.bind(devices);
+    const state = window as unknown as { asked: number; allow: () => void; tracks: MediaStreamTrack[] };
+    state.asked = 0;
+    state.tracks = [];
+    const allowed = new Promise<void>((done) => { state.allow = done; });
+    devices.getUserMedia = async (constraints) => {
+      state.asked++;
+      await allowed;
+      const stream = await real(constraints);
+      state.tracks.push(...stream.getTracks());
+      return stream;
+    };
+  });
+  const panel = await openChat(page);
+  // Pressed twice before the microphone is ready, it is asked for once.
+  await page.keyboard.press("ControlOrMeta+Alt+v");
+  await page.keyboard.press("ControlOrMeta+Alt+v");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { tracks: MediaStreamTrack[] }).tracks.map(({ readyState }) => readyState))).toEqual(["ended"]);
+  expect(await page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(1);
+});
+
 test("explains a microphone the page may not use", async ({ page, request }) => {
   const id = await addOpenAI(request);
   await request.put("/api/ai/dictation", { data: { source: { kind: "connection", connectionId: id, model: "whisper-1" }, language: "document" } });

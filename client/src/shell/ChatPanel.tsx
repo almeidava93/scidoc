@@ -17,6 +17,7 @@ import { type ChatStarter, emptyStarters, manuscriptStarters, selectionStarters 
 import { Icon } from "./Icon.tsx";
 import { documentField } from "../../../shared/document-fields.ts";
 import { Markdown } from "./Markdown.tsx";
+import { mod } from "./MenuBar.tsx";
 
 /**
  * AI → Chat with AI: the one place to work with AI on the manuscript, beside the editor. Like the chat assistants
@@ -268,10 +269,14 @@ function where(editor: Editor) {
   return { empty: !doc.textContent.trim(), selected: selection.empty ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", " ")) };
 }
 
-export function ChatPanel({ editor, chat, language, onClose, onConnections, onUsage, onDictation }: {
+/** What a shortcut asks of the chat: to put the cursor in the message box, or to start or end dictation. */
+export type ChatRequest = "focus" | "dictate";
+
+export function ChatPanel({ editor, chat, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation }: {
   editor: Editor; chat: AIChat;
   /** The manuscript's language tag, which dictation follows unless its settings say otherwise. */
   language: string;
+  request: ChatRequest | null; onRequestDone: () => void;
   onClose: () => void; onConnections: () => void; onUsage: () => void; onDictation: () => void;
 }) {
   const [view, setView] = useState<"chat" | "history">("chat");
@@ -296,6 +301,8 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
   /** The dictation under way, and the box as it was before it: live words go in between `start` and `end`. */
   const recording = useRef<{ dictation: Dictation; before: string; start: number; end: number; text: string; status: string | null } | null>(null);
   const transcribing = useRef<Dictation | null>(null);
+  /** The dictation being started, before it records; null when none is, or it is no longer wanted. */
+  const starting = useRef<object | null>(null);
   const suggestions = useEditorState({ editor, selector: ({ editor }) => editor ? chatSuggestions(editor) : new Map<string, ListedSuggestion>(), equalityFn: sameSuggestions });
   const context = useEditorState({ editor, selector: ({ editor }) => where(editor),
     equalityFn: (a, b) => Boolean(b) && a.empty === b?.empty && a.selected === b?.selected });
@@ -400,13 +407,40 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
     }, 100);
     return () => window.clearInterval(timer);
   }, [dictation?.phase]);
-  // Closing the chat stops the microphone and drops the recording.
+  // Closing the chat stops the microphone and drops the recording, also one still starting.
   useEffect(() => () => {
+    starting.current = null;
     recording.current?.dictation.cancel();
     transcribing.current?.cancel();
   }, []);
 
+  // A shortcut, also with the chat already open and the focus elsewhere. From the history, the box takes the focus
+  // when it is back.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once for each request.
+  useEffect(() => {
+    if (!request) return;
+    onRequestDone();
+    setView("chat");
+    input.current?.focus();
+    if (request !== "dictate") return;
+    if (recording.current) void finishDictation();
+    else if (!transcribing.current) void startDictation();
+  }, [request]);
+
   async function startDictation() {
+    // One at a time: the microphone takes a moment to start.
+    if (starting.current) return;
+    const attempt = {};
+    starting.current = attempt;
+    try {
+      await beginDictation(() => starting.current === attempt);
+    } finally {
+      if (starting.current === attempt) starting.current = null;
+    }
+  }
+
+  /** Starts recording, unless `wanted` says the author has left meanwhile. */
+  async function beginDictation(wanted: () => boolean) {
     setDictationError(null);
     let state: DictationState;
     try {
@@ -415,6 +449,7 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
       setDictationError(error as DictationError);
       return;
     }
+    if (!wanted()) return;
     if (!state.settings.source) { onDictation(); return; }
     const box = input.current;
     const before = box?.value ?? draft;
@@ -435,6 +470,7 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
         },
         onLimit: () => void finishDictation(),
       });
+      if (!wanted()) { started.cancel(); return; }
       recording.current = { dictation: started, before, start, end, text: "", status: null };
       setDictation({ phase: "recording", seconds: 0, level: 0, status: null });
     } catch (error) {
@@ -491,7 +527,8 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
 
   async function send(text: string, quoted: ChatQuote[] = quotes) {
     const message = composeMessage(quoted, text);
-    if (!message.trim() || chat.busy) return;
+    // Not while dictating: the words so far may still change, and more would arrive after the message left.
+    if (!message.trim() || chat.busy || dictation) return;
     setDraft("");
     setQuotes([]);
     const sent = await chat.send(message);
@@ -679,11 +716,11 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
               {dictation
                 ? <button type="button" className="icon-button chat-icon-button" aria-label="Cancel dictation" title="Cancel (Esc)"
                     onClick={cancelDictation}><Icon name="close" size={16} /></button>
-                : <button type="button" className="icon-button chat-icon-button chat-mic" aria-label="Dictate" title="Dictate: speak your message"
+                : <button type="button" className="icon-button chat-icon-button chat-mic" aria-label="Dictate" title={`Dictate: speak your message (${mod}Alt+V)`}
                     onClick={() => void startDictation()}><Icon name="mic" size={17} /></button>}
               {/* Distinct keys: reusing one button would turn Stop into Send mid-click, and send the message again. */}
               {dictation?.phase === "recording"
-                ? <button key="done" type="button" className="chat-send chat-dictation-done" aria-label="Stop and transcribe" title="Stop and transcribe"
+                ? <button key="done" type="button" className="chat-send chat-dictation-done" aria-label="Stop and transcribe" title={`Stop and transcribe (${mod}Alt+V)`}
                     onClick={() => void finishDictation()}><Icon name="check" size={16} /></button>
                 : chat.busy
                 ? <button key="stop" type="button" className="chat-send chat-stop" aria-label="Stop" title="Stop" onClick={chat.stop}><Icon name="stop" size={16} /></button>
