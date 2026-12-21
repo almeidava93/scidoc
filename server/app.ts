@@ -6,6 +6,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { once } from "node:events";
 import { manuscriptRoute } from "./manuscript.ts";
 import { pubmedRoute } from "./pubmed.ts";
+import { preprintRoute } from "./preprints.ts";
 import { doiRoute } from "./doi.ts";
 import { webpageRoute } from "./webpage.ts";
 import { reportRoute } from "./report.ts";
@@ -135,6 +136,10 @@ export async function startServer(options: {
       }
       if (url && url.pathname === "/api/references/doi") {
         void doiRoute(request, response, url.searchParams.get("q") ?? "");
+        return;
+      }
+      if (url && url.pathname === "/api/references/preprints") {
+        void preprintRoute(request, response, url.searchParams.get("q") ?? "", url.searchParams.get("servers") ?? "");
         return;
       }
       if (url && url.pathname === "/api/references/pubmed") {

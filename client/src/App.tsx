@@ -939,7 +939,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         </div>
       </header>
       {editor && <Toolbar editor={editor} disabled={saving && !autosave} citationStyle={citationStyle}
-        onCitationStyle={(style) => updateField("citationStyle", style)} openReferences={() => openPanel("references")}
+        openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
         openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
       {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
@@ -1002,7 +1002,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         void openProject(event.target.files?.[0]);
         event.target.value = "";
       }} />
-      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
+      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} citationStyle={citationStyle}
+        onCitationStyle={(style) => updateField("citationStyle", style)} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
         target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {panel === "versions" && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}

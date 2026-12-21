@@ -69,8 +69,22 @@ async function stableKey(entry: z.infer<typeof item>) {
   return `ref:${Array.from(new Uint8Array(hash).slice(0, 12), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/**
+ * The kind of bibliography in pasted text, as a file name importBibliography reads: BibTeX, RIS, CSL JSON,
+ * PubMed or EndNote XML. Undefined when it is none of them.
+ */
+export function pastedFormat(text: string) {
+  const start = text.trimStart();
+  if (/^@\w+\s*[{(]/u.test(start) || /^%.*\n\s*@\w+\s*[{(]/u.test(start)) return "pasted.bib";
+  if (/^TY {2}- /mu.test(start)) return "pasted.ris";
+  if (/^PMID- /mu.test(start)) return "pasted.nbib";
+  if (start.startsWith("[") || start.startsWith("{")) return "pasted.json";
+  if (start.startsWith("<")) return "pasted.xml";
+}
+
 export async function importBibliography(source: string, filename: string, existing: Reference[]) {
   const warnings = new Set<string>();
+  let duplicates = 0;
   const records = recordsFrom(source, filename, warnings);
   if (!records.length && !warnings.size) throw new Error("This file contains no bibliography entries.");
   const added: Reference[] = [];
@@ -89,10 +103,11 @@ export async function importBibliography(source: string, filename: string, exist
     const candidate = { ...entry, id };
     const duplicate = duplicateReference(existing, candidate) ?? duplicateReference(added, candidate);
     if (duplicate) {
+      duplicates++;
       warnings.add(`${id}: ${id === duplicate.id ? "duplicate key" : "duplicate reference"}. Kept the existing entry.`);
       continue;
     }
     added.push(candidate);
   }
-  return { added, warnings: [...warnings] };
+  return { added, duplicates, warnings: [...warnings] };
 }

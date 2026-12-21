@@ -73,3 +73,6 @@ export function searchReferences(references: Reference[], query: string) {
     return terms.every((term) => text.includes(/^\d/u.test(term) ? ` ${term}` : term));
   });
 }
+
+/** Whether pasted text looks like BibTeX entries, rather than words to search for. */
+export const looksLikeBibTeX = (text: string) => /^\s*@\w+\s*[{(]/u.test(text) && text.includes(",");

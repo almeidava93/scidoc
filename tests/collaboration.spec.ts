@@ -87,11 +87,18 @@ test("synchronizes two live drafts and recovers the collaborative document after
     ]);
     await expect(right.getByRole("heading", { name: "Calibration draft" })).toBeVisible();
     await expect(left.getByRole("textbox", { name: "Abstract", exact: true })).toHaveValue("Edited together.");
-    await right.getByLabel("Citation style").selectOption("vancouver");
-    await expect(left.getByLabel("Citation style")).toHaveValue("vancouver");
+    // The citation style is set in the references drawer, and shown on the References button.
+    await right.getByRole("button", { name: "References", exact: true }).click();
+    await right.getByRole("dialog", { name: "Reference library" }).getByRole("tab", { name: /^Library/u }).click();
+    await right.getByRole("dialog", { name: "Reference library" }).getByLabel("Citation style").selectOption("vancouver");
+    await right.getByRole("dialog", { name: "Reference library" }).getByRole("button", { name: "Close" }).click();
+    await expect(left.getByRole("button", { name: "References", exact: true })).toContainText("Vancouver");
 
     await left.getByRole("button", { name: "References", exact: true }).click();
     const library = left.getByRole("dialog", { name: "Reference library" });
+    await library.getByRole("tab", { name: /^Library/u }).click();
+    await expect(library.getByLabel("Citation style")).toHaveValue("vancouver");
+    await library.getByRole("tab", { name: /Add references/u }).click();
     await library.getByLabel("Import bibliography").setInputFiles("fixtures/export/references.bib");
     await library.getByRole("checkbox", { name: /Sampling Strategies/ }).check();
     await library.getByRole("button", { name: "Insert citation" }).click();
