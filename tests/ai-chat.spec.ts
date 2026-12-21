@@ -20,6 +20,8 @@ type Request = { system: string; cached: boolean; tools: boolean; messages: { ro
 const words = (content: string) => content.replace(/^(?:<(manuscript|context)>[\s\S]*?<\/\1>\n\n)+/u, "");
 const requests: Request[] = [];
 let rejected = 0;
+/** While set, the fake model waits for it before each response, so a test can act during an answer. */
+let gate: Promise<void> | null = null;
 
 type Call = { name: string; input: Record<string, string> };
 function edits(messages: Request["messages"]) {
@@ -76,6 +78,9 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
       { name: "propose_edit", input: { field: "keywords", original: "drift", replacement: "bias", reason: "Wrong." } },
       { name: "insert_text", input: { field: "abstract", text: "Another abstract.", reason: "Wrong." } },
     ] };
+  }
+  if (latest.startsWith("Read the abstract.")) {
+    return afterTools ? { text: "Read it.", calls: [] } : { text: "", calls: [{ name: "get_metadata", input: {} }] };
   }
   if (latest.startsWith("Name it.")) {
     return afterTools ? { text: "A title.", calls: [] }
@@ -236,6 +241,7 @@ test.beforeAll(async () => {
       messages: messages.map(({ role, content }) => ({ role, content })) };
     // Record arrival before delaying the response. A cancelled request can finish during a later test.
     requests.push(seen);
+    if (gate) await gate;
     if (words(seen.messages.at(-1)?.content ?? "").startsWith("SLOW")) await new Promise((done) => setTimeout(done, 4000));
     // A step that fails once a tool has run: the answer stops early and keeps what the tools did.
     if (seen.messages.at(-1)?.content.startsWith("[result") && seen.messages.some(({ content }) => words(content).startsWith("Fail midway."))
@@ -332,6 +338,7 @@ test.beforeEach(async ({ request }) => {
   await rm(`${workspace}/comments.json`, { force: true });
   await rm(`${workspace}/ai-usage.json`, { force: true });
   await rm(`${workspace}/chats`, { recursive: true, force: true });
+  gate = null;
   requests.length = 0;
   openAIRequests.length = 0;
   rejected = 0;
@@ -841,6 +848,63 @@ test("proposes changes to the title and abstract, shown under them, to accept or
   expect(told).toContain("Your answer 2, edit 1: ignored.");
   await page.getByRole("list", { name: "Suggested changes to the title" }).getByRole("button", { name: "Accept" }).click();
   await expect(title).toHaveValue("Drift in multi-site studies");
+});
+
+test("the model sees the title and abstract as they are now, changed during its answer or between messages", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const title = page.getByRole("textbox", { name: "Title" });
+  const abstract = page.getByRole("textbox", { name: "Abstract" });
+  const answers = panel.getByRole("listitem", { name: "AI answer" });
+  const last = (start: string) => [...(requests.at(-1)?.messages ?? [])].reverse().find(({ content }) => content.startsWith(start))?.content ?? "";
+  /** Sends a message, and does something before the model responds to it. */
+  const during = async (message: string, work: () => Promise<void>) => {
+    let release = () => {};
+    gate = new Promise((done) => { release = done; });
+    const before = requests.length;
+    try {
+      await say(panel, message);
+      await expect.poll(() => requests.length).toBe(before + 1);
+      await work();
+    } finally {
+      gate = null;
+      release();
+    }
+  };
+  await say(panel, "Sharpen the title and abstract.");
+  await expect(answers).toHaveCount(1);
+
+  // A suggestion accepted and a field edited while the model works: its tool reads both as they are now.
+  await during("Read the abstract.", async () => {
+    await page.getByRole("list", { name: "Suggested changes to the abstract" }).getByRole("button", { name: "Accept" }).click();
+    await expect(abstract).toHaveValue("We measured drift at three hospital sites.");
+    await title.fill("Drift in hospitals");
+  });
+  await expect(answers).toHaveCount(2);
+  expect(last("[result")).toContain("Title: Drift in hospitals\n");
+  expect(last("[result")).toContain("Abstract: We measured drift at three hospital sites.\n");
+  expect(last("[result")).toContain("7 in the abstract, 3 in the title.");
+
+  // It has read them, so the next message does not report them; an edit made during that answer, unread, comes with the one after.
+  await during("Carry on.", async () => { await abstract.fill("We measured drift at four sites."); });
+  await expect(answers).toHaveCount(3);
+  expect(last("<context>")).not.toContain("changed since you last saw it");
+  await say(panel, "And now?");
+  await expect(answers).toHaveCount(4);
+  expect(last("<context>")).toContain("The abstract changed since you last saw it");
+  expect(last("<context>")).toContain("Now: “We measured drift at four sites.”");
+  expect(last("<context>")).not.toContain("The title changed");
+
+  // Edited between messages, each is told once.
+  await title.fill("Drift at four sites");
+  await abstract.fill("");
+  await say(panel, "What changed?");
+  await expect(answers).toHaveCount(5);
+  expect(last("<context>")).toContain("The title changed since you last saw it");
+  expect(last("<context>")).toContain("Now: “Drift at four sites”");
+  expect(last("<context>")).toMatch(/The abstract changed since you last saw it .* It is now empty\./u);
+  await say(panel, "Once more.");
+  await expect(answers).toHaveCount(6);
+  expect(last("<context>")).not.toContain("changed since you last saw it");
 });
 
 test("the model under the box follows the default connection, and switches connection and model from the chat", async ({ page, request }) => {

@@ -1,3 +1,4 @@
+import { manuscriptFields } from "../../../shared/document-fields.ts";
 import type { BlockText } from "./agentTools.ts";
 
 /**
@@ -65,6 +66,19 @@ const shown = (text: string) => {
   if (text.startsWith("[figure] ")) return `its caption: “${clip(oneLine(text.slice(9)), 300)}”`;
   return `“${clip(oneLine(text.replace(/^\[appendix\] /u, "")), 400)}”`;
 };
+
+/** The plain-text fields beside the main text, such as the title and the abstract, by id. */
+export type FieldValues = Record<string, string>;
+
+/** The fields that differ from what the model last saw of them, as it is told, or "" when none do. */
+export function describeFieldChanges(before: FieldValues, after: FieldValues) {
+  return manuscriptFields.flatMap(({ id, name, kind }) => {
+    const now = after[id] ?? "";
+    if (kind !== "plain" || (before[id] ?? "") === now) return [];
+    return [`The ${name.toLowerCase()} changed since you last saw it (the author's edit, or an edit of yours they accepted). ${
+      now.trim() ? `Now: “${clip(oneLine(now), 400)}” Read it again with get_metadata before proposing edits to it.` : "It is now empty."}`];
+  }).join("\n");
+}
 
 /** The changes as the model is told them, or "" when the text is as it left it. */
 export function describeChanges(before: BlockText[], after: BlockText[]) {
