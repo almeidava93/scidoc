@@ -20,6 +20,7 @@ import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
 import { chatsRoute } from "./chats.ts";
 import { aiRoute } from "./ai/route.ts";
+import { attachLiveDictation } from "./ai/speech-live.ts";
 import { proofingRoute, stopLanguageTool } from "./languagetool.ts";
 import { proofingInstall } from "./proofing-install.ts";
 import { createWriteQueue } from "./write-queue.ts";
@@ -72,6 +73,7 @@ export async function startServer(options: {
     const handleChats = chatsRoute(() => workspacePath, origin, enqueue);
     const handleProofing = proofingRoute(origin);
     const handleAI = aiRoute(origin, () => workspacePath, enqueue);
+    attachLiveDictation(server, origin, authorized, () => workspacePath, enqueue);
     const serve = await options.frontend(server, origin);
     server.on("request", (request, response) => {
       if (request.headers.host !== address || !authorized(request)) {

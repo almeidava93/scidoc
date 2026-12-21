@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Entry } from "@napi-rs/keyring";
 import { z } from "zod";
+import { dictationSettings } from "../../shared/speech.ts";
 
 /**
  * AI connections: which provider, endpoint, and model SciDoc may send text to.
@@ -71,6 +72,8 @@ const settingsFile = z.object({
   version: z.literal(1),
   defaultId: z.string().nullable().default(null),
   connections: z.array(savedConnection).default([]),
+  /** Where dictation in the chat sends audio; see shared/speech.ts. Saved settings from before dictation have none. */
+  dictation: dictationSettings.default({ source: null, language: "document", live: true }),
 });
 type Settings = z.infer<typeof settingsFile>;
 
@@ -124,7 +127,7 @@ export async function loadSettings(): Promise<Settings> {
   try {
     return settingsFile.parse(JSON.parse(await readFile(settingsPath(), "utf8")));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, defaultId: null, connections: [] };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, defaultId: null, connections: [], dictation: { source: null, language: "document", live: true } };
     throw new Error(`SciDoc could not read ${settingsPath()}: ${error instanceof Error ? error.message : error}`);
   }
 }
@@ -326,6 +329,8 @@ export async function removeConnection(id: string) {
     if (settings.connections.length === before) throw new NotFound();
     forgetSecret(id);
     if (settings.defaultId === id) settings.defaultId = settings.connections[0]?.id ?? null;
+    // Dictation stops using it too.
+    if (settings.dictation.source?.kind === "connection" && settings.dictation.source.connectionId === id) settings.dictation.source = null;
   });
 }
 

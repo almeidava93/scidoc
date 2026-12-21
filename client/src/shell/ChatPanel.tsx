@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatSummary } from "../../../shared/chats.ts";
+import { whisperLanguage } from "../../../shared/speech.ts";
 import { countWords } from "../wordCount.ts";
 import {
   acceptAISuggestion, connectionPrice, defaultAIConnection, drawAddition, formatCost, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
@@ -9,6 +10,7 @@ import {
 } from "./aiCheck.ts";
 import { type AIChat, type ChatEdit, type ChatEstimate, type ChatMessage, chatAnswerTokens } from "./aiChat.ts";
 import { chatTitle } from "./chatHistory.ts";
+import { Dictation, DictationError, type DictationState, dictationCall, formatSeconds, insertDictation } from "./dictation.ts";
 import { type ChatQuote, composeMessage, maxQuote, splitQuotes } from "./chatQuotes.ts";
 import { type ChatStarter, emptyStarters, manuscriptStarters, selectionStarters } from "./chatStarters.ts";
 import { Icon } from "./Icon.tsx";
@@ -263,9 +265,11 @@ function where(editor: Editor) {
   return { empty: !doc.textContent.trim(), selected: selection.empty ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", " ")) };
 }
 
-export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
+export function ChatPanel({ editor, chat, language, onClose, onConnections, onUsage, onDictation }: {
   editor: Editor; chat: AIChat;
-  onClose: () => void; onConnections: () => void; onUsage: () => void;
+  /** The manuscript's language tag, which dictation follows unless its settings say otherwise. */
+  language: string;
+  onClose: () => void; onConnections: () => void; onUsage: () => void; onDictation: () => void;
 }) {
   const [view, setView] = useState<"chat" | "history">("chat");
   const [menu, setMenu] = useState(false);
@@ -283,6 +287,12 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLOListElement>(null);
+  /** Dictation: recording, then transcribing; null when idle. A status while recording is a live model loading. */
+  const [dictation, setDictation] = useState<{ phase: "recording"; seconds: number; level: number; status: string | null } | { phase: "transcribing"; status: string } | null>(null);
+  const [dictationError, setDictationError] = useState<DictationError | null>(null);
+  /** The dictation under way, and the box as it was before it: live words go in between `start` and `end`. */
+  const recording = useRef<{ dictation: Dictation; before: string; start: number; end: number; text: string; status: string | null } | null>(null);
+  const transcribing = useRef<Dictation | null>(null);
   const suggestions = useEditorState({ editor, selector: ({ editor }) => editor ? chatSuggestions(editor) : new Map<string, ListedSuggestion>(), equalityFn: sameSuggestions });
   const context = useEditorState({ editor, selector: ({ editor }) => where(editor),
     equalityFn: (a, b) => Boolean(b) && a.empty === b?.empty && a.selected === b?.selected });
@@ -366,6 +376,104 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
     return () => window.removeEventListener("pointerdown", close);
   }, [menu]);
 
+  // The timer and the meter follow the recording.
+  useEffect(() => {
+    if (dictation?.phase !== "recording") return;
+    const timer = window.setInterval(() => {
+      const current = recording.current;
+      if (current) setDictation({ phase: "recording", seconds: current.dictation.seconds, level: current.dictation.level(), status: current.status });
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [dictation?.phase]);
+  // Closing the chat stops the microphone and drops the recording.
+  useEffect(() => () => {
+    recording.current?.dictation.cancel();
+    transcribing.current?.cancel();
+  }, []);
+
+  async function startDictation() {
+    setDictationError(null);
+    let state: DictationState;
+    try {
+      state = await dictationCall("/api/ai/dictation");
+    } catch (error) {
+      setDictationError(error as DictationError);
+      return;
+    }
+    if (!state.settings.source) { onDictation(); return; }
+    const box = input.current;
+    const before = box?.value ?? draft;
+    const start = box?.selectionStart ?? before.length;
+    const end = box?.selectionEnd ?? before.length;
+    const show = (text: string) => {
+      const current = recording.current ?? finishing.current;
+      if (!current) return;
+      current.text = text;
+      setDraft(insertDictation(before, start, end, text).value);
+    };
+    try {
+      const started = await Dictation.start(state, whisperLanguage(state.settings.language, language), {
+        onText: show,
+        onStatus: (status) => {
+          if (recording.current) recording.current.status = status;
+          else if (transcribing.current && status) setDictation({ phase: "transcribing", status });
+        },
+        onLimit: () => void finishDictation(),
+      });
+      recording.current = { dictation: started, before, start, end, text: "", status: null };
+      setDictation({ phase: "recording", seconds: 0, level: 0, status: null });
+    } catch (error) {
+      setDictationError(error instanceof DictationError ? error : new DictationError(String(error)));
+    }
+  }
+
+  /** The dictation being finished, so live words that arrive late still reach the box. */
+  const finishing = useRef<NonNullable<typeof recording.current> | null>(null);
+
+  async function finishDictation() {
+    const current = recording.current;
+    if (!current) return;
+    recording.current = null;
+    finishing.current = current;
+    transcribing.current = current.dictation;
+    setDictation({ phase: "transcribing", status: current.dictation.live ? "Finishing the transcription…" : "Preparing the recording…" });
+    const put = (text: string) => {
+      const result = insertDictation(current.before, Math.min(current.start, current.before.length), Math.min(current.end, current.before.length), text);
+      setDraft(result.value);
+      window.requestAnimationFrame(() => {
+        input.current?.focus();
+        input.current?.setSelectionRange(result.caret, result.caret);
+      });
+    };
+    try {
+      const text = await current.dictation.finish();
+      if (!text) throw new DictationError("No speech was heard. Try again, closer to the microphone.");
+      put(text);
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
+      // Words already shown live stay in the box.
+      if (current.text) put(current.text);
+      else setDraft(current.before);
+      setDictationError(error instanceof DictationError ? error : new DictationError((error as Error).message));
+    } finally {
+      if (transcribing.current === current.dictation) transcribing.current = null;
+      if (finishing.current === current) finishing.current = null;
+      setDictation(null);
+    }
+  }
+
+  function cancelDictation() {
+    const current = recording.current ?? finishing.current;
+    recording.current = null;
+    finishing.current = null;
+    current?.dictation.cancel();
+    transcribing.current = null;
+    // The box goes back to what it was before the author spoke.
+    if (current) setDraft(current.before);
+    setDictation(null);
+    input.current?.focus();
+  }
+
   async function send(text: string, quoted: ChatQuote[] = quotes) {
     const message = composeMessage(quoted, text);
     if (!message.trim() || chat.busy) return;
@@ -441,7 +549,8 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        if (picked) setPicked(null);
+        if (dictation) cancelDictation();
+        else if (picked) setPicked(null);
         else if (menu) setMenu(false);
         else if (view === "history") setView("chat");
         else onClose();
@@ -480,6 +589,7 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
             title="Connections and usage" onClick={() => setMenu((open) => !open)}><Icon name="more" /></button>
           {menu && <div className="chat-menu" role="menu">
             <button type="button" role="menuitem" className="chat-menu-item" onClick={() => { setMenu(false); onConnections(); }}>AI connections…</button>
+            <button type="button" role="menuitem" className="chat-menu-item" onClick={() => { setMenu(false); onDictation(); }}>Dictation…</button>
             <button type="button" role="menuitem" className="chat-menu-item" onClick={() => { setMenu(false); onUsage(); }}>AI usage in this document…</button>
           </div>}
         </span>
@@ -533,19 +643,41 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
               ))}
             </ul>}
             <label className="visually-hidden" htmlFor="chat-input">Message</label>
-            <textarea id="chat-input" ref={input} value={draft} rows={1} maxLength={20_000}
+            <textarea id="chat-input" ref={input} value={draft} rows={1} maxLength={20_000} readOnly={dictation !== null}
               placeholder={quotes.length ? "Anything else to add…" : context.empty ? "Describe what you want to write…" : "Ask anything about your manuscript…"}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={sendOnEnter} />
             <div className="chat-box-row">
-              <span className="chat-model">{price ? price.model : price === null
-                ? <button type="button" className="link-button" onClick={onConnections}>Add an AI connection</button> : ""}</span>
+              {dictation
+                ? <span className="chat-dictation" role="status">
+                    {dictation.phase === "recording"
+                      ? <>
+                          <span className="chat-dictation-dot" aria-hidden="true" />
+                          <span className="chat-dictation-text">{dictation.status ?? "Listening…"} {formatSeconds(dictation.seconds)}</span>
+                          <span className="chat-dictation-meter" aria-hidden="true"><span className="chat-dictation-level" style={{ transform: `scaleX(${dictation.level})` }} /></span>
+                        </>
+                      : <span className="chat-dictation-text">{dictation.status}</span>}
+                  </span>
+                : <span className="chat-model">{price ? price.model : price === null
+                    ? <button type="button" className="link-button" onClick={onConnections}>Add an AI connection</button> : ""}</span>}
+              {dictation
+                ? <button type="button" className="icon-button chat-icon-button" aria-label="Cancel dictation" title="Cancel (Esc)"
+                    onClick={cancelDictation}><Icon name="close" size={16} /></button>
+                : <button type="button" className="icon-button chat-icon-button chat-mic" aria-label="Dictate" title="Dictate: speak your message"
+                    onClick={() => void startDictation()}><Icon name="mic" size={17} /></button>}
               {/* Distinct keys: reusing one button would turn Stop into Send mid-click, and send the message again. */}
-              {chat.busy
+              {dictation?.phase === "recording"
+                ? <button key="done" type="button" className="chat-send chat-dictation-done" aria-label="Stop and transcribe" title="Stop and transcribe"
+                    onClick={() => void finishDictation()}><Icon name="check" size={16} /></button>
+                : chat.busy
                 ? <button key="stop" type="button" className="chat-send chat-stop" aria-label="Stop" title="Stop" onClick={chat.stop}><Icon name="stop" size={16} /></button>
                 : <button key="send" type="submit" className="chat-send" aria-label="Send" title="Send (Enter)" disabled={!composeMessage(quotes, draft).trim()}><Icon name="send" size={16} /></button>}
             </div>
           </div>
+          {dictationError && <p role="alert" className="chat-note chat-warning">
+            {dictationError.message}
+            {dictationError.needsSettings && <> <button type="button" className="link-button" onClick={onDictation}>Dictation settings…</button></>}
+          </p>}
           <p className="chat-footnote">
             {estimate && <span className="chat-estimate">About {numbers.format(estimate.tokens)} tokens to send
               {chat.messages.length ? `, ${numbers.format(estimate.fresh)} of them new` : ""}

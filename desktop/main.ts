@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { cp, readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, session, shell, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, session, shell, systemPreferences, utilityProcess } from "electron";
 
 import { registerUpdates, finishQuit, cancelRestart } from "./updates.ts";
 import { registerFiles, requestOpen } from "./files.ts";
@@ -23,8 +23,24 @@ function failed(error: unknown) {
 
 function configureSession() {
   const client = session.defaultSession;
-  client.setPermissionRequestHandler((_web, _permission, reply) => reply(false));
-  client.setPermissionCheckHandler(() => false);
+  // The one permission SciDoc's page may have is the microphone, for dictation in the AI chat. Cameras, screens and
+  // everything else are refused, as are requests from any other page.
+  const ours = (url: string | undefined) => {
+    try {
+      return Boolean(url) && new URL(url as string).origin === origin;
+    } catch {
+      return false;
+    }
+  };
+  client.setPermissionRequestHandler((_web, permission, reply, details) => {
+    const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? [];
+    if (permission !== "media" || !ours(details.requestingUrl) || !types.length || types.some((type) => type !== "audio")) return reply(false);
+    // macOS asks the user once, then remembers the answer in System Settings → Privacy & Security → Microphone.
+    if (process.platform === "darwin") void systemPreferences.askForMediaAccess("microphone").then(reply, () => reply(false));
+    else reply(true);
+  });
+  client.setPermissionCheckHandler((_web, permission, requestingOrigin, details) =>
+    permission === "media" && ours(requestingOrigin) && (details as { mediaType?: string }).mediaType === "audio");
   client.webRequest.onBeforeSendHeaders((request, reply) => {
     const url = new URL(request.url);
     if (url.origin === origin || url.origin === origin.replace("http:", "ws:")) {
