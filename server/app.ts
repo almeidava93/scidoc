@@ -74,7 +74,9 @@ export async function startServer(options: {
     const handleProofing = proofingRoute(origin);
     const handleAI = aiRoute(origin, () => workspacePath, enqueue);
     attachLiveDictation(server, origin, authorized, () => workspacePath, enqueue);
-    const serve = await options.frontend(server, origin);
+    // The port is already open: handle requests now, or one that comes while the frontend starts would never be
+    // answered. Only those for the frontend wait for it.
+    const frontend = options.frontend(server, origin);
     server.on("request", (request, response) => {
       if (request.headers.host !== address || !authorized(request)) {
         response.writeHead(403).end("Use SciDoc's local address.");
@@ -171,9 +173,10 @@ export async function startServer(options: {
         return;
       }
 
-      serve(request, response);
+      frontend.then((serve) => serve(request, response), () => response.writeHead(503).end());
     });
 
+    await frontend;
     return {
       origin, workspace: () => workspacePath,
       async close() {
