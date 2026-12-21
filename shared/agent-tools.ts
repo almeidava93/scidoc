@@ -49,10 +49,15 @@ export const agentTools: ToolDefinition[] = [
   { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",
     parameters: object({ include_resolved: boolean("Also list resolved threads.") }, []) },
   // Acting: everything is a proposal for the author.
-  { name: "propose_edit", description: "Propose one change to the text. It appears in the manuscript as a suggestion the author accepts or ignores. The result says whether it was placed; if its text was not found, read the text again and retry with an exact quote.",
+  { name: "propose_edit", description: "Propose one change to the text. It appears in the manuscript as a suggestion the author accepts or ignores. The result says whether it was placed; if its text was not found, read the text again and retry with an exact quote. The replacement can add formatting, citations, cross-references, maths and footnotes, written as in insert_text.",
     parameters: object({
       original: text("The exact text to replace, copied character for character from the text as it is now, without paragraph numbers, long enough to appear only once."),
-      replacement: text("The text to put in its place; empty to delete it."),
+      replacement: text([
+        "The text to put in its place; empty to delete it.",
+        "Keep the citation and cross-reference labels the original has, such as (Silva, 2021) or Table 2, exactly as written and in the same order, so they stay linked.",
+        "To add new ones, write them as in insert_text: a cross-reference as [[Table 2]], [[Section 2.1]] or [[Appendix B]] with a label from get_outline, a citation as [@id] with an id from get_references, never as plain words.",
+        "Also **bold**, *italic*, ^superscript^, ~subscript~, $maths$ and ^[a footnote].",
+      ].join(" ")),
       reason: text("Why, in a short sentence."),
       paragraph,
     }, ["original", "replacement", "reason"]) },
@@ -67,7 +72,7 @@ export const agentTools: ToolDefinition[] = [
         "For merged cells, write the table in HTML instead: <table> with <caption>, <tr>, <th> for header cells (across the top or down the side) and <td>, with colspan and rowspan; only these tags and <b>, <i>, <sup>, <sub>, <code> and <br> inside cells are read.",
         "Maths: $x^2$ inline, or an equation on its own between $$ lines.",
         "Citations: [@id] or [@id, p. 4; @other-id], with ids from get_references; never invent one.",
-        "Cross-references: [[Figure 1]], [[Table 2]] or [[Section 2.1]], with labels from get_outline. Footnotes: ^[the note].",
+        "Cross-references: [[Figure 1]], [[Table 2]], [[Section 2.1]] or [[Appendix B]], with labels from get_outline. Footnotes: ^[the note].",
       ].join(" ")),
       after: integer("Optional: the number of the paragraph (¶) to add the text after, from your latest reading; after a section's heading puts it at the start of that section, after its last paragraph at the end. 0 adds it at the very start. Leave it out to add it at the end of the main text, before any appendix."),
       reason: text("Why, in a short sentence."),

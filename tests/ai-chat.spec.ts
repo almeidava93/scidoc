@@ -80,6 +80,13 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
     ] };
   }
   if (latest.startsWith("Format it.")) return { text: markdownAnswer, calls: [] };
+  if (latest.startsWith("Link the methods.")) {
+    return afterTools ? { text: "Linked.", calls: [] } : { text: "", calls: [
+      { name: "propose_edit", input: { original: "The results were consistent across sites.", reason: "Link it.",
+        replacement: "The results were *consistent* across sites, as [[Section 2]] and [@zylberfeld2021] show." } },
+      { name: "propose_edit", input: { original: "sets out the question", replacement: "sets out the question ([[Appendix Z]])", reason: "Wrong." } },
+    ] };
+  }
   if (latest.startsWith("Draft the introduction.")) {
     return afterTools ? { text: "Here is a first draft.", calls: [] } : { text: "", calls: [{ name: "insert_text", input: {
       text: "# 1 Introduction\n\nDrift is a known problem\nin multi-site studies.\n\n## Aims\n\nWe ask how large it is.", reason: "A first draft." } }] };
@@ -920,6 +927,29 @@ test("drafts new sections in an empty manuscript as a suggested addition the aut
   await expect(editor.getByRole("heading")).toHaveText(["1 Introduction", "1.1 Aims"]);
   await expect(editor.locator("p").first()).toHaveText("Drift is a known problem in multi-site studies.");
   await expect(card).toContainText("Accepted");
+});
+
+test("an edit to existing text can add a cross-reference, a citation and formatting, linked once accepted", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Link the methods.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Linked.");
+  // A label that doesn't exist is refused, with the reason, so the model can fix it.
+  const results = requests[1].messages.at(-1)?.content ?? "";
+  expect(results).toContain("Placed as suggested edit 1");
+  expect(results).toContain("Not placed: There is nothing labelled “Appendix Z” to refer to.");
+  // The card shows the new text as it will read, not the Markdown it was written in.
+  const card = answer.getByRole("listitem", { name: /^Suggested edit/u });
+  await expect(card.locator("ins")).toHaveText("The results were consistent across sites, as Section 2 and (Zylberfeld, 2021) show.");
+
+  await card.getByRole("button", { name: "Accept" }).click();
+  const changed = editor.locator("p", { hasText: "The results were" });
+  await expect(changed).toContainText("as Section 2 and");
+  await expect(changed.locator("em")).toHaveText("consistent");
+  await expect(changed.locator("[data-cross-reference]")).toHaveAttribute("data-cross-reference", "sec-methods");
+  await expect(changed.locator("[data-citation], .citation")).toHaveCount(1);
+  await expect(changed).not.toContainText("[[");
 });
 
 test("adds new text after the paragraph the model names, only once the author accepts it", async ({ page, request }) => {

@@ -39,6 +39,12 @@ export type AISuggestion = {
    */
   insert?: true;
   blocks?: JSONContent[];
+  /**
+   * For a change to text whose replacement has formatting, citations, cross-references, maths or footnotes: the
+   * inline content of each piece of the replacement between the atoms the edit keeps (see insertMarkdown.ts).
+   * `replacement` is then the text as it will read.
+   */
+  inline?: JSONContent[][];
   labels?: Record<string, string>;
   citations?: string[];
 };
@@ -365,13 +371,37 @@ function applySuggestion(tr: Transaction, suggestion: AISuggestion) {
     return true;
   });
   const pieces = suggestion.replacement.split(placeholder);
-  if (pieces.length !== runs.length) return false;
+  if (pieces.length !== runs.length || (suggestion.inline && suggestion.inline.length !== runs.length)) return false;
   for (let index = runs.length - 1; index >= 0; index--) {
     const { from, to } = runs[index];
-    if (pieces[index]) tr.insertText(pieces[index], from, to);
+    const inline = suggestion.inline?.[index];
+    if (inline) {
+      // New text keeps the formatting of the text it replaces, such as italics, with its own on top.
+      const nodes = inlineNodes(doc, inline, from, to);
+      if (!nodes) return false;
+      if (nodes.length) tr.replaceWith(from, to, nodes);
+      else if (to > from) tr.delete(from, to);
+    } else if (pieces[index]) tr.insertText(pieces[index], from, to);
     else if (to > from) tr.delete(from, to);
   }
   return true;
+}
+
+/** Inline content as nodes, with the marks of the text at `from`; null when it doesn't fit a paragraph. */
+function inlineNodes(doc: DocumentNode, content: JSONContent[], from: number, to: number) {
+  const { schema } = doc.type;
+  const at = doc.nodeAt(from);
+  const around = at?.isText && from < to ? at.marks : doc.resolve(from).marks();
+  try {
+    const nodes = content.map((json) => {
+      const node = schema.nodeFromJSON(json);
+      return node.isText ? node.mark(around.reduce((set, mark) => mark.addToSet(set), node.marks)) : node;
+    });
+    schema.nodes.paragraph.create(null, nodes).check();
+    return nodes;
+  } catch {
+    return null;
+  }
 }
 
 /** Takes away the suggestions that match, without recording a decision: when the chat they came from is cleared, say. */

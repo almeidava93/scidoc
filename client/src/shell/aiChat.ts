@@ -7,13 +7,13 @@ import type { ChatSummary } from "../../../shared/chats.ts";
 import type { CitationItem, CitationStyle, Reference } from "../../../shared/manuscript.ts";
 import {
   type AdditionPreview, AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
-  insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
+  insertionPosition, listAISuggestions, onAISuggestionDecided, placeholder, removeAISuggestions, sectionAround, usageSummary,
 } from "./aiCheck.ts";
 import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
 import { describeChanges } from "./chatChanges.ts";
 import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "./chatHistory.ts";
 import { newCommentId } from "./comments.ts";
-import { describeInsertion, insertionNodes, type InsertContext, markdownInsertion } from "./insertMarkdown.ts";
+import { describeInsertion, insertionNodes, type InsertContext, markdownInline, markdownInsertion } from "./insertMarkdown.ts";
 import { getTargets } from "../structure.ts";
 import { formatCitations } from "../citation-format.ts";
 import type { JSONContent } from "@tiptap/core";
@@ -228,6 +228,36 @@ function findQuote(editor: Editor, quote: string, near: { from: number; to: numb
   return places.sort((a, b) => distance(a) - distance(b))[0] ?? null;
 }
 
+/**
+ * An edit whose replacement has formatting, citations, cross-references, maths or footnotes, written as in
+ * insert_text: each piece between the atoms it keeps parsed to inline content, and the replacement as it will read.
+ * Unchanged when it is plain text; a problem when it cites a reference or labels a target that doesn't exist.
+ */
+function withInlineMarkup(editor: Editor, suggestion: AISuggestion, references: Reference[], style: CitationStyle): AISuggestion | { problem: string } {
+  const context: InsertContext = {
+    references: new Set(references.map(({ id: referenceId }) => referenceId)),
+    targets: new Map(getTargets(editor).map((target) => [target.label.toLowerCase(), target.id])),
+  };
+  const parsed = suggestion.replacement.split(placeholder).map((piece) => markdownInline(piece, context));
+  const problems = [...new Set(parsed.flatMap(({ problems: found }) => found))];
+  if (problems.length) return { problem: problems.join(" ") };
+  if (!parsed.some(({ marked }) => marked)) return suggestion;
+  if (parsed.some(({ content }) => !insertionNodes(editor.schema, [{ type: "paragraph", ...(content.length && { content }) }]))) {
+    return { problem: "the replacement could not be turned into text. Simplify its formatting and try again." };
+  }
+  const labels: Record<string, string> = Object.assign({}, ...parsed.map(({ labels: found }) => found));
+  const cited = previewCitations(editor, [{ type: "paragraph", content: parsed.flatMap(({ content }) => content) }], references, style);
+  let citation = 0;
+  const reads = (nodes: JSONContent[]): string => nodes.map((node) => {
+    if (node.type === "text") return node.text ?? "";
+    if (node.type === "crossReference") return labels[String(node.attrs?.targetId)] ?? "";
+    if (node.type === "citation") return cited[citation++] ?? "";
+    if (node.type === "inlineMath") return String(node.attrs?.latex ?? "");
+    return "";
+  }).join("");
+  return { ...suggestion, replacement: parsed.map(({ content }) => reads(content)).join(placeholder), inline: parsed.map(({ content }) => content) };
+}
+
 /** What a tool gives back: text for the model, and for view_figure the figure's image. */
 type Outcome = { content: string; images?: ToolImage[] };
 
@@ -236,7 +266,7 @@ function toolRunner(editor: Editor, options: {
   act: Act; near: { from: number; to: number } | null; threads: CommentThread[]; connection: AIConnectionSummary;
   details: { title: string; abstract: string; authors: string; language: string; citationStyle: CitationStyle; references: Reference[] };
   model: () => string;
-  place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps";
+  place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps" | { problem: string };
   /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
   insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string>; citations: string[] },
     after: number | null) => number;
@@ -304,6 +334,10 @@ function toolRunner(editor: Editor, options: {
         if (placed === "overlaps") {
           missed++;
           return text("Not placed: it overlaps another edit you proposed in this answer. Combine them into one.");
+        }
+        if (typeof placed === "object") {
+          missed++;
+          return text(`Not placed: ${placed.problem}`);
         }
         options.did(`Suggested edit ${placed}`);
         return text(`Placed as suggested edit ${placed}, for the author to accept or ignore.`);
@@ -481,14 +515,17 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
         details: { title, abstract, authors, language, citationStyle, references },
         place: (edit, near) => {
           const editId = id("e");
-          const suggestion = editor.isDestroyed ? null : suggestionForEdit(editor, edit, {
+          const found = editor.isDestroyed ? null : suggestionForEdit(editor, edit, {
             chatEditId: editId, category: "chat", source, explanation: edit.reason || "Suggested in the chat.", near,
           });
-          if (!suggestion) return "missing";
+          if (!found) return "missing";
+          const suggestion = withInlineMarkup(editor, found, references, citationStyle);
+          if ("problem" in suggestion) return suggestion;
           if (placed.some((other) => suggestion.from < other.to && other.from < suggestion.to)) return "overlaps";
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
-          edits.push({ ...edit, id: editId, status: "proposed", reported: "proposed" });
+          // The card shows the new text as it will read: "Appendix B" rather than the [[Appendix B]] it was written as.
+          edits.push({ ...edit, replacement: suggestion.replacement, id: editId, status: "proposed", reported: "proposed" });
           placedHere.current.add(editId);
           return edits.length;
         },

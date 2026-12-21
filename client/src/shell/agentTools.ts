@@ -163,8 +163,12 @@ export function outline(editor: Editor) {
     for (const heading of headings) {
       const range = sectionAround(editor, heading.pos + 1);
       const inside = map.paragraphs.filter(({ from }) => from >= range.from && from < range.to);
-      lines.push(`${"  ".repeat(Math.max(0, heading.level - 1))}- ${heading.number} ${heading.title} (${span(inside)})`);
+      // An appendix's sections go by their label, "Appendix B", as cross-references to them read.
+      const name = heading.appendix && heading.level === 1 ? heading.label : heading.number;
+      lines.push(`${"  ".repeat(Math.max(0, heading.level - 1))}- ${name} ${heading.title} (${span(inside)})`);
     }
+    const example = headings.find(({ appendix }) => appendix);
+    lines.push(`To refer to a section, use its label in a cross-reference: [[Section ${headings.find(({ appendix }) => !appendix)?.number ?? "1"}]]${example ? `, [[${example.label}]]` : ""}.`);
   } else {
     lines.push("There are no section headings.");
   }

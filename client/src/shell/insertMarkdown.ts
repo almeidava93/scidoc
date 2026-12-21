@@ -44,12 +44,12 @@ const startsTable = (lines: string[], index: number) =>
   lines[index].includes("|") && index + 1 < lines.length && delimiter.test(lines[index + 1]) && lines[index + 1].includes("-")
   && cells(lines[index]).length === cells(lines[index + 1]).length;
 
-export function markdownInsertion(markdown: string, context: InsertContext): Insertion {
-  const problems = new Set<string>();
-  const labels: Record<string, string> = {};
-
-  /** Inline Markdown as text nodes with marks, and citation, cross-reference, maths and footnote nodes. */
-  function inline(text: string, marks: Mark[] = [], inFootnote = false): JSONContent[] {
+/**
+ * Inline Markdown as text nodes with marks, and citation, cross-reference, maths and footnote nodes. Citations and
+ * cross-references that don't exist are added to `problems`; `labels` gets each cross-reference's label by target.
+ */
+function inlineParser(context: InsertContext, problems: Set<string>, labels: Record<string, string>) {
+  return function inline(text: string, marks: Mark[] = [], inFootnote = false): JSONContent[] {
     const nodes: JSONContent[] = [];
     let plain = "";
     const flush = () => {
@@ -134,7 +134,26 @@ export function markdownInsertion(markdown: string, context: InsertContext): Ins
     }
     flush();
     return nodes;
-  }
+  };
+}
+
+/**
+ * Inline Markdown, for a change to existing text: formatting, citations, cross-references, maths and footnotes,
+ * without blocks. `marked` says whether it holds any of these, rather than plain text only.
+ */
+export function markdownInline(text: string, context: InsertContext) {
+  const problems = new Set<string>();
+  const labels: Record<string, string> = {};
+  const content = inlineParser(context, problems, labels)(text);
+  const marked = content.some((node) => node.type !== "text" || node.marks?.length);
+  return { content, problems: [...problems], labels, marked };
+}
+
+export function markdownInsertion(markdown: string, context: InsertContext): Insertion {
+  const problems = new Set<string>();
+  const labels: Record<string, string> = {};
+
+  const inline = inlineParser(context, problems, labels);
 
   const paragraph = (text: string): JSONContent => {
     const content = inline(text.replace(/\s+/gu, " ").trim());
