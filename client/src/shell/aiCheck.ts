@@ -239,9 +239,12 @@ export function showAISuggestion(editor: Editor, suggestion: { from: number; to:
     : TextSelection.create(state.doc, suggestion.from, suggestion.to);
   view.dispatch(state.tr.setSelection(selection));
   view.focus();
-  const pieces = suggestion.id ? [...view.dom.querySelectorAll<HTMLElement>(`[data-ai-suggestion="${CSS.escape(suggestion.id)}"]`)] : [];
-  if (pieces.length) reveal(pieces);
-  else view.dispatch(view.state.tr.scrollIntoView());
+  // A frame later, once focus and the selection have settled, so nothing moves the page after the scroll starts.
+  window.requestAnimationFrame(() => {
+    const pieces = suggestion.id ? [...view.dom.querySelectorAll<HTMLElement>(`[data-ai-suggestion="${CSS.escape(suggestion.id)}"]`)] : [];
+    if (pieces.length) reveal(pieces);
+    else if (!view.isDestroyed) view.dispatch(view.state.tr.scrollIntoView());
+  });
 }
 
 /** The nearest ancestor that scrolls vertically, or the page. */

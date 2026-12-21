@@ -952,6 +952,36 @@ test("an edit to existing text can add a cross-reference, a citation and formatt
   await expect(changed).not.toContainText("[[");
 });
 
+/** Scrolls whatever scrolls `locator` as far down as it goes. */
+async function scrollAway(locator: ReturnType<Page["locator"]>) {
+  await locator.evaluate((element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (/auto|scroll/u.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) { parent.scrollTop = parent.scrollHeight; return; }
+    }
+    window.scrollTo(0, document.body.scrollHeight);
+  });
+}
+
+test("clicking a suggested edit's card scrolls its text into view", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Link the methods.");
+  const card = panel.getByRole("listitem", { name: /^Suggested edit/u }).first();
+  await expect(card).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 360 });
+  const target = editor.locator(".ai-suggestion").first();
+  await page.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "2000px";
+    document.querySelector(".ProseMirror")?.after(spacer);
+  });
+  await scrollAway(target);
+  await expect(target).not.toBeInViewport();
+  // Anywhere on the card does it, its reason included.
+  await card.getByText("Link it.").click();
+  await expect(target).toBeInViewport({ ratio: 1 });
+});
+
 test("adds new text after the paragraph the model names, only once the author accepts it", async ({ page, request }) => {
   const panel = await open(page, request);
   const editor = page.getByRole("textbox", { name: "Manuscript" });
@@ -964,7 +994,7 @@ test("adds new text after the paragraph the model names, only once the author ac
   expect(results).toContain("Not placed: there is no paragraph ¶99.");
   await expect(editor.getByLabel("Suggested addition")).toHaveText("Three sites may not be enough.");
 
-  // Show in the text brings the whole addition into view in one click, from wherever the page was.
+  // A click on its card brings the whole addition into view, from wherever the page was.
   await page.setViewportSize({ width: 1200, height: 420 });
   const preview = editor.getByLabel("Suggested addition");
   await preview.evaluate((element) => {
@@ -974,7 +1004,8 @@ test("adds new text after the paragraph the model names, only once the author ac
     window.scrollTo(0, document.body.scrollHeight);
   });
   await expect(preview).not.toBeInViewport({ ratio: 1 });
-  await answer.getByRole("button", { name: "Show in the text" }).click();
+  await expect(answer.getByRole("button", { name: "Show in the text" })).toHaveCount(0);
+  await answer.getByRole("listitem", { name: /^Suggested edit/u }).getByText("Say the limit.").click();
   await expect(preview).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 1200, height: 900 });
 

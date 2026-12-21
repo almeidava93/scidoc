@@ -717,6 +717,8 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-edit .ai-suggestion-change { padding: 0.15rem 0 0.15rem 0.55rem; background: none; }
 .chat-edit-accepted, .chat-edit-ignored, .chat-edit-stale { border-color: var(--border); background: none; }
 .chat-edit-change:disabled { cursor: default; opacity: 0.75; }
+.chat-edit-live { cursor: pointer; }
+.chat-edit-live:hover { border-color: #7b3fc466; background: #7b3fc40f; }
 .chat-edit-status { color: var(--muted); font-size: 0.8rem; font-style: italic; }
 .chat-edit-accepted .chat-edit-status { color: var(--accent-strong); font-style: normal; }
 .chat-accept { border-color: #7b3fc4; background: #7b3fc4; color: #fff; }
@@ -1392,7 +1394,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ai-suggestion-insert::before { content: "Suggested addition"; display: block; margin-top: 0.4em; color: #7b3fc4; font: 600 0.7rem/1.2 system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
 [data-theme="dark"] .ai-suggestion-insert { border-color: #c39bff; background: #c39bff14; }
 [data-theme="dark"] .ai-suggestion-insert::before { color: #c39bff; }
-.ai-suggestion-addition { display: grid; gap: 0.2rem; cursor: default; }
+.ai-suggestion-addition { display: grid; gap: 0.2rem; cursor: inherit; }
 .ai-suggestion-addition:hover { background: #7b3fc40d; }
 .ai-addition { color: #7b3fc4; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .menu-note { padding-top: 0.5rem; color: var(--text); font-size: 0.82rem; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.35; }

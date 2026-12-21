@@ -59,21 +59,29 @@ function EditCard({ editor, edit, suggestion, placed }: { editor: Editor; edit: 
   function show() {
     if (suggestion) showAISuggestion(editor, suggestion);
   }
+  // The whole card leads to its text: a click anywhere but its buttons, or Enter on the change.
   return (
-    <li className={`chat-edit chat-edit-${status}`} aria-label={`Suggested edit: ${edit.reason || shown(edit.replacement) || "remove text"}`}>
-      {edit.insert ? <div className="ai-suggestion-change chat-edit-change ai-suggestion-addition">
-        <span className="ai-addition">Add</span>
-        <Addition editor={editor} edit={edit} at={suggestion?.from} />
-      </div> : <button type="button" className="ai-suggestion-change chat-edit-change" onClick={show} disabled={!suggestion} title={suggestion ? "Show in the text" : undefined}>
-        <del>{shown(edit.original)}</del>
-        {edit.replacement ? <ins>{shown(edit.replacement)}</ins> : <span className="ai-removal">Remove</span>}
-      </button>}
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the change inside is the card's keyboard control; this widens the click to the card.
+    <li className={`chat-edit chat-edit-${status}${suggestion ? " chat-edit-live" : ""}`}
+      aria-label={`Suggested edit: ${edit.reason || shown(edit.replacement) || "remove text"}`}
+      onClick={(event) => { if (!(event.target as Element).closest("button, a, input, textarea")) show(); }}>
+      {edit.insert
+        // biome-ignore lint/a11y/useSemanticElements: the preview holds blocks such as tables, which a <button> cannot.
+        ? <div className="ai-suggestion-change chat-edit-change ai-suggestion-addition" role="button" tabIndex={suggestion ? 0 : -1}
+            aria-disabled={!suggestion} title={suggestion ? "Show in the text" : undefined}
+            onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); show(); } }}>
+          <span className="ai-addition">Add</span>
+          <Addition editor={editor} edit={edit} at={suggestion?.from} />
+        </div>
+        : <button type="button" className="ai-suggestion-change chat-edit-change" onClick={show} disabled={!suggestion} title={suggestion ? "Show in the text" : undefined}>
+          <del>{shown(edit.original)}</del>
+          {edit.replacement ? <ins>{shown(edit.replacement)}</ins> : <span className="ai-removal">Remove</span>}
+        </button>}
       {edit.reason && <p className="ai-suggestion-why">{edit.reason}</p>}
       <div className="ai-suggestion-buttons">
         {status === "proposed" && suggestion ? <>
           <button type="button" className="chat-accept" onClick={() => acceptAISuggestion(editor, suggestion)}>Accept</button>
           <button type="button" onClick={() => ignoreAISuggestion(editor, suggestion)}>Ignore</button>
-          {edit.insert && <button type="button" className="link-button" onClick={show}>Show in the text</button>}
         </> : <span className="chat-edit-status">{label}</span>}
       </div>
     </li>
