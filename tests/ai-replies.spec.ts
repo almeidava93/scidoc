@@ -146,9 +146,11 @@ test("answers replies in AI threads with the passage as it is now, and stops on 
   await page.waitForTimeout(500);
   expect(prompts.length).toBe(before);
 
-  // Ask AI, seeing the whole manuscript.
+  // @ai asks anyway, here seeing the whole manuscript. Threads have no Ask AI button: mentioning it is the way.
+  await expect(thread.getByRole("button", { name: "Ask AI" })).toHaveCount(0);
   await thread.getByRole("combobox", { name: "What the AI sees when it replies" }).selectOption("manuscript");
-  await thread.getByRole("button", { name: "Ask AI" }).click();
+  await thread.getByRole("textbox", { name: "Reply" }).fill("@ai and now?");
+  await thread.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+Enter");
   await expect(thread.getByText("Saw the protocol sentence: yes.")).toHaveCount(2);
   expect(prompts[prompts.length - 1].user).toContain("The whole manuscript now reads:");
   expect(prompts[prompts.length - 1].user).toContain("sets out the question");
@@ -183,4 +185,66 @@ test("a reply can propose an edit, which shows in the thread and in the text", a
   await thread.getByRole("button", { name: "Accept edit" }).click();
   await expect(editor).toContainText("The results were consistent across sites (all three).");
   await expect.poll(() => suggestionCount(page)).toBe(0);
+});
+
+/** Selects `phrase` in the manuscript. */
+async function selectText(page: Page, phrase: string) {
+  await page.evaluate((wanted) => {
+    const editor = (document.querySelector(".ProseMirror") as HTMLElement & { editor: { state: { doc: { descendants: (visit: (node: { isText: boolean; text?: string }, pos: number) => void) => void } }; commands: { setTextSelection: (range: { from: number; to: number }) => void; focus: () => void } } }).editor;
+    let from = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (from < 0 && node.isText && node.text?.includes(wanted)) from = pos + node.text.indexOf(wanted);
+    });
+    editor.commands.focus();
+    editor.commands.setTextSelection({ from, to: from + wanted.length });
+  }, phrase);
+}
+
+test("@ai in a comment asks the AI to answer in the thread, with an edit to accept", async ({ page, request }) => {
+  await open(page, request);
+  await selectText(page, "the effect was small");
+  await page.keyboard.press("ControlOrMeta+Alt+m");
+  const card = page.getByRole("region", { name: "New comment" });
+  const box = card.getByRole("textbox", { name: "Comment" });
+  await expect(box).toHaveAttribute("placeholder", /Type @ai to ask the AI/u);
+
+  // Typing "@" offers the AI; Tab completes it, and the box says what will happen.
+  await box.pressSequentially("@");
+  const offer = card.getByRole("button", { name: /Ask the AI about this passage/u });
+  await expect(offer).toBeVisible();
+  await box.press("Tab");
+  await expect(box).toHaveValue("@ai ");
+  await expect(offer).toBeHidden();
+  await box.pressSequentially("suggest a clearer version. Rewrite it, please.");
+  await expect(card.getByRole("status")).toContainText("The AI will answer in this thread");
+  await card.getByRole("button", { name: "Comment and ask AI" }).click();
+
+  const thread = page.getByRole("region", { name: 'Comment thread on "the effect was small"' });
+  await expect(thread).toContainText("Here is a tighter version.");
+  // The mention shows as one, and the AI read the request as the latest message, about this passage.
+  await expect(thread.locator(".comment-mention-chip")).toHaveText("@AI");
+  await expect(thread.locator(".comment-entry").first().locator("p")).toHaveText("@AI suggest a clearer version. Rewrite it, please.");
+  const asked = prompts[prompts.length - 1];
+  expect(asked.user).toContain("The thread is about this passage: “the effect was small”.");
+  expect(asked.user).toContain("Rafael Silva: @ai suggest a clearer version. Rewrite it, please.");
+  expect(asked.system).toContain("@ai");
+
+  // A comment without the mention gets no answer; a reply with it does.
+  const before = prompts.length;
+  await thread.click();
+  const reply = thread.getByRole("textbox", { name: "Reply" });
+  await reply.fill("Looks good.");
+  await reply.press("ControlOrMeta+Enter");
+  await expect(thread).toContainText("Looks good.");
+  await page.waitForTimeout(500);
+  expect(prompts.length).toBe(before);
+  await reply.fill("@ai is it clearer now?");
+  await expect(thread.getByRole("button", { name: "Reply and ask AI" })).toBeVisible();
+  await reply.press("ControlOrMeta+Enter");
+  await expect.poll(() => prompts.length).toBe(before + 1);
+  await expect(thread.locator(".comment-entry")).toHaveCount(5);
+
+  // Accepting the AI's edit changes the text, and resolves the thread.
+  await thread.getByRole("button", { name: "Accept edit" }).click();
+  await expect(page.getByRole("textbox", { name: "Manuscript" })).toContainText("the effect was small (all three)");
 });

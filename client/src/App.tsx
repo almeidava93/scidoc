@@ -52,7 +52,7 @@ import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
 import { anchorSelection, CommentAnchorMark, liveCommentsSignal, newCommentId, removeAnchor, setAnchorState, useComments } from "./shell/comments.ts";
 import { CommentRail, CommentsPanel, NewThreadCard, type PendingThread, railFits } from "./shell/CommentsUI.tsx";
-import type { CommentThread } from "../../shared/comments.ts";
+import { type CommentThread, mentionsAI } from "../../shared/comments.ts";
 import { EquationPreview } from "./shell/equations.ts";
 import { FindReplace } from "./shell/find.ts";
 import { FindBar } from "./shell/FindBar.tsx";
@@ -748,9 +748,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
   async function createComment(body: string, author: string) {
     if (!pendingThread) return false;
-    const created = await comments.act({ action: "create", threadId: pendingThread.threadId, commentId: newCommentId(),
-      quote: pendingThread.quote, author, body });
-    if (created) setPendingThread(null);
+    const { threadId, quote } = pendingThread;
+    const created = await comments.act({ action: "create", threadId, commentId: newCommentId(), quote, author, body });
+    if (created) {
+      setPendingThread(null);
+      // "@ai" asks the AI to answer in the new thread: it reads the comment as the latest message.
+      if (mentionsAI(body)) {
+        setActiveThread(threadId);
+        aiReplies.ask({ id: threadId, quote, createdAt: new Date().toISOString(), resolved: false, comments: [] }, { author, body });
+      }
+    }
     return created;
   }
 
@@ -994,7 +1001,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           {editor && canvas && <TableHandles editor={editor} canvas={canvas} />}
           {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
             pending={pendingThread} active={activeThread} act={comments.act} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
-            newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />} />}
+            newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />} />}
         </main>
       </div>
       {editor && <StatusBar editor={editor} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
@@ -1009,7 +1016,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
-        newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
+        newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}
         onClose={() => setPanel(null)} />}
       {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat}
         onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)} />}

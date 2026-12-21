@@ -115,3 +115,7 @@ export function applyCommentAction(file: CommentsFile, action: CommentAction, no
   }
   return { version: 1, threads };
 }
+
+/** "@ai" in a comment: the author asking the AI to answer in the thread. It starts a word, so "kai@aim" isn't one. */
+export const aiMention = /(^|[\s([{"“'])(@ai)\b/giu;
+export const mentionsAI = (body: string) => new RegExp(aiMention.source, "iu").test(body);
