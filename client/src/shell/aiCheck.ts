@@ -223,13 +223,47 @@ export const AISuggestions = Extension.create({
   },
 });
 
-/** Selects a suggestion's text, or, for an addition, puts the cursor where it would go; and brings it into view. */
-export function showAISuggestion(editor: Editor, suggestion: { from: number; to: number }) {
+/**
+ * Selects a suggestion's text, or, for an addition, puts the cursor where it would go; and scrolls it smoothly into
+ * view, all of it: an addition's whole preview, not only the cursor beside it.
+ */
+export function showAISuggestion(editor: Editor, suggestion: { from: number; to: number; id?: string }) {
   const { state, view } = editor;
   const selection = suggestion.from === suggestion.to ? TextSelection.near(state.doc.resolve(suggestion.from))
     : TextSelection.create(state.doc, suggestion.from, suggestion.to);
-  view.dispatch(state.tr.setSelection(selection).scrollIntoView());
+  view.dispatch(state.tr.setSelection(selection));
   view.focus();
+  const pieces = suggestion.id ? [...view.dom.querySelectorAll<HTMLElement>(`[data-ai-suggestion="${CSS.escape(suggestion.id)}"]`)] : [];
+  if (pieces.length) reveal(pieces);
+  else view.dispatch(view.state.tr.scrollIntoView());
+}
+
+/** The nearest ancestor that scrolls vertically, or the page. */
+function scrollerOf(element: HTMLElement) {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (/auto|scroll|overlay/u.test(overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
+  }
+  return document.scrollingElement as HTMLElement;
+}
+
+/**
+ * Scrolls `pieces` into view in one smooth move, keeping a margin: centred when they fit, their top near the top
+ * when they are taller than the view. Nothing moves when they are already in full view.
+ */
+function reveal(pieces: HTMLElement[]) {
+  const rects = pieces.map((piece) => piece.getBoundingClientRect());
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+  const scroller = scrollerOf(pieces[0]);
+  const page = scroller === document.scrollingElement;
+  const frame = page ? { top: 0, height: window.innerHeight } : scroller.getBoundingClientRect();
+  const margin = Math.min(64, frame.height / 6);
+  if (top >= frame.top + margin && bottom <= frame.top + frame.height - margin) return;
+  const fits = bottom - top <= frame.height - margin * 2;
+  const by = fits ? (top + bottom) / 2 - (frame.top + frame.height / 2) : top - (frame.top + margin);
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  (page ? window : scroller).scrollBy({ top: by, behavior });
 }
 
 /** The AI suggestion under a position, with its current place in the document. */

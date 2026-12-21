@@ -911,8 +911,23 @@ test("adds new text after the paragraph the model names, only once the author ac
   const results = requests[1].messages.at(-1)?.content ?? "";
   expect(results).toContain("Placed as suggested edit 1 (1 paragraph)");
   expect(results).toContain("Not placed: there is no paragraph ¶99.");
-  // Ignoring it leaves the text as it was.
   await expect(editor.getByLabel("Suggested addition")).toHaveText("Three sites may not be enough.");
+
+  // Show in the text brings the whole addition into view in one click, from wherever the page was.
+  await page.setViewportSize({ width: 1200, height: 420 });
+  const preview = editor.getByLabel("Suggested addition");
+  await preview.evaluate((element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (/auto|scroll/u.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) { parent.scrollTop = parent.scrollHeight; return; }
+    }
+    window.scrollTo(0, document.body.scrollHeight);
+  });
+  await expect(preview).not.toBeInViewport({ ratio: 1 });
+  await answer.getByRole("button", { name: "Show in the text" }).click();
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1200, height: 900 });
+
+  // Ignoring it leaves the text as it was.
   await answer.getByRole("button", { name: "Ignore" }).click();
   await expect(editor.getByLabel("Suggested addition")).toHaveCount(0);
   expect(await editor.textContent()).toBe(before);
