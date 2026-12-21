@@ -2,7 +2,7 @@ import { manuscriptFields } from "../../../shared/document-fields.ts";
 import type { BlockText } from "./agentTools.ts";
 
 /**
- * What changed in the manuscript between the end of the model's last answer and the author's next message: the
+ * What changed in the manuscript between the author's last message and the next, also while the model answered: the
  * author's own edits, and the model's edits they accepted. The model is told, so it doesn't rely on what it read or
  * quoted before, and proposes edits to the text as it is now.
  */
@@ -95,7 +95,7 @@ export function describeChanges(before: BlockText[], after: BlockText[]) {
     lines.push(`- And ${rest.length} more change${rest.length === 1 ? "" : "s"}${named.length ? `, in ${named.slice(0, 40).join(", ")}${named.length > 40 ? " and others" : ""}` : ""}. Read the outline again.`);
   }
   return [
-    "The manuscript changed since your last answer (the author's edits, and any of your edits they accepted). Paragraph numbers are as they are now. What you read or quoted earlier may be out of date here: read these parts again before proposing edits to them.",
+    "The manuscript changed since your last answer, or while you worked on it (the author's edits, and any of your edits they accepted). Paragraph numbers are as they are now. What you read or quoted earlier may be out of date here: read these parts again before proposing edits to them.",
     ...lines,
   ].join("\n");
 }

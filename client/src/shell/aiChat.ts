@@ -97,8 +97,8 @@ type Seen = { blocks: BlockText[]; fields: FieldValues };
 
 /**
  * What a message starts with: the title, where the author is, what they did with the model's edits, and what changed
- * in the manuscript since its last answer. `seen` is the manuscript as that answer left it, with the title and
- * abstract as the model last saw them; null when not known.
+ * in the manuscript since. `seen` is the main text as the message before described it, and the title and abstract as
+ * the model last saw them; null when not known.
  */
 function contextFor(editor: Editor, fields: FieldValues, answers: ChatMessage[], seen: Seen | null) {
   const where = whereAuthorIs(editor);
@@ -483,7 +483,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   const [chats, setChats] = useState<ChatSummary[]>([]);
   /** The messages of a chat just reopened: unchanged, they need no saving. */
   const opened = useRef<ChatMessage[]>([]);
-  /** The manuscript as the last answer left it, to tell the model what changed since; null when not known. */
+  /** The manuscript as the model knows it, to tell it what changed since; null when not known. */
   const seen = useRef<Seen | null>(null);
   /** The manuscript's details as they are now, for an answer that is under way while they change. */
   const details = useRef({ title, abstract, authors, language, citationStyle, references });
@@ -553,6 +553,9 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     // What the model last saw of the title and abstract: now, then each time it reads them. A change it has not
     // read by the end of its answer is reported with the next message.
     let seenFields = fieldsNow();
+    // The main text as this message describes it. An edit made during the answer is reported with the next message,
+    // even if the model happened to read it: which parts it read, and when, is not tracked.
+    const seenBlocks = blockTexts(editor);
     const block = contextFor(editor, seenFields, messages.filter(({ role }) => role === "assistant"), seen.current);
     const where = whereAuthorIs(editor);
     const ask: ChatMessage = { id: id("m"), role: "user", content, sent: question(block, content, where.selection) };
@@ -686,7 +689,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
         steps.push({ role: "assistant", content: result.text ?? "", toolCalls: calls }, { role: "tool", results });
       }
       dropped += tools.missed();
-      seen.current = { blocks: blockTexts(editor), fields: seenFields };
+      seen.current = { blocks: seenBlocks, fields: seenFields };
       setMessages([...reportedEdits(conversation, live), {
         id: id("m"), role: "assistant", content: reply, sent, steps: withoutPictures(steps), edits, dropped, actions, source,
         usage: usages.length ? describeUsage(usageSummary(usages)) : undefined,
@@ -699,7 +702,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       if (!abort.signal.aborted && steps.length && !editor.isDestroyed) {
         const message = failure instanceof Error ? failure.message : "The AI chat failed.";
         const content = `I stopped before finishing: ${message}${actions.length ? " What I did before that stays." : ""}`;
-        seen.current = { blocks: blockTexts(editor), fields: seenFields };
+        seen.current = { blocks: seenBlocks, fields: seenFields };
         setMessages([...reportedEdits(conversation, live), {
           id: id("m"), role: "assistant", content,
           sent: sentAnswer(`[This answer stopped early because of an error: ${message}${actions.length ? ` Before that, you did this: ${actions.join("; ")}.` : ""}]`, edits, 0),

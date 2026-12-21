@@ -450,6 +450,7 @@ test("accepts all of an answer's edits at once, marks edits whose text changed, 
   const asked = () => String([...(requests.at(-1)?.messages ?? [])].reverse().find(({ role, content }) => role === "user" && String(content).startsWith("<context>"))?.content ?? "");
   await say(panel, "Tighten the methods.");
   const latest = panel.getByRole("listitem", { name: "AI answer" }).last();
+  await expect(answer).toHaveCount(2);
   await expect.poll(() => suggestionCount(page)).toBe(2);
   expect(asked()).toContain("Tighten the methods.");
   expect(asked()).not.toContain("The manuscript changed");
@@ -885,7 +886,13 @@ test("the model sees the title and abstract as they are now, changed during its 
   expect(last("[result")).toContain("7 in the abstract, 3 in the title.");
 
   // It has read them, so the next message does not report them; an edit made during that answer, unread, comes with the one after.
-  await during("Carry on.", async () => { await abstract.fill("We measured drift at four sites."); });
+  await during("Carry on.", async () => {
+    await abstract.fill("We measured drift at four sites.");
+    // The main text too.
+    await page.getByRole("textbox", { name: "Manuscript" }).getByText("showed, the effect").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Very small.");
+  });
   await expect(answers).toHaveCount(3);
   expect(last("<context>")).not.toContain("changed since you last saw it");
   await say(panel, "And now?");
@@ -893,6 +900,7 @@ test("the model sees the title and abstract as they are now, changed during its 
   expect(last("<context>")).toContain("The abstract changed since you last saw it");
   expect(last("<context>")).toContain("Now: “We measured drift at four sites.”");
   expect(last("<context>")).not.toContain("The title changed");
+  expect(last("<context>")).toMatch(/- ¶\d+ changed\. Now: “As .*Very small\..*”/u);
 
   // Edited between messages, each is told once.
   await title.fill("Drift at four sites");
@@ -905,6 +913,7 @@ test("the model sees the title and abstract as they are now, changed during its 
   await say(panel, "Once more.");
   await expect(answers).toHaveCount(6);
   expect(last("<context>")).not.toContain("changed since you last saw it");
+  expect(last("<context>")).not.toContain("The manuscript changed");
 });
 
 test("the shortcut puts the cursor in the message box, with the chat closed, open or showing its history", async ({ page, request }) => {
