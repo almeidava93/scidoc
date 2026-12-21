@@ -14,14 +14,14 @@ Remote services can receive ordinary request information, including your IP addr
 
 | Feature | What leaves the computer |
 | --- | --- |
-| Reference lookups | The DOI goes to Crossref and, if needed, Crosscite. PubMed lookups go to NCBI. A webpage or report lookup requests the supplied URL and may follow redirects or retrieve WHO repository metadata. Avoid entering private URLs or access tokens. |
+| Reference lookups | The DOI goes to Crossref and, if needed, Crosscite. PubMed lookups go to NCBI. Preprint searches go to arXiv and, for bioRxiv and medRxiv, to Europe PMC (EMBL-EBI). A webpage or report lookup requests the supplied URL and may follow redirects or retrieve WHO repository metadata. Avoid entering private URLs or access tokens. |
 | AI connections | Listing models or testing a connection contacts the selected endpoint with the credentials configured for it. AI actions send instructions and relevant material, which can include the entire manuscript text, title, abstract, selection, conversation and open comment threads. A chat tool can request additional manuscript text. Check the endpoint, scope and provider terms before processing unpublished or sensitive material. |
 | Language checks | Harper and the optional bundled LanguageTool check text locally. If you configure an external LanguageTool server, it receives text and the selected language for checks, including as you type when checking is enabled. |
 | Downloads | Installing or repairing multilingual proofreading downloads LanguageTool and Java. PDF export can fetch missing TeX resources from Tectonic's package servers. Updating AI prices downloads a price list from GitHub. These downloads do not require uploading a manuscript. |
 | App updates | Official release builds with in-app updates check GitHub for a new version after startup. Download and restart require confirmation. Unsigned preview builds do not automatically check for updates. |
 | External links | Opening a link launches your browser, which contacts the destination under its own settings. |
 
-See the policies of [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), [Crossref](https://www.crossref.org/privacy/), [NLM](https://www.nlm.nih.gov/web_policies.html), [WHO](https://www.who.int/about/policies/privacy), [LanguageTool](https://languagetool.org/legal/privacy), [OpenAI](https://openai.com/policies/privacy-policy/), [Anthropic](https://www.anthropic.com/legal/privacy) and [Google](https://policies.google.com/privacy). For custom endpoints, consult the operator of that endpoint.
+See the policies of [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), [Crossref](https://www.crossref.org/privacy/), [NLM](https://www.nlm.nih.gov/web_policies.html), [arXiv](https://info.arxiv.org/help/policies/privacy_policy.html), [Europe PMC](https://www.ebi.ac.uk/data-protection/), [WHO](https://www.who.int/about/policies/privacy), [LanguageTool](https://languagetool.org/legal/privacy), [OpenAI](https://openai.com/policies/privacy-policy/), [Anthropic](https://www.anthropic.com/legal/privacy) and [Google](https://policies.google.com/privacy). For custom endpoints, consult the operator of that endpoint.
 
 ## Control and removal
 

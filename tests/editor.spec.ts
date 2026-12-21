@@ -216,7 +216,8 @@ test("formats citations and rebuilds the bibliography in document order", async 
   await expect(entries).toHaveCount(2);
   await expect(entries.first()).toContainText("Sampling strategies");
 
-  const style = page.getByLabel("Citation style");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const style = page.getByRole("dialog", { name: "Reference library" }).getByLabel("Citation style");
   for (const [id, label] of [
     ["american-medical-association", "1"],
     ["ieee", "[1]"],
@@ -241,9 +242,12 @@ test("formats citations and rebuilds the bibliography in document order", async 
   await expect(entries.last()).toContainText("Sampling strategies");
 
   await style.selectOption("nature");
+  await page.getByRole("dialog", { name: "Reference library" }).getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
+  await expect(page.getByRole("button", { name: "References", exact: true })).toContainText("Nature");
+  await page.getByRole("button", { name: "References", exact: true }).click();
   await expect(style).toHaveValue("nature");
   await expect(citations.first()).toHaveText("1 [Missing citation: unknown]");
   await expect(citations.first().locator("sup")).toHaveText("1");
@@ -413,7 +417,9 @@ test("searches PubMed and adds a result that can be cited", async ({ page }) => 
   await library.getByRole("button", { name: "Search", exact: true }).click();
   await expect(library.getByRole("button", { name: "In library" })).toBeVisible();
   expect(queries).toEqual(["copper oxide nanowires", "30692601"]);
+  await expect(library.getByText("ticked to cite")).toBeVisible();
 
+  await library.getByRole("tab", { name: /^Library/u }).click();
   await library.getByLabel("Filter library").fill("PMID: 30692601");
   await library.getByRole("checkbox", { name: /Growth of copper oxide/ }).check();
   await library.getByRole("button", { name: "Insert citation" }).click();
@@ -472,7 +478,8 @@ test("adds a DOI lookup to the library and cites it", async ({ page, request }) 
   await dialog.getByRole("button", { name: "Search", exact: true }).click();
   await dialog.getByRole("button", { name: "Add to library" }).click();
   await expect(dialog.getByRole("button", { name: "In library" })).toBeDisabled();
-  await dialog.getByRole("checkbox", { name: /A DOI lookup result/ }).check();
+  await dialog.getByRole("tab", { name: /^Library/u }).click();
+  await expect(dialog.getByRole("checkbox", { name: /A DOI lookup result/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Insert citation" }).click();
   await expect(page.locator("[data-citation]")).toHaveText("(A DOI Lookup Result, n.d.)");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -497,10 +504,16 @@ test("adds, cites, and reloads a webpage without duplicating it", async ({ page,
   await form.getByLabel("Publication date").fill("2024-03-09");
   await form.getByLabel("Access date").fill("2026-12-08");
   await add("Calibration guide");
-  await expect(library.getByText("Webpage added to the library.")).toBeVisible();
+  // A form's reference goes into the library, which the drawer then shows, the new reference ticked and marked.
+  await expect(library.getByRole("tab", { name: /^Library/u })).toHaveAttribute("aria-selected", "true");
+  const row = library.getByRole("listitem").filter({ hasText: "Calibration guide" });
+  await expect(row).toContainText("New");
+  await expect(row).toContainText("Not cited");
+  await expect(library.getByRole("checkbox", { name: /Calibration guide/ })).toBeChecked();
+  await library.getByRole("tab", { name: /Add references/u }).click();
   await add("Duplicate title");
   await expect(library.getByText("This webpage is already in the library.")).toBeVisible();
-  await library.getByRole("checkbox", { name: /Calibration guide/ }).check();
+  await library.getByRole("tab", { name: /^Library/u }).click();
   await library.getByRole("button", { name: "Insert citation" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("All changes saved")).toBeVisible();
