@@ -2,7 +2,7 @@ import { Markdown } from "./Markdown.tsx";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { byLatestResolved, type CommentAction, type CommentThread, type ThreadComment } from "../../../shared/comments.ts";
+import { aiMention, byLatestResolved, type CommentAction, type CommentThread, mentionsAI, type ThreadComment } from "../../../shared/comments.ts";
 import { anchorPositions, newCommentId, rememberAuthor, samePositions, savedAuthor } from "./comments.ts";
 
 export type PendingThread = { threadId: string; quote: string };
@@ -49,9 +49,28 @@ function useAuthor() {
   return { author, setAuthor, known, remember: () => rememberAuthor(author) };
 }
 
-function Composer({ label, placeholder, submitLabel, autoFocus, onSubmit, onCancel }: {
+/** The "@" being typed just before the caret, while it could still become "@ai". */
+function mentionAt(text: string, caret: number) {
+  const typed = /(?:^|[\s([{"“'])@([a-z]?)$/iu.exec(text.slice(0, caret));
+  return typed && "ai".startsWith(typed[1].toLowerCase()) ? { start: caret - typed[1].length - 1, end: caret } : null;
+}
+
+/** A comment's text, with "@ai" shown as a mention. */
+function CommentBody({ text }: { text: string }) {
+  const parts = text.split(new RegExp(aiMention.source, "giu"));
+  // split keeps the captured groups: the character before each mention, then the mention itself.
+  return <p>{parts.map((part, index) => index % 3 === 2
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order.
+    ? <span key={index} className="comment-mention-chip">@AI</span> : part)}</p>;
+}
+
+/**
+ * A box for a new comment or a reply. With `mentions`, typing "@" offers "@ai", and a comment that mentions it
+ * asks the AI to answer in the thread, which the box and its button say before it is sent.
+ */
+function Composer({ label, placeholder, submitLabel, autoFocus, onSubmit, onCancel, mentions }: {
   label: string; placeholder: string; submitLabel: string; autoFocus?: boolean;
-  onSubmit: (body: string, author: string) => Promise<boolean>; onCancel?: () => void;
+  onSubmit: (body: string, author: string) => Promise<boolean>; onCancel?: () => void; mentions?: boolean;
 }) {
   const { author, setAuthor, known, remember } = useAuthor();
   const [body, setBody] = useState("");
@@ -59,6 +78,27 @@ function Composer({ label, placeholder, submitLabel, autoFocus, onSubmit, onCanc
   const ready = body.trim() && author.trim() && !busy;
   const nameField = useRef<HTMLInputElement>(null);
   const bodyField = useRef<HTMLTextAreaElement>(null);
+  const [caret, setCaret] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const offer = mentions && !dismissed ? mentionAt(body, caret) : null;
+  const asking = mentions && mentionsAI(body);
+  // Where the caret goes after completing "@ai": set as the box takes the new text, before the next keystroke.
+  const placeCaret = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the box shows the completed text.
+  useLayoutEffect(() => {
+    if (placeCaret.current === null) return;
+    bodyField.current?.setSelectionRange(placeCaret.current, placeCaret.current);
+    placeCaret.current = null;
+  }, [body]);
+
+  function complete() {
+    if (!offer) return;
+    const next = `${body.slice(0, offer.start)}@ai ${body.slice(offer.end).replace(/^ /u, "")}`;
+    const at = offer.start + 4;
+    placeCaret.current = at;
+    setBody(next);
+    setCaret(at);
+  }
 
   // Focus before the next keystroke so typing goes into the comment, not the manuscript.
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus once, when the composer opens.
@@ -78,27 +118,39 @@ function Composer({ label, placeholder, submitLabel, autoFocus, onSubmit, onCanc
     <form className="comment-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {!known && <label className="comment-author">Your name<input ref={nameField} value={author} maxLength={80} autoComplete="name"
         onChange={(event) => setAuthor(event.target.value)} /></label>}
-      <textarea ref={bodyField} aria-label={label} placeholder={placeholder} value={body} rows={2} maxLength={5000}
-        onChange={(event) => setBody(event.target.value)}
+      <textarea ref={bodyField} aria-label={label} placeholder={mentions ? `${placeholder} Type @ai to ask the AI.` : placeholder}
+        value={body} rows={2} maxLength={5000}
+        onChange={(event) => { setBody(event.target.value); setCaret(event.target.selectionStart); setDismissed(false); }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={(event) => {
+          if (offer && (event.key === "Tab" || (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.shiftKey))) {
+            event.preventDefault();
+            complete();
+            return;
+          }
+          if (offer && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDismissed(true); return; }
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submit(); }
           if (event.key === "Escape" && onCancel) { event.preventDefault(); onCancel(); }
         }} />
+      {offer && <button type="button" className="comment-mention-offer" onMouseDown={(event) => event.preventDefault()} onClick={complete}>
+        <span className="comment-mention-chip">@ai</span> Ask the AI about this passage <kbd>Tab</kbd>
+      </button>}
+      {asking && <p className="comment-mention-hint" role="status">The AI will answer in this thread. It can suggest an edit for you to accept.</p>}
       <div className="comment-actions">
         {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
-        <button type="submit" className="primary-button" disabled={!ready}>{submitLabel}</button>
+        <button type="submit" className="primary-button" disabled={!ready}>{asking ? `${submitLabel} and ask AI` : submitLabel}</button>
       </div>
     </form>
   );
 }
 
-export function NewThreadCard({ pending, onCreate, onCancel }: {
-  pending: PendingThread; onCreate: (body: string, author: string) => Promise<boolean>; onCancel: () => void;
+export function NewThreadCard({ pending, onCreate, onCancel, mentions }: {
+  pending: PendingThread; onCreate: (body: string, author: string) => Promise<boolean>; onCancel: () => void; mentions?: boolean;
 }) {
   return (
     <section className="comment-card active new-thread" aria-label="New comment">
       <blockquote className="comment-quote">{pending.quote}</blockquote>
-      <Composer label="Comment" placeholder="Add a comment…" submitLabel="Comment" autoFocus onSubmit={onCreate} onCancel={onCancel} />
+      <Composer label="Comment" placeholder="Add a comment…" submitLabel="Comment" autoFocus onSubmit={onCreate} onCancel={onCancel} mentions={mentions} />
     </section>
   );
 }
@@ -112,7 +164,7 @@ function CommentEntry({ thread, comment, ai }: { thread: CommentThread; comment:
         {comment.ai && <span className="ai-badge" title={`Written by ${comment.ai.model}`}>AI</span>}
         <time dateTime={comment.createdAt}>{when(comment.createdAt)}{comment.editedAt ? " (edited)" : ""}</time>
       </header>
-      {comment.ai ? <Markdown className="comment-markdown" text={comment.body} /> : <p>{comment.body}</p>}
+      {comment.ai ? <Markdown className="comment-markdown" text={comment.body} /> : <CommentBody text={comment.body} />}
       <ProposedEditBox thread={thread} comment={comment} ai={ai} />
     </div>
   );
@@ -136,8 +188,6 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
         {thread.resolved
           ? <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "reopen", threadId: thread.id }); }}>Reopen</button>
           : <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "resolve", threadId: thread.id }); }}>Resolve</button>}
-        {ai && !replying && <button type="button" title="Ask the AI to reply, seeing this passage and its section as they are now"
-          onClick={(event) => { event.stopPropagation(); ai.ask(thread); }}>Ask AI</button>}
         <button type="button" className="danger-button" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>
       </div>
       {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} ai={ai} />)}
@@ -146,9 +196,11 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
         <button type="button" className="link-button" onClick={(event) => { event.stopPropagation(); ai?.stop(thread.id); }}>Stop</button>
       </p>}
       {expanded && <Composer label="Reply" placeholder={thread.ai?.autoReply && ai ? "Reply; the AI answers…" : "Reply…"} submitLabel="Reply"
+        mentions={Boolean(ai) && !thread.ai?.autoReply}
         onSubmit={async (body, author) => {
           const sent = await act({ action: "reply", threadId: thread.id, commentId: newCommentId(), author, body });
-          if (sent && thread.ai?.autoReply && ai) ai.ask(thread, { author, body });
+          // The AI answers in its own threads, and wherever someone mentions it.
+          if (sent && ai && (thread.ai?.autoReply || mentionsAI(body))) ai.ask(thread, { author, body });
           return sent;
         }} />}
       {expanded && thread.ai && <div className="comment-ai-settings">

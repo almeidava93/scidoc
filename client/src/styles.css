@@ -1280,6 +1280,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .link-button { min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 0.75rem; cursor: pointer; }
 .link-button:hover { color: var(--accent); text-decoration: underline; }
 .comment-composer { display: grid; gap: 0.4rem; }
+/* "@ai" in comments (CommentsUI.tsx): the offer while typing, the note before sending, and the mention once posted. */
+.comment-mention-chip { padding: 0 0.3rem; border-radius: 4px; background: #7b3fc41f; color: #7b3fc4; font-size: 0.85em; font-weight: 700; }
+.comment-mention-offer { display: flex; align-items: center; gap: 0.4rem; justify-self: start; padding: 0.3rem 0.55rem; border: 1px solid #7b3fc455; border-radius: 8px; background: var(--surface); font-size: 0.8rem; box-shadow: 0 4px 12px rgb(0 0 0 / 8%); }
+.comment-mention-offer:hover { background: #7b3fc40f; }
+.comment-mention-offer kbd { padding: 0 0.3rem; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font: 0.7rem ui-monospace, monospace; }
+.comment-mention-hint { margin: 0; color: #7b3fc4; font-size: 0.78rem; }
 .comment-card textarea, .comment-author input {
   width: 100%;
   padding: 0.35rem 0.5rem;
