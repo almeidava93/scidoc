@@ -2,6 +2,8 @@ import { readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { agentTools } from "../shared/agent-tools.ts";
+import { maxAgentSteps } from "../shared/ai-chat.ts";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
 
 /**
@@ -14,14 +16,15 @@ const key = "sk-ant-chat-test-0001";
 let fake: Server;
 let base = "";
 type Request = { system: string; cached: boolean; tools: boolean; messages: { role: string; content: string }[] };
-/** The author's words in a message, after the manuscript or changes. */
-const words = (content: string) => content.replace(/^<(manuscript|changes)>[\s\S]*?<\/\1>\n\n/u, "");
+/** The author's words in a message, after its context (and, for a model without tools, the manuscript). */
+const words = (content: string) => content.replace(/^(?:<(manuscript|context)>[\s\S]*?<\/\1>\n\n)+/u, "");
 const requests: Request[] = [];
 let rejected = 0;
 
 type Call = { name: string; input: Record<string, string> };
 function edits(messages: Request["messages"]) {
-  const label = /As (\(.*?\)) showed, the effect was small\./u.exec(messages[0].content)?.[1] ?? "(missing)";
+  // The citation's label as the model would read it: from the manuscript a model without tools is sent, or as APA shows it.
+  const label = /As (\(.*?\)) showed, the effect was small\./u.exec(messages.map(({ content }) => content).join("\n"))?.[1] ?? "(Zylberfeld, 2021)";
   return [
     { original: "The results were consistent across sites.", replacement: "Results were consistent across all three sites.", reason: "Names the sites." },
     { original: `As ${label} showed, the effect was small.`, replacement: `The effect was small, as ${label} showed.`, reason: "Leads with the finding." },
@@ -30,11 +33,36 @@ function edits(messages: Request["messages"]) {
 }
 
 /** One step: tool calls, or the answer once the tools have run. */
+/** New text with everything insert_text understands. */
+const richDraft = [
+  "## 4 Results by site",
+  "",
+  "Drift was **larger** at *inland* sites [@zylberfeld2021, p. 4], as [[Section 2]] describes.^[Measured in mm.]",
+  "",
+  "- Lisbon",
+  "- Porto",
+  "  1. Morning",
+  "  2. Evening",
+  "",
+  "Table: Drift by site",
+  "",
+  "| Site | Drift |",
+  "| --- | ---: |",
+  "| Lisbon | 0.4 |",
+  "| Porto | **0.6** |",
+  "",
+  "$$",
+  "d = \\frac{a}{b}",
+  "$$",
+  "",
+  "CO~2~ rose and x^2^ too, with $p < 0.05$ and ~~no~~ [a link](https://example.org).",
+].join("\n");
+
 function step({ messages }: Request, final: boolean): { text: string; calls: Call[] } {
   const question = [...messages].reverse().find(({ role, content }) => role === "user" && !content.startsWith("[result"));
   const latest = words(question?.content ?? "");
   const afterTools = messages.at(-1)?.content.startsWith("[result") ?? false;
-  if (latest.startsWith("LOOP")) return final ? { text: "Stopped reading.", calls: [] } : { text: "", calls: [{ name: "read_text", input: {} }] };
+  if (latest.startsWith("LOOP")) return final ? { text: "Stopped reading.", calls: [] } : { text: "", calls: [{ name: "read_section", input: {} }] };
   if (latest.startsWith("Tighten the methods.")) {
     return afterTools ? { text: "Two changes make the methods tighter.", calls: [] }
       : { text: "", calls: edits(messages).map((input) => ({ name: "propose_edit", input })) };
@@ -45,13 +73,73 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
   }
   if (latest.startsWith("Comment on the sites.")) {
     return afterTools ? { text: "Done: one comment and one reply.", calls: [] } : { text: "Let me look.", calls: [
-      { name: "read_text", input: { section: "Methods" } },
+      { name: "read_section", input: { section: "Methods" } },
       { name: "add_comment", input: { quote: "consistent across sites", comment: "Name the three sites." } },
       { name: "reply_to_comment", input: { thread: "thread-open01", reply: "Three: Lisbon, Porto and Braga." } },
       { name: "add_comment", input: { quote: "a passage that is not there", comment: "Lost." } },
     ] };
   }
   if (latest.startsWith("Format it.")) return { text: markdownAnswer, calls: [] };
+  if (latest.startsWith("Link the methods.")) {
+    return afterTools ? { text: "Linked.", calls: [] } : { text: "", calls: [
+      { name: "propose_edit", input: { original: "The results were consistent across sites.", reason: "Link it.",
+        replacement: "The results were *consistent* across sites, as [[Section 2]] and [@zylberfeld2021] show." } },
+      { name: "propose_edit", input: { original: "sets out the question", replacement: "sets out the question ([[Appendix Z]])", reason: "Wrong." } },
+    ] };
+  }
+  if (latest.startsWith("Draft the introduction.")) {
+    return afterTools ? { text: "Here is a first draft.", calls: [] } : { text: "", calls: [{ name: "insert_text", input: {
+      text: "# 1 Introduction\n\nDrift is a known problem\nin multi-site studies.\n\n## Aims\n\nWe ask how large it is.", reason: "A first draft." } }] };
+  }
+  if (latest.startsWith("Draft the results.")) {
+    return afterTools ? { text: "Drafted the results.", calls: [] } : { text: "", calls: [
+      { name: "insert_text", input: { text: richDraft, reason: "Results." } },
+      { name: "insert_text", input: { text: "As [@nobody2020] and [[Figure 9]] show.", reason: "Wrong." } },
+    ] };
+  }
+  if (latest.startsWith("Merge the cells.")) {
+    return afterTools ? { text: "Added the table.", calls: [] } : { text: "", calls: [{ name: "insert_text", input: { reason: "Merged.", text: [
+      "**Merged-cell test.**",
+      "<table> <caption>Visits by initiative</caption> <thead> <tr><th rowspan=\"2\" scope=\"col\">Initiative</th><th colspan=\"2\" scope=\"colgroup\">Visits</th>",
+      "</tr> <tr><th scope=\"col\">Scheduled</th><th scope=\"col\">Completed</th></tr> </thead> <tbody>",
+      "<tr><th scope=\"row\">A</th><td>12</td><td><b>9</b> <script>alert(1)</script></td></tr>",
+      "<tr><th scope=\"row\">B</th><td>12</td><td onclick=\"alert(1)\">9<sup>a</sup></td></tr> </tbody> </table>",
+    ].join("\n") } }] };
+  }
+  if (latest.startsWith("Add a limitation.")) {
+    return afterTools ? { text: "Added a limitation.", calls: [] } : { text: "", calls: [
+      { name: "insert_text", input: { text: "Three sites may not be enough.", after: 2, reason: "Say the limit." } as unknown as Record<string, string> },
+      { name: "insert_text", input: { text: "Lost text.", after: 99, reason: "Nowhere." } as unknown as Record<string, string> },
+    ] };
+  }
+  // The newer tools: one step that reads everything, or a search, then an edit placed by paragraph number.
+  const asked = question ? messages.lastIndexOf(question) : -1;
+  const results = messages.slice(asked + 1).filter(({ content }) => content.startsWith("[result"));
+  const numbers = (input: Record<string, unknown>) => input as Record<string, string>;
+  if (latest.startsWith("Survey the paper.")) {
+    return afterTools ? { text: "Surveyed.", calls: [] } : { text: "", calls: [
+      { name: "get_outline", input: {} },
+      { name: "get_metadata", input: {} },
+      { name: "read_paragraphs", input: numbers({ from: 4, to: 5 }) },
+      { name: "search_text", input: { query: "drift was larger" } },
+      { name: "get_table", input: { table: "Table 1" } },
+      { name: "get_references", input: {} },
+      { name: "list_comments", input: numbers({ include_resolved: true }) },
+      { name: "view_figure", input: { figure: "1" } },
+    ] };
+  }
+  if (latest.startsWith("Fix the inland drift.")) {
+    if (!results.length) return { text: "", calls: [{ name: "search_text", input: { query: "drift was larger" } }] };
+    if (results.length === 1) {
+      const inland = /¶(\d+) \(in [^)]*\): …Inland, \[drift was larger\]/u.exec(results[0].content)?.[1];
+      return { text: "", calls: [{ name: "propose_edit", input: numbers({ original: "drift was larger", replacement: "drift was much larger",
+        reason: "Stronger.", paragraph: Number(inland) }) }] };
+    }
+    return { text: "Strengthened the inland finding.", calls: [] };
+  }
+  if (latest.startsWith("Fail midway.") && !results.length) {
+    return { text: "", calls: [{ name: "propose_edit", input: edits(messages)[0] }] };
+  }
   return { text: `You said: ${latest.split("\n")[0]}`, calls: [] };
 }
 
@@ -69,6 +157,11 @@ const markdownAnswer = [
   "> Keep claims to what was observed.",
   "",
   "<script>alert(1)</script> stays text, as does 2 * 3 * 4.",
+  "",
+  "| Site | Drift | Notes |",
+  "| :--- | ---: | :---: |",
+  "| Lisbon | 0.4 | **coastal** |",
+  "| Porto | 0.6 | a \\| b |",
 ].join("\n");
 
 /**
@@ -108,7 +201,11 @@ test.beforeAll(async () => {
       return json(400, { type: "error", error: { type: "invalid_request_error", message: "tools: this model does not support tools" } });
     }
     type Block = { type?: string; text?: string; content?: string; name?: string; input?: unknown; cache_control?: unknown };
-    const flat = (block: Block) => block.text ?? (block.type === "tool_result" ? `[result ${block.content}]`
+    type Part = { type?: string; text?: string; source?: { media_type?: string; data?: string } };
+    const resultText = (content: unknown) => Array.isArray(content)
+      ? (content as Part[]).map((part) => part.type === "image" ? `[image ${part.source?.media_type} ${part.source?.data?.slice(0, 4)}]` : part.text ?? "").join("")
+      : content;
+    const flat = (block: Block) => block.text ?? (block.type === "tool_result" ? `[result ${resultText(block.content)}]`
       : block.type === "tool_use" ? `[call ${block.name} ${JSON.stringify(block.input)}]` : "");
     const blocks: Block[] = Array.isArray(body.system) ? body.system : [{ text: body.system }];
     const messages = (body.messages as { role: string; content: string | Block[] }[]).map(({ role, content }) => ({ role,
@@ -120,6 +217,11 @@ test.beforeAll(async () => {
     // Record arrival before delaying the response. A cancelled request can finish during a later test.
     requests.push(seen);
     if (words(seen.messages.at(-1)?.content ?? "").startsWith("SLOW")) await new Promise((done) => setTimeout(done, 4000));
+    // A step that fails once a tool has run: the answer stops early and keeps what the tools did.
+    if (seen.messages.at(-1)?.content.startsWith("[result") && seen.messages.some(({ content }) => words(content).startsWith("Fail midway."))
+      && !seen.messages.some(({ content }) => words(content).startsWith("Thanks"))) {
+      return json(400, { type: "error", error: { type: "invalid_request_error", message: "the request broke" } });
+    }
     const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 800 };
     if (!body.tools) {
       const latest = words(seen.messages.at(-1)?.content ?? "");
@@ -167,12 +269,21 @@ async function removeConnections(request: APIRequestContext) {
   for (const { id } of connections) await request.delete(`/api/ai/connections/${id}`);
 }
 
-async function open(page: Page, request: APIRequestContext, model = "claude-opus-5-5", provider = "anthropic") {
+/** The test manuscript, with more added by a test that needs it. */
+function withExtras(extend?: (snapshot: ManuscriptSnapshot) => void) {
+  const snapshot = manuscript();
+  extend?.(snapshot);
+  return snapshot;
+}
+
+async function open(page: Page, request: APIRequestContext, model = "claude-opus-5-5", provider = "anthropic",
+  extend?: (snapshot: ManuscriptSnapshot) => void) {
   expect((await request.post("/api/ai/connections", { data: provider === "openai"
     ? { name: "OpenAI", provider, baseUrl: `${base}/openai/v1`, model, apiKey: "sk-openai-chat-test-0001" }
     : { name: "Claude", provider, baseUrl: `${base}/anthropic`, model, apiKey: key } })).ok()).toBe(true);
   const current = await request.get("/api/manuscript");
-  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: manuscript() })).ok()).toBe(true);
+  const snapshot = withExtras(extend);
+  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot })).ok()).toBe(true);
   for (const [threadId, quote, body] of [["thread-open01", "consistent across sites", "How many sites?"], ["thread-resolved", "sets out the question", "Settled point."]]) {
     expect((await request.post("/api/comments", { data: { action: "create", threadId, commentId: `${threadId}-c`, quote, author: "Mira Chen", body } })).ok()).toBe(true);
   }
@@ -180,7 +291,8 @@ async function open(page: Page, request: APIRequestContext, model = "claude-opus
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.addInitScript(() => localStorage.setItem("scidoc-view", JSON.stringify({ proofing: false })));
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Manuscript" }).getByText("showed, the effect").click();
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await (snapshot.document.content?.length === 1 ? editor : editor.getByText("showed, the effect")).click();
   await page.keyboard.press("ControlOrMeta+Alt+j");
   const panel = page.getByRole("dialog", { name: "Chat with AI" });
   await expect(panel).toBeVisible();
@@ -199,6 +311,7 @@ test.beforeEach(async ({ request }) => {
   await removeConnections(request);
   await rm(`${workspace}/comments.json`, { force: true });
   await rm(`${workspace}/ai-usage.json`, { force: true });
+  await rm(`${workspace}/chats`, { recursive: true, force: true });
   requests.length = 0;
   openAIRequests.length = 0;
   rejected = 0;
@@ -207,6 +320,7 @@ test.afterEach(async ({ request }) => {
   await removeConnections(request);
   await rm(`${workspace}/comments.json`, { force: true });
   await rm(`${workspace}/ai-usage.json`, { force: true });
+  await rm(`${workspace}/chats`, { recursive: true, force: true });
   const response = await request.get("/api/manuscript");
   await request.put("/api/manuscript", { headers: { "If-Match": response.headers().etag }, data: newManuscript() });
 });
@@ -217,23 +331,15 @@ test("chats about the manuscript with its open comments, and applies the edits a
   await expect(panel.getByText(/^About [\d,]+ tokens to send, about \$/u)).toBeVisible();
   await say(panel, "Tighten the methods.");
 
-  // The first message carried the whole manuscript as read, with paragraph ids, the title and abstract, and only
-  // the open thread; the instructions hold no text, and the conversation is marked for caching.
+  // The first message carried only a short context: the title and where the cursor is. The model reads the rest
+  // with its tools; the instructions hold no text, and the conversation is marked for caching.
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Two changes make the methods tighter.");
   const [first] = requests;
   expect(first.cached).toBe(true);
   expect(first.tools).toBe(true);
   expect(first.system).not.toContain("Drift across sites");
   expect(first.messages).toHaveLength(1);
-  const opening = first.messages[0].content;
-  expect(opening).toMatch(/^<manuscript>\nTitle: Drift across sites\nAbstract: We measured drift at three sites\./u);
-  expect(opening).toContain("[p1] # 1 Introduction");
-  expect(opening).toContain("[p5] As (Zylberfeld, 2021) showed, the effect was small.");
-  expect(opening).toContain("Thread [thread-open01] on “consistent across sites”");
-  expect(opening).toContain("How many sites?");
-  expect(opening).not.toContain("Settled point.");
-  expect(opening).not.toContain("secret reference title");
-  expect(opening).toMatch(/<\/manuscript>\n\nTighten the methods\.$/u);
+  expect(first.messages[0].content).toBe("<context>\nTitle: Drift across sites\nThe author's cursor is in ¶5, in the section “Methods”.\n</context>\n\nTighten the methods.");
 
   // Two edits become suggestions; the one quoting missing text is left out and counted.
   const answer = panel.getByRole("listitem", { name: "AI answer" });
@@ -260,8 +366,7 @@ test("chats about the manuscript with its open comments, and applies the edits a
   await editor.getByText("An introduction that").click({ clickCount: 3 });
   await say(panel, "What changed?");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: What changed?");
-  // It repeats the earlier turns exactly, for the cache, and sends only the changed paragraph and what became of
-  // each edit.
+  // It repeats the earlier turns exactly, for the cache, then a new context with what became of each edit.
   // The edits came as tool calls, each told whether it was placed.
   expect(requests[1].messages[2].content).toContain("[result Placed as suggested edit 1");
   expect(requests[1].messages[2].content).toContain("[result Not placed: that text is not in the manuscript");
@@ -270,18 +375,18 @@ test("chats about the manuscript with its open comments, and applies the edits a
   expect(second.messages.map(({ role }) => role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
   expect(second.messages.slice(0, 3)).toEqual(requests[1].messages);
   expect(second.messages[3].content).toBe("Two changes make the methods tighter.");
-  const changes = second.messages[4].content;
-  expect(changes).toMatch(/^<changes>\nSince your last reply:\n- \[p5\] now reads: The effect was small, as \(Zylberfeld, 2021\) showed\.\n/u);
-  expect(changes).toContain("- Your answer 1, edit 1: ignored.");
-  expect(changes).toContain("- Your answer 1, edit 2: accepted.");
-  expect(changes).not.toContain("Drift was measured");
-  expect(changes).toContain("What changed?\n\n(The author has selected this text: “An introduction that sets out the question.”.)");
+  const context = second.messages[4].content;
+  expect(context).toMatch(/^<context>\nTitle: Drift across sites\nThe author's cursor is in ¶2, in the section “Introduction”\.\nWhat the author did with your edits:\n/u);
+  expect(context).toContain("- Your answer 1, edit 1: ignored.");
+  expect(context).toContain("- Your answer 1, edit 2: accepted.");
+  expect(context).not.toContain("Drift was measured");
+  expect(context).toContain("What changed?\n\n(The author has selected this text: “An introduction that sets out the question.”.)");
 
   // A third message with nothing new says so.
   await say(panel, "Anything else?");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Anything else?");
   expect(requests[3].messages.slice(0, 5)).toEqual(second.messages);
-  expect(requests[3].messages[6].content).toMatch(/^<changes>\nNothing in the text changed since your last reply\.\n<\/changes>/u);
+  expect(requests[3].messages[6].content).toMatch(/^<context>\nTitle: Drift across sites\nThe author's cursor is in ¶2, in the section “Introduction”\.\n<\/context>/u);
 
   // Usage is recorded as chat.
   const log = JSON.parse(await readFile(`${workspace}/ai-usage.json`, "utf8")) as { entries: { kind: string }[] };
@@ -294,8 +399,8 @@ test("chats about the manuscript with its open comments, and applies the edits a
     return saved.threads.some(({ comments }) => comments[0].body === "You said: Anything else?");
   }).toBe(true);
 
-  // Clear chat starts over.
-  await panel.getByRole("button", { name: "Clear chat" }).click();
+  // New chat starts over.
+  await panel.getByRole("button", { name: "New chat" }).click();
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toHaveCount(0);
 });
 
@@ -313,39 +418,53 @@ test("accepts all of an answer's edits at once, marks edits whose text changed, 
   await expect(editor).toContainText("The results were consistent across sites.");
   await expect(editor).toContainText("As (Zylberfeld, 2021) showed, the effect was small.");
 
-  // Asked again, then the text changes under one edit: its card says so.
+  // Asked again: accepting and undoing left the text as the answer left it, so nothing is reported as changed.
+  // The author's latest message as the model got it: the last one opening with the context.
+  const asked = () => String([...(requests.at(-1)?.messages ?? [])].reverse().find(({ role, content }) => role === "user" && String(content).startsWith("<context>"))?.content ?? "");
   await say(panel, "Tighten the methods.");
   const latest = panel.getByRole("listitem", { name: "AI answer" }).last();
   await expect.poll(() => suggestionCount(page)).toBe(2);
+  expect(asked()).toContain("Tighten the methods.");
+  expect(asked()).not.toContain("The manuscript changed");
+
+  // Then the author edits the text under one edit: its card says why it went.
   await editor.getByText("The results were").dblclick({ position: { x: 40, y: 8 } });
   await expect.poll(() => page.evaluate(() => getSelection()?.toString().trim())).toBe("results");
   await page.keyboard.type("findings");
-  await expect(latest.getByRole("listitem", { name: /^Suggested edit/u }).first()).toContainText("No longer fits the text");
-  await panel.getByRole("button", { name: "Clear chat" }).click();
+  await expect(latest.getByRole("listitem", { name: /^Suggested edit/u }).first()).toContainText("Dropped: the text it changes was edited");
+
+  // The next message tells the model what changed, with the paragraph as it is now, and that its edit went.
+  await say(panel, "And now?");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
+  expect(asked()).toContain("The manuscript changed since your last answer");
+  expect(asked()).toMatch(/- ¶\d+ changed\. Now: “The findings were consistent across sites\.”/u);
+  expect(asked()).toMatch(/Your answer 2, edit \d: no longer in the text/u);
+  // Each is told once: with nothing new, the next message says nothing about them.
+  await say(panel, "Once more.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Once more.");
+  expect(asked()).not.toContain("The manuscript changed");
+  expect(asked()).not.toContain("no longer in the text");
+  await panel.getByRole("button", { name: "New chat" }).click();
   await expect.poll(() => suggestionCount(page)).toBe(0);
 });
 
-test("chats about one section, edits a heading, and stops on request", async ({ page, request }) => {
+test("edits a heading, never pastes the manuscript, and stops on request", async ({ page, request }) => {
   const panel = await open(page, request);
   const editor = page.getByRole("textbox", { name: "Manuscript" });
-  await panel.getByRole("button", { name: "This section" }).click();
+  // There is no choice of what the chat sees: the model reads with its tools.
+  await expect(panel.getByRole("button", { name: "This section" })).toHaveCount(0);
   await say(panel, "Retitle the methods.");
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("A fuller title.");
   const opening = requests[0].messages[0].content;
-  expect(opening).toContain("The text of the section “Methods”");
   expect(opening).not.toContain("An introduction that");
-  expect(opening).toContain("Outline of the manuscript:\n- 1 Introduction\n- 2 Methods\n- 3 Discussion");
+  expect(opening).not.toContain("consistent across sites");
   await panel.getByRole("listitem", { name: /^Suggested edit/u }).getByRole("button", { name: "Accept" }).click();
   await expect(editor.getByRole("heading", { level: 1 })).toHaveText(["1 Introduction", "2 Materials and methods", "3 Discussion"]);
-  // A new title is a change in the same section; switching to the whole manuscript sends everything.
+  // The next message's context names the section by its new title, and still holds no text.
   await say(panel, "And now?");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
-  expect(requests[2].messages[4].content).toContain("- [p1] now reads: # 2 Materials and methods");
-  await panel.getByRole("button", { name: "Whole manuscript" }).click();
-  await say(panel, "And the rest?");
-  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And the rest?");
-  expect(requests[3].messages[6].content).toMatch(/^<manuscript>/u);
-  expect(requests[3].messages[6].content).toContain("An introduction that");
+  expect(requests[2].messages[4].content).toContain("in the section “Materials and methods”");
+  expect(requests[2].messages[4].content).not.toContain("As (Zylberfeld, 2021) showed");
 
   // Stopping keeps the question in the box, to send again.
   await say(panel, "SLOW please");
@@ -353,7 +472,7 @@ test("chats about one section, edits a heading, and stops on request", async ({ 
   await panel.getByRole("button", { name: "Stop" }).click();
   await expect(panel.getByRole("status")).toHaveCount(0);
   await expect(panel.getByRole("textbox", { name: "Message" })).toHaveValue("SLOW please");
-  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveCount(3);
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveCount(2);
 });
 
 type SavedThreads = { threads: { id: string; quote: string; comments: { body: string; author: string; ai?: unknown }[] }[] };
@@ -365,15 +484,16 @@ test("reads the text, comments on passages and replies in threads with tools", a
   const answer = panel.getByRole("listitem", { name: "AI answer" });
   await expect(answer).toContainText("Done: one comment and one reply.");
   const done = answer.getByRole("list", { name: "What it did" });
-  await expect(done.getByRole("listitem")).toHaveText(["Read “Methods”", "Commented on “consistent across sites”",
+  await expect(done.getByRole("listitem")).toHaveText(["Read “2 Methods”", "Commented on “consistent across sites”",
     "Replied in the thread on “consistent across sites”"]);
 
   // Each tool told the model what it did, the read with the text as it is now.
   const results = requests[1].messages[2].content;
-  expect(results).toContain("[result The text of the section “Methods” as it is now:\n# 2 Methods\nThe results were consistent across sites.");
+  expect(results).toContain("[result The text of the section 2 Methods as it is now:\n¶3 # 2 Methods\n¶4 The results were consistent across sites.");
   expect(results).not.toContain("An introduction that");
   expect(results).toContain("[result Added the comment, in a new thread [");
   expect(results).toContain("[result Posted the reply.]");
+  expect(results).toContain("quote it exactly.\n\n[Steps left: 18, then you must answer.]]");
   expect(results).toContain("[result Not added: that passage is not in the manuscript");
 
   // The comment and the reply are saved, by the model, with the AI badge.
@@ -387,11 +507,11 @@ test("reads the text, comments on passages and replies in threads with tools", a
   expect(open01?.comments.map(({ body }) => body)).toEqual(["How many sites?", "Three: Lisbon, Porto and Braga."]);
   await expect(page.getByRole("textbox", { name: "Manuscript" }).locator(`[data-comment-thread="${added?.id}"]`)).toHaveText("consistent across sites");
 
-  // The next message lists the changed threads.
+  // Threads are read with list_comments, never pasted into the message.
   await say(panel, "Thanks.");
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
-  expect(requests[2].messages[4].content).toContain("- The open comment threads are now:");
-  expect(requests[2].messages[4].content).toContain("Three: Lisbon, Porto and Braga.");
+  expect(requests[2].messages[4].content).toMatch(/^<context>/u);
+  expect(requests[2].messages[4].content).not.toContain("Three: Lisbon, Porto and Braga.");
 });
 
 test("uses tools with OpenAI through the Responses API, sending its reasoning back", async ({ page, request }) => {
@@ -404,8 +524,8 @@ test("uses tools with OpenAI through the Responses API, sending its reasoning ba
   const [first, second] = openAIRequests;
   expect(first.store).toBe(false);
   expect(first.include).toEqual(["reasoning.encrypted_content"]);
-  expect(first.tools).toHaveLength(4);
-  expect(first.instructions).toContain("add_comment: leave a comment");
+  expect(first.tools).toHaveLength(agentTools.length);
+  expect(first.instructions).toContain("add_comment leaves a comment");
   expect(first.input).toHaveLength(1);
   expect(second.input.map(({ type, role }) => type ?? role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
   expect(second.input[1].encrypted_content).toBe("sealed-thoughts");
@@ -425,6 +545,10 @@ test("answers without tools when the model cannot use them", async ({ page, requ
   await expect(editor).toContainText("Results were consistent across all three sites.");
   expect(rejected).toBe(1);
   expect(requests[0].tools).toBe(false);
+  // Without tools, the model is sent the manuscript's text with the message.
+  expect(requests[0].messages[0].content).toMatch(/^<manuscript>\nTitle: Drift across sites\nAbstract: We measured drift at three sites\.\nThe text, one paragraph per line:\n# 1 Introduction\n/u);
+  expect(requests[0].messages[0].content).toContain("As (Zylberfeld, 2021) showed, the effect was small.\n");
+  expect(requests[0].messages[0].content).toContain("</manuscript>\n\n<context>\nTitle: Drift across sites");
 
   // Later messages go straight to the plain chat, with the edits in the answer's history.
   await say(panel, "And now?");
@@ -438,7 +562,7 @@ test("makes the model answer after the most steps a turn may take", async ({ pag
   const panel = await open(page, request);
   await say(panel, "LOOP through the text.");
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Stopped reading.");
-  expect(requests).toHaveLength(8);
+  expect(requests).toHaveLength(maxAgentSteps);
   await expect(panel.getByRole("list", { name: "What it did" }).getByRole("listitem")).toHaveText(["Read the manuscript"]);
 });
 
@@ -460,6 +584,15 @@ test("shows answers' Markdown as formatted text, never as HTML", async ({ page, 
   await expect(answer).toContainText("<script>alert(1)</script> stays text, as does 2 * 3 * 4.");
   await expect(answer.locator("script")).toHaveCount(0);
   await expect(answer).not.toContainText("**");
+  // A table becomes a table, with its header, alignment and formatting.
+  const table = answer.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["Site", "Drift", "Notes"]);
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table.getByRole("row").nth(1).getByRole("cell")).toHaveText(["Lisbon", "0.4", "coastal"]);
+  await expect(table.getByRole("row").nth(1).locator("strong")).toHaveText("coastal");
+  await expect(table.getByRole("row").nth(2).getByRole("cell").nth(2)).toHaveText("a | b");
+  await expect(table.getByRole("cell", { name: "0.4" })).toHaveCSS("text-align", "right");
+  await expect(answer).not.toContainText("| :---");
 });
 
 test("asks for a connection when there is none", async ({ page, request }) => {
@@ -473,4 +606,503 @@ test("asks for a connection when there is none", async ({ page, request }) => {
   await say(panel, "Hello?");
   await expect(panel.getByRole("alert")).toContainText("Add an AI connection first.");
   await expect(page.getByRole("dialog", { name: "AI connections" })).toBeVisible();
+});
+
+/** Results with two similar findings, a table and a figure, after the rest of the manuscript. */
+function withResults(asset: string) {
+  return (snapshot: ManuscriptSnapshot) => {
+    const cell = (type: string, value: string) => ({ type, content: [{ type: "paragraph", content: [text(value)] }] });
+    snapshot.document.content?.push(
+      { type: "heading", attrs: { id: "sec-results", level: 1 }, content: [text("Results")] },
+      { type: "paragraph", content: [text("At the coast, drift was larger.")] },
+      { type: "paragraph", content: [text("Inland, drift was larger.")] },
+      { type: "table", attrs: { id: "tab-sites", caption: "Drift by site" }, content: [
+        { type: "tableRow", content: [cell("tableHeader", "Site"), cell("tableHeader", "Drift")] },
+        { type: "tableRow", content: [cell("tableCell", "Lisbon"), cell("tableCell", "0.4")] },
+        { type: "tableRow", content: [cell("tableCell", "Porto"), cell("tableCell", "0.6")] },
+      ] },
+      { type: "figure", attrs: { id: "fig-map", data: { asset, alt: "A map of Portugal", caption: "Map of the sites" } } },
+    );
+  };
+}
+
+async function uploadFigure(request: APIRequestContext) {
+  const response = await request.post("/api/figures", { headers: { "Content-Type": "image/png" },
+    data: await readFile("fixtures/export/figures/calibration.png") });
+  expect(response.ok()).toBe(true);
+  return (await response.json()).asset as string;
+}
+
+test("finds its way with the outline, metadata, paragraphs, search, tables, references, comments and figures", async ({ page, request }) => {
+  const asset = await uploadFigure(request);
+  try {
+    const panel = await open(page, request, undefined, undefined, withResults(asset));
+    await say(panel, "Survey the paper.");
+    const answer = panel.getByRole("listitem", { name: "AI answer" });
+    await expect(answer).toContainText("Surveyed.");
+    // A long list of steps is folded into a line, and opens on a click.
+    await answer.getByText(/^Read \d+ parts of the manuscript/u).click();
+    const done = answer.getByRole("list", { name: "What it did" });
+    for (const action of ["Read the outline", "Read the title and abstract", "Read ¶4–¶5", "Searched for “drift was larger”", "Read Table 1",
+      "Read the references", "Read the comments", "Looked at Figure 1"]) await expect(done).toContainText(action);
+
+    const results = requests[1].messages[2].content;
+    // The outline: sections with their paragraphs, then the table and the figure.
+    expect(results).toContain("Sections:\n- 1 Introduction (¶1–¶2)\n- 2 Methods (¶3–¶5)\n- 3 Discussion (¶6–¶7)\n- 4 Results (¶8–¶10)");
+    expect(results).toContain("Figures:\n- Figure 1 (after ¶10): Map of the sites");
+    expect(results).toContain("Tables:\n- Table 1 (after ¶10, 3 rows × 2 columns): Drift by site");
+    // The metadata, without authors' personal details.
+    expect(results).toContain("Title: Drift across sites\nAbstract: We measured drift at three sites.");
+    expect(results).toContain("Citation style: apa");
+    // Paragraphs by number, and every place a phrase appears.
+    expect(results).toContain("¶4–¶5 of 10, as they are now:\n¶4 The results were consistent across sites.\n¶5 As (");
+    expect(results).toContain("“drift was larger” appears 2 times:\n- ¶9 (in 4 Results): …At the coast, [drift was larger].…\n- ¶10 (in 4 Results): …Inland, [drift was larger].…");
+    // The table as rows, with its header.
+    expect(results).toContain("[Table 1: Drift by site. 3 rows × 2 columns, the first a header:\n| Site | Drift |\n| Lisbon | 0.4 |\n| Porto | 0.6 |]");
+    // The library, with how each reference is cited, and resolved threads on request.
+    expect(results).toMatch(/\[zylberfeld2021\] Zylberfeld \(2021\)\. A secret reference title\. Cited once, as \(.*Zylberfeld.*\)\./u);
+    expect(results).toContain("Every reference is cited at least once.");
+    expect(results).toContain("Thread [thread-resolved] (resolved) on “sets out the question”");
+    // The figure: its details, and its image scaled to a JPEG.
+    expect(results).toContain("Caption: Map of the sites\nAlt text: A map of Portugal");
+    expect(results).toContain("The image follows.");
+    expect(results).toContain("[image image/jpeg /9j/");
+
+    // Later turns send the figure's details again, but not its image.
+    await say(panel, "Thanks.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+    const later = requests[2].messages.map(({ content }) => content).join("\n");
+    expect(later).toContain("Caption: Map of the sites");
+    expect(later).toContain("You saw the image in this step");
+    expect(later).not.toContain("[image ");
+  } finally {
+    await rm(`${workspace}/${asset}`, { force: true });
+  }
+});
+
+test("places an edit in the paragraph the model names when its words appear twice", async ({ page, request }) => {
+  const asset = await uploadFigure(request);
+  try {
+    const panel = await open(page, request, undefined, undefined, withResults(asset));
+    await say(panel, "Fix the inland drift.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Strengthened the inland finding.");
+    const manuscriptText = page.getByRole("textbox", { name: "Manuscript" });
+    await expect(manuscriptText.locator("p", { hasText: "Inland" }).locator("[data-ai-suggestion]").first()).toBeVisible();
+    await expect(manuscriptText.locator("p", { hasText: "At the coast" }).locator("[data-ai-suggestion]")).toHaveCount(0);
+    expect(requests).toHaveLength(3);
+  } finally {
+    await rm(`${workspace}/${asset}`, { force: true });
+  }
+});
+
+test("keeps what the tools did when a later step fails", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Fail midway.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("I stopped before finishing:");
+  await expect(answer).toContainText("the request broke");
+  await expect(answer).toContainText("What I did before that stays.");
+  // The edit it proposed before the failure is still in the text.
+  await expect.poll(() => suggestionCount(page)).toBe(1);
+
+  // The next message carries on, and the model is told how the last answer ended.
+  await say(panel, "Thanks.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+  const history = requests.at(-1)?.messages.map(({ content }) => content).join("\n") ?? "";
+  expect(history).toContain("[This answer stopped early because of an error:");
+  expect(history).toContain("Before that, you did this: Suggested edit 1.");
+});
+
+test("chats about a manuscript with no text yet", async ({ page, request }) => {
+  const panel = await open(page, request, undefined, undefined, (snapshot) => { snapshot.document.content = [{ type: "paragraph" }]; });
+  // A new chat on an empty manuscript offers to start one; a request that needs the author's notes waits in the box.
+  await expect(panel.getByRole("heading", { name: "Let's start your manuscript" })).toBeVisible();
+  const suggestions = panel.getByRole("list", { name: "Suggestions" });
+  await expect(suggestions.getByRole("button", { name: /^Outline a manuscript/u })).toBeVisible();
+  await expect(suggestions.getByRole("button", { name: /^Proofread/u })).toHaveCount(0);
+  await suggestions.getByRole("button", { name: /^Draft from my notes/u }).click();
+  await expect(panel.getByRole("textbox", { name: "Message" })).toHaveValue(/Notes:\n$/u);
+  await expect(panel.getByRole("textbox", { name: "Message" })).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await say(panel, "Help me plan the introduction.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("You said: Help me plan the introduction.");
+  expect(requests[0].messages[0].content).toContain("The manuscript has no text yet.");
+  await expect(panel.getByText("to discuss")).toHaveCount(0);
+});
+
+test("starts a new chat from a suggestion, sends the selection with it, and is the one AI entry in the menus", async ({ page, request }) => {
+  const panel = await open(page, request);
+  // The AI menu holds the chat and its settings, nothing else.
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await expect(page.getByRole("menu").getByRole("menuitemcheckbox")).toHaveText([/^Chat with AI/u]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^AI connections/u, /^AI usage in this document/u]);
+  await page.keyboard.press("Escape");
+
+  // Right-clicking selected text asks the chat about it, with the selection shown above the box.
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.getByText("showed, the effect").dblclick();
+  await editor.getByText("showed, the effect").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Ask AI about this" }).click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(/Selection · \d+ words?/u)).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "How can I help with your manuscript?" })).toBeVisible();
+  const suggestions = panel.getByRole("list", { name: "Suggestions" });
+  await expect(suggestions.getByRole("button", { name: /^Improve the selection/u })).toBeVisible();
+  await expect(suggestions.getByRole("button", { name: /^Review as a peer reviewer/u })).toBeVisible();
+
+  // A suggestion is sent as it is, and the greeting gives way to the conversation.
+  await suggestions.getByRole("button", { name: /^Proofread/u }).click();
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toContainText("Proofread the manuscript for spelling, grammar and punctuation.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toBeVisible();
+  await expect(panel.getByRole("list", { name: "Suggestions" })).toHaveCount(0);
+  expect(requests[0].messages[0].content).toContain("Proofread the manuscript");
+  // The header names the chat by its first message.
+  await expect(panel.getByRole("heading", { name: /^Proofread the manuscript/u })).toBeVisible();
+
+  // The ⋯ menu leads to the connections.
+  await panel.getByRole("button", { name: "More" }).click();
+  await panel.getByRole("menuitem", { name: "AI connections…" }).click();
+  await expect(page.getByRole("dialog", { name: "AI connections" })).toBeVisible();
+});
+
+/** Selects `text` inside `scope`, as a drag with the mouse would, and lets go. */
+async function select(scope: ReturnType<Page["getByRole"]>, text: string) {
+  await scope.evaluate((element, wanted) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = node.textContent?.indexOf(wanted) ?? -1;
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + wanted.length);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      return;
+    }
+    throw new Error(`“${wanted}” is not there`);
+  }, text);
+}
+
+test("quotes parts of an answer, each with a comment, in the next message", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Tighten the methods.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Two changes make the methods tighter.");
+
+  // Selecting part of an answer offers to quote it; the quote waits above the box for a comment.
+  await select(answer, "Two changes");
+  await panel.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Quote", exact: true })).toHaveCount(0);
+  const quotes = panel.getByRole("list", { name: "Quotes" });
+  await expect(quotes.getByRole("listitem")).toHaveCount(1);
+  const comment = panel.getByRole("textbox", { name: "Your comment on “Two changes”" });
+  await expect(comment).toBeFocused();
+  await comment.fill("Why only two?");
+
+  // A second quote, then one removed, and a third kept without a comment.
+  await select(answer, "methods tighter");
+  await panel.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(panel.getByRole("textbox", { name: "Your comment on “methods tighter”" })).toBeFocused();
+  await select(answer, "tighter.");
+  await panel.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(quotes.getByRole("listitem")).toHaveCount(3);
+  await panel.getByRole("button", { name: "Remove the quote “tighter.”" }).click();
+  await panel.getByRole("textbox", { name: "Your comment on “methods tighter”" }).fill("Which ones?");
+  await panel.getByRole("textbox", { name: "Message" }).fill("And keep it short.");
+  await panel.getByRole("textbox", { name: "Message" }).press("Enter");
+
+  // The model gets each quote, then its comment, then the rest; the bubble sets the quotes apart.
+  await expect(answer.last()).toContainText("You said:");
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain("> Two changes\n\nWhy only two?\n\n> methods tighter\n\nWhich ones?\n\nAnd keep it short.");
+  const asked = panel.getByRole("listitem", { name: "Your message" }).last();
+  await expect(asked.locator("blockquote")).toHaveText(["Two changes", "methods tighter"]);
+  await expect(asked).toContainText("Why only two?");
+  await expect(panel.getByRole("list", { name: "Quotes" })).toHaveCount(0);
+
+  // Only answers can be quoted, not the author's own messages.
+  await select(asked, "Why only two?");
+  await expect(panel.getByRole("button", { name: "Quote", exact: true })).toHaveCount(0);
+});
+
+test("saves each chat in the workspace, and reopens or deletes it from the history", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Tighten the methods.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Two changes make the methods tighter.");
+
+  // It is saved in the workspace's chats folder, with the tool steps and without images.
+  await expect.poll(async () => (await (await request.get("/api/chats")).json()).chats.length).toBe(1);
+  const [summary] = (await (await request.get("/api/chats")).json()).chats as { id: string; title: string; messages: number }[];
+  expect(summary).toMatchObject({ title: "Tighten the methods.", messages: 2 });
+  const saved = JSON.parse(await readFile(`${workspace}/chats/${summary.id}.json`, "utf8")) as { messages: { steps?: unknown[] }[] };
+  expect(saved.messages[1].steps?.length).toBe(2);
+
+  // A new chat leaves it in the history; opening it brings back the conversation to carry on.
+  await panel.getByRole("button", { name: "New chat" }).click();
+  await say(panel, "A second question.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("You said: A second question.");
+  await panel.getByRole("button", { name: "History" }).click();
+  // The history takes the panel's place: the conversation and the box go until a chat is chosen, or Back.
+  await expect(panel.getByRole("heading", { name: "Chats" })).toBeVisible();
+  await expect(panel.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+  await expect(panel.getByRole("list", { name: "Conversation" })).toHaveCount(0);
+  const history = panel.getByRole("list", { name: "Saved chats" });
+  await expect(history.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(history.getByRole("button", { name: /^(A second question\.|Tighten the methods\.)/u })).toHaveCount(2);
+  // Search narrows the list by title; Escape goes back to the chat.
+  await panel.getByRole("searchbox", { name: "Search chats" }).fill("tighten");
+  await expect(history.getByRole("button", { name: /^(A second question\.|Tighten the methods\.)/u })).toHaveCount(1);
+  await panel.getByRole("searchbox", { name: "Search chats" }).fill("nothing like it");
+  await expect(panel.getByText("No chat title matches “nothing like it”.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveText(["A second question."]);
+  await panel.getByRole("button", { name: "History" }).click();
+  await history.getByRole("button", { name: /^Tighten the methods\./u }).click();
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveText(["Tighten the methods."]);
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Two changes make the methods tighter.");
+  await say(panel, "And now?");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
+  // The model gets the reopened conversation as it was, tool steps included.
+  expect(requests.at(-1)?.messages.map(({ role }) => role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+  // It is told the manuscript may have changed while the chat was closed, and its old edits are not in the text.
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain("This chat was reopened, so what changed in the manuscript since your last answer is not known.");
+  expect(requests.at(-1)?.messages.at(-1)?.content).toMatch(/Your answer 1, edit 1: no longer in the text/u);
+  await expect.poll(async () => JSON.parse(await readFile(`${workspace}/chats/${summary.id}.json`, "utf8")).messages.length).toBe(4);
+
+  // Deleting asks first, then removes the file; deleting the open chat starts a new one.
+  await panel.getByRole("button", { name: "History" }).click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await panel.getByRole("button", { name: "Delete the chat “Tighten the methods.”" }).click();
+  await expect.poll(async () => (await (await request.get("/api/chats")).json()).chats.map(({ title }: { title: string }) => title)).toEqual(["A second question."]);
+  await panel.getByRole("button", { name: "Back to the chat" }).click();
+  await expect(panel.getByRole("heading", { name: "New chat" })).toBeVisible();
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveCount(0);
+});
+
+test("resizes the chat panel by dragging its edge or with the keyboard, and keeps the width", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const handle = panel.getByRole("separator", { name: "Resize the chat" });
+  const before = (await panel.boundingBox())?.width ?? 0;
+  const box = await handle.boundingBox();
+  if (!box) throw new Error("No resize handle");
+  await page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 200, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(Math.round(before + 200));
+  // The page keeps clear of the wider panel.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--chat-panel-width"))).toBe(`${Math.round(before + 200)}px`);
+
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(Math.round(before + 184));
+  // Too narrow is not allowed, and the width is kept for next time.
+  for (let press = 0; press < 20; press++) await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(320);
+  await page.reload();
+  await page.getByRole("textbox", { name: "Manuscript" }).getByText("showed, the effect").click();
+  await page.keyboard.press("ControlOrMeta+Alt+j");
+  await expect.poll(async () => Math.round((await page.getByRole("dialog", { name: "Chat with AI" }).boundingBox())?.width ?? 0)).toBe(320);
+  await page.evaluate(() => localStorage.removeItem("scidoc-chat-width"));
+});
+
+test("drafts new sections in an empty manuscript as a suggested addition the author accepts", async ({ page, request }) => {
+  const panel = await open(page, request, undefined, undefined, (snapshot) => { snapshot.document.content = [{ type: "paragraph" }]; });
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Draft the introduction.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Here is a first draft.");
+  expect(requests[1].messages.at(-1)?.content).toContain("Placed as suggested edit 1 (2 headings and 2 paragraphs), for the author to accept or ignore.");
+  // Nothing is in the text yet: the addition is a preview, with a card to accept or ignore it.
+  const preview = editor.getByLabel("Suggested addition");
+  await expect(preview.locator("h1")).toHaveText("Introduction");
+  await expect(preview.locator("h2")).toHaveText("Aims");
+  await expect(preview.locator("p")).toHaveText(["Drift is a known problem in multi-site studies.", "We ask how large it is."]);
+  await expect(editor.locator("h1:not(.ai-suggestion-insert *)")).toHaveCount(0);
+  const card = answer.getByRole("listitem", { name: "Suggested edit: A first draft." });
+  await expect(card).toContainText("Add");
+  await card.getByRole("button", { name: "Accept" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(editor.getByRole("heading")).toHaveText(["1 Introduction", "1.1 Aims"]);
+  await expect(editor.locator("p").first()).toHaveText("Drift is a known problem in multi-site studies.");
+  await expect(card).toContainText("Accepted");
+});
+
+test("an edit to existing text can add a cross-reference, a citation and formatting, linked once accepted", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Link the methods.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Linked.");
+  // A label that doesn't exist is refused, with the reason, so the model can fix it.
+  const results = requests[1].messages.at(-1)?.content ?? "";
+  expect(results).toContain("Placed as suggested edit 1");
+  expect(results).toContain("Not placed: There is nothing labelled “Appendix Z” to refer to.");
+  // The card shows the new text as it will read, not the Markdown it was written in.
+  const card = answer.getByRole("listitem", { name: /^Suggested edit/u });
+  await expect(card.locator("ins")).toHaveText("The results were consistent across sites, as Section 2 and (Zylberfeld, 2021) show.");
+
+  await card.getByRole("button", { name: "Accept" }).click();
+  const changed = editor.locator("p", { hasText: "The results were" });
+  await expect(changed).toContainText("as Section 2 and");
+  await expect(changed.locator("em")).toHaveText("consistent");
+  await expect(changed.locator("[data-cross-reference]")).toHaveAttribute("data-cross-reference", "sec-methods");
+  await expect(changed.locator("[data-citation], .citation")).toHaveCount(1);
+  await expect(changed).not.toContainText("[[");
+});
+
+/** Scrolls whatever scrolls `locator` as far down as it goes. */
+async function scrollAway(locator: ReturnType<Page["locator"]>) {
+  await locator.evaluate((element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (/auto|scroll/u.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) { parent.scrollTop = parent.scrollHeight; return; }
+    }
+    window.scrollTo(0, document.body.scrollHeight);
+  });
+}
+
+test("clicking a suggested edit's card scrolls its text into view", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Link the methods.");
+  const card = panel.getByRole("listitem", { name: /^Suggested edit/u }).first();
+  await expect(card).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 360 });
+  const target = editor.locator(".ai-suggestion").first();
+  await page.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "2000px";
+    document.querySelector(".ProseMirror")?.after(spacer);
+  });
+  await scrollAway(target);
+  await expect(target).not.toBeInViewport();
+  // Anywhere on the card does it, its reason included.
+  await card.getByText("Link it.").click();
+  await expect(target).toBeInViewport({ ratio: 1 });
+});
+
+test("adds new text after the paragraph the model names, only once the author accepts it", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  const before = await editor.textContent();
+  await say(panel, "Add a limitation.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Added a limitation.");
+  const results = requests[1].messages.at(-1)?.content ?? "";
+  expect(results).toContain("Placed as suggested edit 1 (1 paragraph)");
+  expect(results).toContain("Not placed: there is no paragraph ¶99.");
+  await expect(editor.getByLabel("Suggested addition")).toHaveText("Three sites may not be enough.");
+
+  // A click on its card brings the whole addition into view, from wherever the page was.
+  await page.setViewportSize({ width: 1200, height: 420 });
+  const preview = editor.getByLabel("Suggested addition");
+  await preview.evaluate((element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (/auto|scroll/u.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) { parent.scrollTop = parent.scrollHeight; return; }
+    }
+    window.scrollTo(0, document.body.scrollHeight);
+  });
+  await expect(preview).not.toBeInViewport({ ratio: 1 });
+  await expect(answer.getByRole("button", { name: "Show in the text" })).toHaveCount(0);
+  await answer.getByRole("listitem", { name: /^Suggested edit/u }).getByText("Say the limit.").click();
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1200, height: 900 });
+
+  // Ignoring it leaves the text as it was.
+  await answer.getByRole("button", { name: "Ignore" }).click();
+  await expect(editor.getByLabel("Suggested addition")).toHaveCount(0);
+  expect(await editor.textContent()).toBe(before);
+
+  // Asked again and accepted, it goes right after ¶2, the introduction's paragraph, before the Methods heading.
+  await say(panel, "Add a limitation.");
+  await panel.getByRole("listitem", { name: "AI answer" }).last().getByRole("button", { name: "Accept" }).click();
+  const added = editor.locator("p", { hasText: "Three sites may not be enough." });
+  await expect(added).toHaveCount(1);
+  await expect(editor.locator("p", { hasText: "An introduction that sets out the question." }).locator("xpath=following-sibling::*[1]")).toHaveText("Three sites may not be enough.");
+  await expect(added.locator("xpath=following-sibling::*[1]")).toHaveText("2 Methods");
+});
+
+test("adds formatted text, lists, a table, an equation, citations and cross-references", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Draft the results.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Drafted the results.");
+  const results = requests[1].messages.at(-1)?.content ?? "";
+  expect(results).toContain("Placed as suggested edit 1 (1 heading, 2 paragraphs, 1 list, 1 table and 1 equation)");
+  expect(results).toContain("Not placed: These citation keys are not in the reference library: @nobody2020.");
+  expect(results).toContain("There is nothing labelled “Figure 9” to refer to.");
+
+  // The preview, and the card under the answer, show it as it will look.
+  const preview = editor.getByLabel("Suggested addition");
+  await expect(preview.locator("h2")).toHaveText("Results by site");
+  await expect(preview.locator("strong").first()).toHaveText("larger");
+  await expect(preview.locator(".table-caption")).toHaveText("Table 1.Drift by site");
+  // Maths drawn with KaTeX, and the citation in the manuscript's style, as the editor shows them.
+  await expect(preview.locator(".equation-preview .katex-display")).toHaveCount(1);
+  await expect(preview.locator("[data-inline-math] .katex")).toHaveCount(1);
+  await expect(preview.locator("[data-citation]")).toHaveText("(Zylberfeld, 2021, p. 4)");
+  await expect(preview.locator("th")).toHaveText(["Site", "Drift"]);
+  const resultsCard = answer.getByRole("listitem", { name: "Suggested edit: Results." });
+  await expect(resultsCard.getByRole("table")).toBeVisible();
+  await expect(resultsCard.locator(".table-caption")).toHaveText("Table 1.Drift by site");
+  await expect(resultsCard.locator(".equation-preview .katex-display")).toHaveCount(1);
+  await expect(resultsCard.locator("[data-inline-math] .katex")).toHaveCount(1);
+  await expect(resultsCard.locator("[data-citation]")).toHaveText("(Zylberfeld, 2021, p. 4)");
+
+  await answer.getByRole("button", { name: "Accept" }).click();
+  await expect(preview).toHaveCount(0);
+  const added = editor.locator("p", { hasText: "Drift was larger at inland sites" });
+  await expect(added.locator("strong")).toHaveText("larger");
+  await expect(added.locator("em")).toHaveText("inland");
+  await expect(added.locator("[data-citation], .citation")).toHaveCount(1);
+  await expect(added).toContainText("p. 4");
+  await expect(added.locator("[data-cross-reference]")).toHaveAttribute("data-cross-reference", "sec-methods");
+  await expect(added.locator(".footnote")).toHaveText("Measured in mm.");
+  await expect(editor.locator("ul > li")).toHaveCount(2);
+  await expect(editor.locator("ul > li ol > li")).toHaveText(["Morning", "Evening"]);
+  const table = editor.locator("table").last();
+  await expect(table.locator("th")).toHaveText(["Site", "Drift"]);
+  await expect(table.locator("td")).toHaveText(["Lisbon", "0.4", "Porto", "0.6"]);
+  await expect(table.locator("td strong")).toHaveText("0.6");
+  await expect(editor.locator(".table-caption-input").last()).toHaveValue("Drift by site");
+  await expect(editor.locator("[data-equation]")).toHaveCount(1);
+  const last = editor.locator("p", { hasText: "rose and" });
+  await expect(last.locator("sub")).toHaveText("2");
+  await expect(last.locator("sup")).toHaveText("2");
+  await expect(last.locator("s")).toHaveText("no");
+  await expect(last.getByRole("link", { name: "a link" })).toHaveAttribute("href", "https://example.org");
+  await expect(last.locator("[data-inline-math]")).toHaveCount(1);
+});
+
+test("adds a table with merged cells, written in HTML, without using its HTML", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await say(panel, "Merge the cells.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Added the table.");
+  expect(requests[1].messages.at(-1)?.content).toContain("Placed as suggested edit 1 (1 paragraph and 1 table)");
+
+  // The card and the preview both draw the table, spans included, and no script or handler gets through.
+  const card = answer.getByRole("listitem", { name: "Suggested edit: Merged." });
+  await expect(card.locator(".table-caption")).toHaveText("Table 1.Visits by initiative");
+  await expect(card.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
+  await expect(card.locator("th", { hasText: "Initiative" })).toHaveAttribute("rowspan", "2");
+  const preview = editor.getByLabel("Suggested addition");
+  await expect(preview.locator(".table-caption")).toHaveText("Table 1.Visits by initiative");
+  await expect(preview.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
+  await expect(page.locator("script", { hasText: "alert" })).toHaveCount(0);
+  await expect(page.locator("[onclick]")).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Accept" }).click();
+  const table = editor.locator("table").last();
+  await expect(table.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
+  await expect(table.locator("th", { hasText: "Initiative" })).toHaveAttribute("rowspan", "2");
+  await expect(table.locator("th")).toHaveText(["Initiative", "Visits", "Scheduled", "Completed", "A", "B"]);
+  await expect(table.locator("td")).toHaveText(["12", "9", "12", "9a"]);
+  await expect(table.locator("td strong")).toHaveText("9");
+  await expect(table.locator("td sup")).toHaveText("a");
+  await expect(editor.locator(".table-caption-input").last()).toHaveValue("Visits by initiative");
+  await expect(editor.locator("p strong", { hasText: "Merged-cell test." })).toHaveCount(1);
 });

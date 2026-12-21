@@ -1,33 +1,46 @@
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type AgentMessage, maxAgentSteps, type ToolCall, type ToolResult } from "../../../shared/ai-chat.ts";
+import { type AgentMessage, maxAgentSteps, type ToolCall, type ToolImage, type ToolResult } from "../../../shared/ai-chat.ts";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import type { CommentAction, CommentThread, EditProposal } from "../../../shared/comments.ts";
-import { getTargets } from "../structure.ts";
+import type { ChatSummary } from "../../../shared/chats.ts";
+import type { CitationItem, CitationStyle, Reference } from "../../../shared/manuscript.ts";
 import {
-  AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
-  listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
+  type AdditionPreview, AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
+  insertionPosition, listAISuggestions, onAISuggestionDecided, placeholder, removeAISuggestions, sectionAround, usageSummary,
 } from "./aiCheck.ts";
-import { aiAuthorName, anchorRange, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
+import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
+import { describeChanges } from "./chatChanges.ts";
+import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "./chatHistory.ts";
 import { newCommentId } from "./comments.ts";
+import { describeInsertion, insertionNodes, type InsertContext, markdownInline, markdownInsertion } from "./insertMarkdown.ts";
+import { getTargets } from "../structure.ts";
+import { formatCitations } from "../citation-format.ts";
+import type { JSONContent } from "@tiptap/core";
+import { blockTexts, type BlockText, documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
 
 /**
- * Chat with AI: a conversation about the manuscript in a side panel. The first message sends the manuscript, or
- * the section around the cursor, with an id on each paragraph, the title, abstract and open comment threads.
- * Later messages send only what changed since the last reply, and what the author did with the model's edits;
- * earlier messages are sent again exactly as they were, so the provider can reuse its cache. Everything is sent
- * again when the scope or section changes, or once the changes add up to a quarter of the text.
+ * Chat with AI: a conversation about the manuscript in a side panel. The model is not sent the manuscript: each
+ * message starts with a short context (the title, where the cursor is, the selection, and what the author did with
+ * the model's edits), and the model reads what it needs with tools the editor runs on the live document (see
+ * shared/agent-tools.ts and agentTools.ts): the outline, metadata, sections, paragraphs, search, tables, figures,
+ * references and comments. It proposes edits (shown as AI suggestions linked to the message), comments on passages
+ * and replies in open threads. Earlier messages are sent again exactly as they were, so the provider can reuse its
+ * cache. The editor drives the loop, one request per step, up to a limit the model is told about as it goes. If a
+ * step fails after tools have run, what they did stays and the answer says it stopped early.
  *
- * The model works with tools the editor runs on the live document: it reads the text as it is now, proposes
- * edits (shown as AI suggestions linked to the message), comments on passages and replies in open threads. The
- * editor drives the loop, one request per step, up to a limit. Connections that cannot use tools get the plain
- * chat: one answer, with its edits. The conversation lives in this window only: it is never saved, synced to
- * live drafts or exported.
+ * Connections that cannot use tools get the plain chat: the manuscript's text with the latest message, and one
+ * answer with its edits. Conversations are saved in the workspace (see chatHistory.ts), never in versions or exports.
  */
 
-export type ChatScope = "manuscript" | "section";
 export type ChatEditStatus = "proposed" | "accepted" | "ignored";
-export type ChatEdit = EditProposal & { id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus };
+/**
+ * An edit the chat proposed; with `insert`, new text to add (`original` is empty), and `preview`, how it draws.
+ * `gone` marks a proposed edit the model was told is no longer in the text.
+ */
+export type ChatEdit = EditProposal & {
+  id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true; preview?: AdditionPreview; gone?: true;
+};
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -35,8 +48,6 @@ export type ChatMessage = {
   content: string;
   /** What the model was sent, kept as it was so later turns repeat it exactly. */
   sent: string;
-  /** Whether a user message carried the whole text, or only changes. */
-  full?: boolean;
   edits?: ChatEdit[];
   /** Edits the model proposed that were left out: their text was not found, or they repeated or overlapped another. */
   dropped?: number;
@@ -50,201 +61,116 @@ export type ChatMessage = {
   connection?: { id: string; model: string; name: string };
 };
 
-/** What the model has seen: the text as of the last message, by paragraph id, and the rest of the context. */
-type Seen = {
-  scope: ChatScope;
-  /** The section the text came from, by its heading's id: positions move as the text changes. */
-  section: string | null;
-  paragraphs: { id: string; text: string }[];
-  title: string;
-  abstract: string;
-  outline: string;
-  threads: string;
-  /** Characters of the text when it was last sent whole, and of the changes sent since. */
-  size: number;
-  changed: number;
-  nextId: number;
-};
-
-/** Most text a message sends; the server takes 450,000 characters a message. */
+/** The manuscript's text a connection without tools is sent; the server takes 450,000 characters. */
 const textLimit = 420_000;
-/** Once changes add up to this share of the text, the whole text goes again. */
-const resendShare = 0.25;
-/** Instructions and an answer, beyond the text, for the estimate. */
-const promptTokens = 900;
+/** Instructions and tool definitions, beyond the conversation, for the estimate. */
+const promptTokens = 3000;
 export const chatAnswerTokens = 1500;
-/** Past this, a message is slow and costly, and may not fit the model: suggest the section or a new chat. */
+/** Past this, a conversation is slow and costly, and may not fit the model: suggest starting a new chat. */
 export const longContextTokens = 150_000;
 
 let nextId = 1;
 const id = (prefix: string) => `${prefix}${Date.now().toString(36)}${(nextId++).toString(36)}`;
 const quoted = (text: string) => `“${text}”`;
 
-/** The text and context a message would describe, as they are now. */
-function current(editor: Editor, scope: ChatScope, threads: CommentThread[]) {
-  const { doc, selection } = editor.state;
+/** Where the author is: the selection, and the paragraph and section around the cursor. */
+function whereAuthorIs(editor: Editor) {
+  const { selection } = editor.state;
   const segments = readableSegments(editor);
-  const range = scope === "manuscript" ? { from: 0, to: doc.content.size, what: "the manuscript" } : sectionAround(editor, selection.from);
-  let size = 0;
-  const paragraphs: string[] = [];
-  for (const segment of segments) {
-    if (segment.to <= range.from || segment.from >= range.to) continue;
-    const text = segment.text.trim();
-    if (!text || size + text.length > textLimit) continue;
-    size += text.length;
-    paragraphs.push(text);
-  }
-  const outline = getTargets(editor).filter(({ kind }) => kind === "heading").map(({ number, title }) => `- ${`${number} ${title}`.trim()}`).join("\n");
-  const open = threads.flatMap((thread) => {
-    if (thread.resolved) return [];
-    const anchor = anchorRange(editor, thread.id);
-    // A section's chat sees the threads in it; the whole manuscript's also those whose text was deleted.
-    if (anchor ? anchor.to <= range.from || anchor.from >= range.to : scope === "section") return [];
-    const passage = anchor ? readableText(segments, anchor.from, anchor.to).slice(0, 5000) : null;
-    return [[
-      `Thread [${thread.id}] on ${quoted(thread.quote)}${passage === null ? " (that text has since been deleted)" : passage !== thread.quote ? `, which now reads ${quoted(passage)}` : ""}:`,
-      ...thread.comments.slice(-50).map(({ author, body, ai }) => `- ${ai ? `${author} (an AI reviewer)` : author}: ${body}`),
-    ].join("\n")];
-  });
+  const paragraph = documentMap(editor).paragraphs.find(({ from, to }) => selection.from >= from && selection.from < to);
+  const section = sectionAround(editor, selection.from);
   const selected = selection.empty ? null : readableText(segments, selection.from, selection.to).slice(0, 20_000) || null;
-  return {
-    paragraphs, outline, threads: open.length ? open.join("\n\n") : "There are no open comment threads.",
-    selection: selected, near: selection.empty ? null : { from: selection.from, to: selection.to },
-    // Headings keep their id when retitled, so a new title does not start the section over.
-    section: scope === "section" ? String(doc.nodeAt(range.from)?.attrs.id ?? "") || range.what : null, what: scope === "section" ? `the section ${range.what}` : "the manuscript",
-  };
+  return { selection: selected, near: selection.empty ? null : { from: selection.from, to: selection.to }, paragraph, section: section.what };
 }
 
-/** Matches the paragraphs the model saw with those there now: unchanged ones keep their ids. */
-function diffParagraphs(before: string[], after: string[]) {
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start++;
-  let end = 0;
-  while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
-  const a = before.slice(start, before.length - end);
-  const b = after.slice(start, after.length - end);
-  // Matched index in `before` for each paragraph in `after`, or -1 when it is new or changed.
-  const match = new Array<number>(after.length).fill(-1);
-  for (let index = 0; index < start; index++) match[index] = index;
-  for (let index = 0; index < end; index++) match[after.length - 1 - index] = before.length - 1 - index;
-  if (a.length * b.length <= 4_000_000) {
-    const width = b.length + 1;
-    const lengths = new Uint32Array((a.length + 1) * width);
-    for (let i = a.length - 1; i >= 0; i--) {
-      for (let j = b.length - 1; j >= 0; j--) {
-        lengths[i * width + j] = a[i] === b[j] ? lengths[(i + 1) * width + j + 1] + 1
-          : Math.max(lengths[(i + 1) * width + j], lengths[i * width + j + 1]);
-      }
-    }
-    for (let i = 0, j = 0; i < a.length && j < b.length;) {
-      if (a[i] === b[j]) { match[start + j] = start + i; i++; j++; }
-      else if (lengths[(i + 1) * width + j] >= lengths[i * width + j + 1]) i++;
-      else j++;
-    }
-  }
-  return match;
+/** The chat's edits still waiting in the text, by id. */
+function liveEdits(editor: Editor) {
+  return new Set(listAISuggestions(editor.state).flatMap(({ chatEditId }) => chatEditId ? [chatEditId] : []));
 }
 
 /**
- * What the next message starts with: the whole text, or the changes since the model last saw it. Returns what
- * the model will have seen once the message goes, to keep only if it does.
+ * What a message starts with: the title, where the author is, what they did with the model's edits, and what changed
+ * in the manuscript since its last answer. `seen` is the manuscript as that answer left it, null when not known.
  */
-function contextFor(editor: Editor, scope: ChatScope, threads: CommentThread[], metadata: { title: string; abstract: string },
-  seen: Seen | null, answers: ChatMessage[]) {
-  const now = current(editor, scope, threads);
-  const outcomes = editOutcomes(answers);
-  const whole = (): { block: string; seen: Seen; full: true } => {
-    let counter = 1;
-    const paragraphs = now.paragraphs.map((text) => ({ id: `p${counter++}`, text }));
-    const block = [
-      "<manuscript>",
-      `Title: ${metadata.title || "(untitled)"}`,
-      ...(metadata.abstract ? [`Abstract: ${metadata.abstract}`] : []),
-      ...(scope === "section" && now.outline ? ["Outline of the manuscript:", now.outline] : []),
-      `The text of ${now.what}, one paragraph per line:`,
-      ...paragraphs.map(({ id: paragraph, text }) => `[${paragraph}] ${text}`),
-      "Open comment threads:",
-      now.threads,
-      ...(outcomes ? ["", outcomes] : []),
-      "</manuscript>",
-    ].join("\n");
-    const size = paragraphs.reduce((total, { text }) => total + text.length, 0);
-    return { block, full: true, seen: { scope, section: now.section, paragraphs, title: metadata.title, abstract: metadata.abstract,
-      outline: now.outline, threads: now.threads, size, changed: 0, nextId: counter } };
-  };
-  if (!seen || seen.scope !== scope || seen.section !== now.section) return whole();
-
-  const match = diffParagraphs(seen.paragraphs.map(({ text }) => text), now.paragraphs);
-  let counter = seen.nextId;
-  const lines: string[] = [];
-  const paragraphs: { id: string; text: string }[] = [];
-  let changed = 0;
-  // Between two unchanged paragraphs, old ones are rewritten in order (keeping their ids), then removed or added.
-  let i = 0;
-  let j = 0;
-  const gap = (oldEnd: number, newEnd: number) => {
-    const olds = seen.paragraphs.slice(i, oldEnd);
-    const news = now.paragraphs.slice(j, newEnd);
-    const pairs = Math.min(olds.length, news.length);
-    news.forEach((text, index) => {
-      if (index < pairs) {
-        lines.push(`- [${olds[index].id}] now reads: ${text}`);
-        paragraphs.push({ id: olds[index].id, text });
-      } else {
-        const after = paragraphs.at(-1);
-        const added = { id: `p${counter++}`, text };
-        lines.push(`- New [${added.id}] ${after ? `after [${after.id}]` : "at the start"}: ${text}`);
-        paragraphs.push(added);
-      }
-      changed += text.length;
-    });
-    for (const gone of olds.slice(pairs)) {
-      lines.push(`- [${gone.id}] was removed.`);
-      changed += gone.text.length;
-    }
-  };
-  match.forEach((old, index) => {
-    if (old < 0) return;
-    gap(old, index);
-    paragraphs.push(seen.paragraphs[old]);
-    i = old + 1;
-    j = index + 1;
-  });
-  gap(seen.paragraphs.length, now.paragraphs.length);
-  if (metadata.title !== seen.title) lines.push(`- The title now reads: ${metadata.title || "(untitled)"}`);
-  if (metadata.abstract !== seen.abstract) lines.push(`- The abstract now reads: ${metadata.abstract || "(empty)"}`);
-  if (scope === "section" && now.outline !== seen.outline) lines.push(`- The outline is now:\n${now.outline}`);
-  if (now.threads !== seen.threads) lines.push(`- The open comment threads are now:\n${now.threads}`);
-
-  const total = seen.changed + changed;
-  if (total > seen.size * resendShare) return whole();
-  const block = ["<changes>", ...(lines.length ? ["Since your last reply:", ...lines] : ["Nothing in the text changed since your last reply."]),
-    ...(outcomes ? [outcomes] : []), "</changes>"].join("\n");
-  return { block, full: false as const, seen: { ...seen, paragraphs, title: metadata.title, abstract: metadata.abstract, outline: now.outline,
-    threads: now.threads, changed: total, nextId: counter } };
+function contextFor(editor: Editor, title: string, answers: ChatMessage[], seen: BlockText[] | null) {
+  const where = whereAuthorIs(editor);
+  const outcomes = editOutcomes(answers, liveEdits(editor));
+  const changes = !answers.length ? ""
+    : seen ? describeChanges(seen, blockTexts(editor))
+    : "This chat was reopened, so what changed in the manuscript since your last answer is not known. Read the parts you work on again before proposing edits to them.";
+  const empty = !documentMap(editor).paragraphs.length;
+  return [
+    "<context>",
+    `Title: ${title.trim() || "(untitled)"}`,
+    empty ? "The manuscript has no text yet."
+      : `The author's cursor is ${where.paragraph ? `in ¶${where.paragraph.number}, ` : ""}in ${where.section.startsWith("“") ? `the section ${where.section}` : where.section}.`,
+    ...(outcomes ? [outcomes] : []),
+    ...(changes ? [changes] : []),
+    "</context>",
+  ].join("\n");
 }
 
-/** What the author did with edits since they were last reported, such as "answer 2, edit 1: accepted". */
-function editOutcomes(answers: ChatMessage[]) {
+/** The manuscript as the reader sees it, for a connection that cannot read it with tools. */
+function plainManuscript(editor: Editor, title: string, abstract: string) {
+  let size = 0;
+  const lines: string[] = [];
+  for (const { text } of readableSegments(editor)) {
+    const line = text.trim();
+    if (!line || size + line.length > textLimit) continue;
+    size += line.length;
+    lines.push(line);
+  }
+  return [`Title: ${title.trim() || "(untitled)"}`, ...(abstract.trim() ? [`Abstract: ${abstract.trim()}`] : []),
+    lines.length ? "The text, one paragraph per line:" : "There is no text yet.", ...lines].join("\n");
+}
+
+/**
+ * What became of the model's edits since it was last told: accepted or ignored by the author, or gone from the text
+ * because the text it changes was edited first (or the chat was reopened).
+ */
+function editOutcomes(answers: ChatMessage[], live: Set<string>) {
   const lines: string[] = [];
   answers.forEach((answer, index) => {
     answer.edits?.forEach((edit, number) => {
       if (edit.status !== edit.reported) lines.push(`- Your answer ${index + 1}, edit ${number + 1}: ${edit.status}.`);
+      else if (dropped(edit, live)) {
+        lines.push(`- Your answer ${index + 1}, edit ${number + 1}: no longer in the text, because the text it changes was edited first, or the chat was reopened. Propose it again, quoting the text as it is now, if it is still needed.`);
+      }
     });
   });
   return lines.length ? `What the author did with your edits:\n${lines.join("\n")}` : "";
+}
+
+/** A proposed edit that dropped out of the text, and the model hasn't been told yet. */
+const dropped = (edit: ChatEdit, live: Set<string>) => edit.status === "proposed" && !edit.gone && !live.has(edit.id);
+
+/** The conversation's edits once the model has been told what became of them. */
+function reportedEdits(messages: ChatMessage[], live: Set<string>) {
+  return messages.map((message) => message.edits
+    ? { ...message, edits: message.edits.map((edit): ChatEdit => ({ ...edit, reported: edit.status, ...(dropped(edit, live) && { gone: true as const }) })) }
+    : message);
 }
 
 /** An answer as the model sees it again in later turns: frozen, so the conversation's start never changes. */
 function sentAnswer(reply: string, edits: ChatEdit[], dropped: number) {
   if (!edits.length && !dropped) return reply;
   return [reply, "", ...(edits.length ? ["[Edits proposed in this answer:",
-    ...edits.map(({ original, replacement }, index) => `${index + 1}. “${original.slice(0, 300)}” → “${replacement.slice(0, 300)}”`)] : ["["]),
+    ...edits.map(({ original, replacement, insert }, index) => insert ? `${index + 1}. Add: “${replacement.slice(0, 300)}”`
+      : `${index + 1}. “${original.slice(0, 300)}” → “${replacement.slice(0, 300)}”`)] : ["["]),
   ...(dropped ? [`(${dropped} more could not be placed: their text was not found in the manuscript.)`] : []), "]"].join("\n").slice(0, 40_000);
 }
 
 function question(block: string, content: string, selection: string | null) {
   return `${block}\n\n${content}${selection?.trim() ? `\n\n(The author has selected this text: “${selection.trim()}”.)` : ""}`;
+}
+
+/**
+ * An answer's tool steps as later turns send them: figures' images are dropped once the answer is done, to keep the
+ * conversation small. The model is told it saw them, and can look again.
+ */
+function withoutPictures(steps: AgentMessage[]): AgentMessage[] {
+  return steps.map((message) => message.role !== "tool" ? message : { ...message, results: message.results.map(({ images, ...result }) =>
+    images?.length ? { ...result, content: `${result.content}\n(You saw the image in this step; view the figure again to see it now.)` } : result) });
 }
 
 /** The conversation as the model is sent it: each question, then the answer's tool steps and its final text. */
@@ -254,77 +180,196 @@ function historyOf(messages: ChatMessage[]): AgentMessage[] {
     : [...message.steps ?? [], { role: "assistant", content: message.sent }]);
 }
 
+/**
+ * The citations in new blocks as they will read, in the manuscript's style, for the preview: formatted after the
+ * manuscript's own citations, so numbered styles carry on from them.
+ */
+function previewCitations(editor: Editor, blocks: JSONContent[], references: Reference[], style: CitationStyle) {
+  const added: CitationItem[][] = [];
+  const walk = (node: JSONContent) => {
+    if (node.type === "citation") added.push(node.attrs?.items as CitationItem[]);
+    node.content?.forEach(walk);
+  };
+  blocks.forEach(walk);
+  if (!added.length) return [];
+  const existing: CitationItem[][] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "citation") existing.push(node.attrs.items as CitationItem[]);
+  });
+  try {
+    const { labels } = formatCitations([...existing, ...added], new Map(references.map((reference) => [reference.id, reference])), style);
+    return added.map((_, index) => new DOMParser().parseFromString(labels.get(existing.length + index) ?? "", "text/html").body.textContent?.trim() ?? "");
+  } catch {
+    return [];
+  }
+}
+
 /** Connections that turned out not to use tools, in this window. */
 const plainConnections = new Set<string>();
 
 const clip = (text: string, length = 80) => text.length > length ? `${text.slice(0, length - 1)}…` : text;
 const field = (input: Record<string, unknown>, name: string) => typeof input[name] === "string" ? (input[name] as string) : "";
 
-/** Where a quote is in the text as it is now: the first place it appears. */
-function findQuote(editor: Editor, quote: string) {
+/** Where a quote is in the text as it is now: the place nearest `near`, or the first place it appears. */
+function findQuote(editor: Editor, quote: string, near: { from: number; to: number } | null) {
   const wanted = quote.trim();
   if (!wanted) return null;
+  const places: { from: number; to: number }[] = [];
   for (const segment of readableSegments(editor)) {
-    const start = segment.text.indexOf(wanted);
-    if (start < 0) continue;
-    const from = segment.offsets[start];
-    const to = segment.offsets[start + wanted.length - 1] + 1;
-    if (from >= 0 && to > from) return { from, to };
+    for (let start = segment.text.indexOf(wanted); start >= 0; start = segment.text.indexOf(wanted, start + 1)) {
+      const from = segment.offsets[start];
+      const to = segment.offsets[start + wanted.length - 1] + 1;
+      if (from >= 0 && to > from) places.push({ from, to });
+      if (!near) break;
+    }
+    if (!near && places.length) break;
   }
-  return null;
+  const distance = ({ from }: { from: number }) => !near ? 0 : from >= near.from && from < near.to ? -1 : Math.abs(from - near.from);
+  return places.sort((a, b) => distance(a) - distance(b))[0] ?? null;
 }
+
+/**
+ * An edit whose replacement has formatting, citations, cross-references, maths or footnotes, written as in
+ * insert_text: each piece between the atoms it keeps parsed to inline content, and the replacement as it will read.
+ * Unchanged when it is plain text; a problem when it cites a reference or labels a target that doesn't exist.
+ */
+function withInlineMarkup(editor: Editor, suggestion: AISuggestion, references: Reference[], style: CitationStyle): AISuggestion | { problem: string } {
+  const context: InsertContext = {
+    references: new Set(references.map(({ id: referenceId }) => referenceId)),
+    targets: new Map(getTargets(editor).map((target) => [target.label.toLowerCase(), target.id])),
+  };
+  const parsed = suggestion.replacement.split(placeholder).map((piece) => markdownInline(piece, context));
+  const problems = [...new Set(parsed.flatMap(({ problems: found }) => found))];
+  if (problems.length) return { problem: problems.join(" ") };
+  if (!parsed.some(({ marked }) => marked)) return suggestion;
+  if (parsed.some(({ content }) => !insertionNodes(editor.schema, [{ type: "paragraph", ...(content.length && { content }) }]))) {
+    return { problem: "the replacement could not be turned into text. Simplify its formatting and try again." };
+  }
+  const labels: Record<string, string> = Object.assign({}, ...parsed.map(({ labels: found }) => found));
+  const cited = previewCitations(editor, [{ type: "paragraph", content: parsed.flatMap(({ content }) => content) }], references, style);
+  let citation = 0;
+  const reads = (nodes: JSONContent[]): string => nodes.map((node) => {
+    if (node.type === "text") return node.text ?? "";
+    if (node.type === "crossReference") return labels[String(node.attrs?.targetId)] ?? "";
+    if (node.type === "citation") return cited[citation++] ?? "";
+    if (node.type === "inlineMath") return String(node.attrs?.latex ?? "");
+    return "";
+  }).join("");
+  return { ...suggestion, replacement: parsed.map(({ content }) => reads(content)).join(placeholder), inline: parsed.map(({ content }) => content) };
+}
+
+/** What a tool gives back: text for the model, and for view_figure the figure's image. */
+type Outcome = { content: string; images?: ToolImage[] };
 
 /** Runs the model's tool calls on the live document, and says what each did, for the model. */
 function toolRunner(editor: Editor, options: {
-  act: Act; now: ReturnType<typeof current>; threads: CommentThread[]; connection: AIConnectionSummary;
-  source: () => string; model: () => string;
-  place: (edit: EditProposal & { reason: string }) => number | "missing" | "overlaps";
+  act: Act; near: { from: number; to: number } | null; threads: CommentThread[]; connection: AIConnectionSummary;
+  details: { title: string; abstract: string; authors: string; language: string; citationStyle: CitationStyle; references: Reference[] };
+  model: () => string;
+  place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps" | { problem: string };
+  /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
+  insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string>; citations: string[] },
+    after: number | null) => number;
   did: (action: string) => void;
 }) {
   let missed = 0;
   const author = () => ({ name: options.connection.name, model: options.model() });
-  async function run(call: ToolCall): Promise<string> {
+  const text = (content: string): Outcome => ({ content });
+  async function run(call: ToolCall): Promise<Outcome> {
     const input = call.input;
-    if (editor.isDestroyed) return "The editor was closed.";
+    if (editor.isDestroyed) return text("The editor was closed.");
     switch (call.name) {
-      case "read_text": {
-        const wanted = field(input, "section").replace(/^#+\s*/u, "").replace(/^[A-Z]?\d+(?:\.\d+)*\.?\s+/u, "").trim().toLowerCase();
-        const segments = readableSegments(editor);
-        let range = { from: 0, to: editor.state.doc.content.size, what: "the manuscript" };
-        if (wanted) {
-          const heading = getTargets(editor).find(({ kind, title }) => kind === "heading" && title.trim().toLowerCase() === wanted)
-            ?? getTargets(editor).find(({ kind, title }) => kind === "heading" && title.trim().toLowerCase().includes(wanted));
-          if (!heading) return `There is no section called “${field(input, "section")}”. The outline:\n${options.now.outline}`;
-          const section = sectionAround(editor, heading.pos + 1);
-          range = { ...section, what: `the section ${section.what}` };
-        }
-        const lines = segments.filter((segment) => segment.to > range.from && segment.from < range.to)
-          .map(({ text }) => text.trim()).filter(Boolean);
-        options.did(wanted ? `Read ${range.what.replace(/^the section /u, "")}` : "Read the manuscript");
-        return clip(`The text of ${range.what} as it is now:\n${lines.join("\n")}`, 200_000);
+      case "get_outline":
+        options.did("Read the outline");
+        return text(clip(outline(editor), 200_000));
+      case "get_metadata":
+        options.did("Read the title and abstract");
+        return text(clip(metadata(editor, options.details), 200_000));
+      case "read_section": {
+        const wanted = field(input, "section");
+        const section = readSection(editor, wanted);
+        if (!section) return text(`There is no section called “${wanted}”. The outline:\n${outline(editor)}`);
+        options.did(wanted.trim() ? `Read ${quoted(section.what)}` : "Read the manuscript");
+        return text(clip(`The text of ${wanted.trim() ? `the section ${section.what}` : "the manuscript"} as it is now:\n${section.text}`, 200_000));
       }
+      case "read_paragraphs": {
+        const result = readParagraphs(editor, input.from, input.to);
+        const range = /^¶(\d+)–¶(\d+)/u.exec(result);
+        options.did(range ? range[1] === range[2] ? `Read ¶${range[1]}` : `Read ¶${range[1]}–¶${range[2]}` : "Read paragraphs");
+        return text(clip(result, 200_000));
+      }
+      case "search_text": {
+        const query = field(input, "query");
+        options.did(`Searched for ${quoted(clip(query.trim(), 60))}`);
+        return text(clip(searchText(editor, query, { caseSensitive: input.case_sensitive === true, wholeWords: input.whole_words === true }), 200_000));
+      }
+      case "get_table": {
+        const wanted = field(input, "table");
+        options.did(`Read ${clip(wanted.trim(), 40) || "a table"}`);
+        return text(clip(getTable(editor, wanted), 200_000));
+      }
+      case "view_figure": {
+        const figure = await viewFigure(editor, field(input, "figure"));
+        if (figure.label) options.did(`Looked at ${figure.label}`);
+        return { content: clip(figure.content, 200_000), ...(figure.images && { images: figure.images }) };
+      }
+      case "get_references": {
+        const query = field(input, "query");
+        options.did(query.trim() ? `Searched the references for ${quoted(clip(query.trim(), 60))}` : "Read the references");
+        return text(clip(readReferences(editor, options.details.references, query), 200_000));
+      }
+      case "list_comments":
+        options.did("Read the comments");
+        return text(clip(listComments(editor, options.threads, input.include_resolved === true), 200_000));
       case "propose_edit": {
         const original = field(input, "original").trim();
         const replacement = field(input, "replacement").trim();
-        if (!original || original === replacement) return "Not placed: give the text to replace and a different replacement.";
-        const placed = options.place({ original, replacement, reason: field(input, "reason").trim().slice(0, 500) });
+        if (!original || original === replacement) return text("Not placed: give the text to replace and a different replacement.");
+        const near = paragraphRange(editor, input.paragraph) ?? options.near;
+        const placed = options.place({ original, replacement, reason: field(input, "reason").trim().slice(0, 500) }, near);
         if (placed === "missing") {
           missed++;
-          return "Not placed: that text is not in the manuscript as it is now. Read the text and quote it exactly.";
+          return text("Not placed: that text is not in the manuscript as it is now. Read the text and quote it exactly.");
         }
         if (placed === "overlaps") {
           missed++;
-          return "Not placed: it overlaps another edit you proposed in this answer. Combine them into one.";
+          return text("Not placed: it overlaps another edit you proposed in this answer. Combine them into one.");
+        }
+        if (typeof placed === "object") {
+          missed++;
+          return text(`Not placed: ${placed.problem}`);
         }
         options.did(`Suggested edit ${placed}`);
-        return `Placed as suggested edit ${placed}, for the author to accept or ignore.`;
+        return text(`Placed as suggested edit ${placed}, for the author to accept or ignore.`);
+      }
+      case "insert_text": {
+        const added = field(input, "text").trim().slice(0, 40_000);
+        const context: InsertContext = {
+          references: new Set(options.details.references.map(({ id: referenceId }) => referenceId)),
+          targets: new Map(getTargets(editor).map((target) => [target.label.toLowerCase(), target.id])),
+        };
+        const { blocks, problems, labels } = markdownInsertion(added, context);
+        if (problems.length) return text(`Not placed: ${problems.join(" ")}`);
+        if (!blocks.length) return text("Not placed: give the text to add.");
+        if (!insertionNodes(editor.schema, blocks)) return text("Not placed: that text could not be turned into manuscript blocks. Simplify its structure and try again.");
+        let after: number | null = null;
+        if (input.after === 0) after = 0;
+        else if (input.after !== undefined && input.after !== null) {
+          const range = paragraphRange(editor, input.after);
+          if (!range) return text(`Not placed: there is no paragraph ¶${String(input.after)}. Read the outline for the paragraph numbers as they are now.`);
+          after = range.from + 1;
+        }
+        const citations = previewCitations(editor, blocks, options.details.references, options.details.citationStyle);
+        const placed = options.insert({ text: added, reason: field(input, "reason").trim().slice(0, 500), blocks, labels, citations }, after);
+        options.did(`Suggested edit ${placed}`);
+        return text(`Placed as suggested edit ${placed} (${describeInsertion(blocks)}), for the author to accept or ignore. It is not in the text until they accept it, so paragraph numbers have not changed.`);
       }
       case "add_comment": {
         const quote = field(input, "quote");
         const body = field(input, "comment").trim();
-        const range = findQuote(editor, quote);
-        if (!body) return "Not added: the comment is empty.";
-        if (!range) return "Not added: that passage is not in the manuscript as it is now. Read the text and quote it exactly.";
+        const range = findQuote(editor, quote, paragraphRange(editor, input.paragraph));
+        if (!body) return text("Not added: the comment is empty.");
+        if (!range) return text("Not added: that passage is not in the manuscript as it is now. Read the text and quote it exactly.");
         const threadId = newCommentId();
         const type = editor.schema.marks.comment;
         editor.view.dispatch(editor.state.tr.addMark(range.from, range.to, type.create({ threadId })).setMeta("addToHistory", false));
@@ -340,45 +385,75 @@ function toolRunner(editor: Editor, options: {
             });
             editor.view.dispatch(removal.setMeta("addToHistory", false));
           }
-          return "Not added: the comment could not be saved.";
+          return text("Not added: the comment could not be saved.");
         }
         options.did(`Commented on “${clip(quote.trim(), 60)}”`);
-        return `Added the comment, in a new thread [${threadId}].`;
+        return text(`Added the comment, in a new thread [${threadId}].`);
       }
       case "reply_to_comment": {
         const thread = options.threads.find(({ id: threadId }) => threadId === field(input, "thread").replace(/^\[|\]$/gu, ""));
         const body = field(input, "reply").trim();
-        if (!thread || thread.resolved) return "Not posted: there is no open thread with that id.";
-        if (!body) return "Not posted: the reply is empty.";
+        if (!thread || thread.resolved) return text("Not posted: there is no open thread with that id.");
+        if (!body) return text("Not posted: the reply is empty.");
         const created = await options.act({ action: "reply", threadId: thread.id, commentId: newCommentId(), author: aiAuthorName(author()),
           body: body.slice(0, 5000), ai: { connectionId: options.connection.id, model: options.model() } });
-        if (!created) return "Not posted: the reply could not be saved.";
+        if (!created) return text("Not posted: the reply could not be saved.");
         options.did(`Replied in the thread on “${clip(thread.quote, 60)}”`);
-        return "Posted the reply.";
+        return text("Posted the reply.");
       }
       default:
-        return `There is no tool called ${call.name}.`;
+        return text(`There is no tool called ${call.name}.`);
     }
   }
   return { run, place: options.place, missed: () => missed };
 }
 
-export type ChatEstimate = { tokens: number; fresh: number; full: boolean; long: boolean };
+export type ChatEstimate = { tokens: number; fresh: number; long: boolean };
 
 type Act = (action: CommentAction) => Promise<boolean>;
 
-export function useAIChat({ editor, threads, title, abstract, language, act, onNotice, onNeedsConnection }: {
-  editor: Editor | null; threads: CommentThread[]; title: string; abstract: string; language: string; act: Act;
+export function useAIChat({ editor, threads, title, abstract, authors, citationStyle, references, language, act, onNotice, onNeedsConnection }: {
+  editor: Editor | null; threads: CommentThread[]; title: string; abstract: string;
+  /** The authors as JSON text, as the editor keeps them. */
+  authors: string; citationStyle: CitationStyle; references: Reference[]; language: string; act: Act;
   onNotice: (message: string) => void; onNeedsConnection: () => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [scope, setScope] = useState<ChatScope>("manuscript");
   const [busy, setBusy] = useState<string | null>(null);
   /** What the model is doing now, such as "Read “Methods”". */
   const [activity, setActivity] = useState<string | null>(null);
   const [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null);
-  const seen = useRef<Seen | null>(null);
+  /** The saved chat this conversation is, once it has a message; and the saved chats to reopen. */
+  const [chatId, setChatId] = useState<string | null>(null);
+  const created = useRef("");
+  const [chats, setChats] = useState<ChatSummary[]>([]);
+  /** The messages of a chat just reopened: unchanged, they need no saving. */
+  const opened = useRef<ChatMessage[]>([]);
+  /** The manuscript as the last answer left it, to tell the model what changed since; null when not known. */
+  const seen = useRef<BlockText[] | null>(null);
+  /** Edits placed in the text since the page opened; the others came from a chat saved earlier. */
+  const placedHere = useRef(new Set<string>());
+
+  const refreshChats = useCallback(async () => {
+    try {
+      setChats(await listSavedChats());
+    } catch {
+      // The list stays as it was; saving and opening report their own problems.
+    }
+  }, []);
+  useEffect(() => { void refreshChats(); }, [refreshChats]);
+
+  // Each change to the conversation is saved, a moment later; the chat panel lists it with the others.
+  useEffect(() => {
+    if (!chatId || !messages.length || messages === opened.current) return;
+    const timer = window.setTimeout(() => {
+      saveChat({ id: chatId, title: chatTitle(messages), created: created.current, updated: new Date().toISOString(), messages })
+        .then(refreshChats)
+        .catch((failure: unknown) => onNotice(failure instanceof Error ? failure.message : "This chat could not be saved."));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [chatId, messages, refreshChats, onNotice]);
 
   // Accepting or ignoring a chat edit anywhere, in the text, the suggestions panel or the chat, updates its card.
   useEffect(() => onAISuggestionDecided(({ chatEditId }, status) => {
@@ -388,16 +463,18 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
       : message));
   }), []);
 
-  /** What the next message would send: tokens in all, and how many are new since the last turn. */
+  /**
+   * What the next message would send before the model reads anything: tokens in all, and how many are new since
+   * the last turn. What the model reads with its tools comes on top.
+   */
   const estimate = useCallback((draft: string): ChatEstimate | null => {
     if (!editor) return null;
-    const answers = messages.filter(({ role }) => role === "assistant");
-    const next = contextFor(editor, scope, threads, { title, abstract }, seen.current, answers);
+    const block = contextFor(editor, title, messages.filter(({ role }) => role === "assistant"), seen.current);
     const before = JSON.stringify(historyOf(messages)).length;
-    const fresh = Math.ceil((next.block.length + draft.length) / 4) + promptTokens;
+    const fresh = Math.ceil((block.length + draft.length) / 4) + promptTokens;
     const tokens = Math.ceil(before / 4) + fresh;
-    return { tokens, fresh, full: next.full, long: tokens > longContextTokens };
-  }, [editor, messages, scope, threads, title, abstract]);
+    return { tokens, fresh, long: tokens > longContextTokens };
+  }, [editor, messages, title]);
 
   const send = useCallback(async (text: string) => {
     const content = text.trim();
@@ -405,17 +482,17 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
     const abort = new AbortController();
     controller.current = abort;
     setError("");
-    const answers = messages.filter(({ role }) => role === "assistant");
-    const next = contextFor(editor, scope, threads, { title, abstract }, seen.current, answers);
-    const now = current(editor, scope, threads);
-    if (!now.paragraphs.length) {
-      controller.current = null;
-      setError(`There is no text in ${now.what} to discuss.`);
-      return false;
-    }
-    const ask: ChatMessage = { id: id("m"), role: "user", content, sent: question(next.block, content, now.selection), full: next.full };
+    // Edits still in the text now: those that dropped out are reported in this message, once.
+    const live = liveEdits(editor);
+    const block = contextFor(editor, title, messages.filter(({ role }) => role === "assistant"), seen.current);
+    const where = whereAuthorIs(editor);
+    const ask: ChatMessage = { id: id("m"), role: "user", content, sent: question(block, content, where.selection) };
     const conversation = [...messages, ask];
     setMessages(conversation);
+    if (!chatId) {
+      created.current = new Date().toISOString();
+      setChatId(id("chat"));
+    }
     setBusy("AI");
     setActivity(null);
     // What this turn did, kept to undo its suggestions if it fails or is stopped.
@@ -424,28 +501,50 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
     const actions: string[] = [];
     const usages: UsageEntry[] = [];
     let dropped = 0;
+    // The tool steps so far, and who is answering: kept if the turn fails after tools have run.
+    const steps: AgentMessage[] = [];
+    let source = "";
+    let answering: ChatMessage["connection"];
     try {
       const connection = await defaultAIConnection(abort.signal);
       setBusy(connection.name);
-      let source = `${connection.name}, ${connection.model}`;
+      source = `${connection.name}, ${connection.model}`;
       let model = connection.model;
-      const tools = toolRunner(editor, { act, now, threads, connection, source: () => source, model: () => model,
-        place: (edit) => {
+      answering = { id: connection.id, model, name: connection.name };
+      const tools = toolRunner(editor, { act, near: where.near, threads, connection, model: () => model,
+        details: { title, abstract, authors, language, citationStyle, references },
+        place: (edit, near) => {
           const editId = id("e");
-          const suggestion = editor.isDestroyed ? null : suggestionForEdit(editor, edit, {
-            chatEditId: editId, category: "chat", source, explanation: edit.reason || "Suggested in the chat.", near: now.near,
+          const found = editor.isDestroyed ? null : suggestionForEdit(editor, edit, {
+            chatEditId: editId, category: "chat", source, explanation: edit.reason || "Suggested in the chat.", near,
           });
-          if (!suggestion) return "missing";
+          if (!found) return "missing";
+          const suggestion = withInlineMarkup(editor, found, references, citationStyle);
+          if ("problem" in suggestion) return suggestion;
           if (placed.some((other) => suggestion.from < other.to && other.from < suggestion.to)) return "overlaps";
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
-          edits.push({ ...edit, id: editId, status: "proposed", reported: "proposed" });
+          // The card shows the new text as it will read: "Appendix B" rather than the [[Appendix B]] it was written as.
+          edits.push({ ...edit, replacement: suggestion.replacement, id: editId, status: "proposed", reported: "proposed" });
+          placedHere.current.add(editId);
+          return edits.length;
+        },
+        insert: (addition, after) => {
+          const editId = id("e");
+          const position = insertionPosition(editor.state.doc, after);
+          const suggestion: AISuggestion = { from: position, to: position, original: "", replacement: addition.text, insert: true,
+            blocks: addition.blocks, labels: addition.labels, citations: addition.citations, category: "chat",
+            explanation: addition.reason || "Suggested in the chat.", source, chatEditId: editId };
+          placed.push(suggestion);
+          addAISuggestions(editor, [suggestion]);
+          placedHere.current.add(editId);
+          edits.push({ original: "", replacement: addition.text, reason: addition.reason, id: editId, status: "proposed", reported: "proposed", insert: true,
+            preview: { blocks: addition.blocks, labels: addition.labels, citations: addition.citations } });
           return edits.length;
         },
         did: (action) => { actions.push(action); setActivity(action); } });
 
       const history = historyOf(conversation);
-      const steps: AgentMessage[] = [];
       let reply = "";
       let sent = "";
       for (let step = 0; ; step++) {
@@ -453,7 +552,9 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ connectionId: connection.id, language, messages: [...history, ...steps],
-            final: step >= maxAgentSteps - 1, plain: plainConnections.has(connection.id) }),
+            final: step >= maxAgentSteps - 1, plain: plainConnections.has(connection.id),
+            // Only a connection without tools reads this, and only before its first tool call.
+            ...(step === 0 && { manuscript: plainManuscript(editor, title, abstract) }) }),
           signal: abort.signal,
         });
         const result = await response.json().catch(() => ({})) as {
@@ -465,11 +566,12 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
         if (!response.ok || !result.mode) throw new AICheckError(result.error ?? `The AI chat failed (${response.status}).`, result.needsConnection);
         model = result.usage?.model || model;
         source = `${connection.name}, ${model}`;
+        answering = { id: connection.id, model, name: connection.name };
         if (result.mode === "plain") {
           // The connection cannot use tools: the answer brings its edits with it.
           plainConnections.add(connection.id);
           if (result.fallback) onNotice(`${result.fallback} It answered without reading, commenting or replying, and will for the rest of this session.`);
-          for (const edit of result.edits ?? []) if (typeof tools.place(edit) !== "number") dropped++;
+          for (const edit of result.edits ?? []) if (typeof tools.place(edit, where.near) !== "number") dropped++;
           dropped += result.dropped ?? 0;
           reply = result.reply ?? "";
           sent = sentAnswer(reply, edits, dropped);
@@ -481,25 +583,45 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
           sent = reply;
           break;
         }
-        steps.push({ role: "assistant", content: result.text ?? "", toolCalls: calls });
         const results: ToolResult[] = [];
         for (const call of calls) {
           if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
-          results.push({ id: call.id, name: call.name, content: await tools.run(call) });
+          const outcome = await tools.run(call);
+          results.push({ id: call.id, name: call.name, content: outcome.content, ...(outcome.images && { images: outcome.images }) });
         }
-        steps.push({ role: "tool", results });
+        // The model sees its budget with every result: the step after the last it may take must be an answer.
+        const left = maxAgentSteps - 2 - step;
+        const last = results[results.length - 1];
+        last.content = `${last.content}\n\n[${left > 0 ? `Steps left: ${left}, then you must answer.` : "Answer now: you have no steps left for tools."}]`;
+        // A call and its results go in together, so a stopped turn never leaves a call without its result.
+        steps.push({ role: "assistant", content: result.text ?? "", toolCalls: calls }, { role: "tool", results });
       }
       dropped += tools.missed();
-      // The model now knows the text as sent, and what it was told about earlier edits.
-      seen.current = next.seen;
-      setMessages([...conversation.map((message) => message.edits
-        ? { ...message, edits: message.edits.map((edit) => ({ ...edit, reported: edit.status })) } : message), {
-        id: id("m"), role: "assistant", content: reply, sent, steps, edits, dropped, actions, source,
+      seen.current = blockTexts(editor);
+      setMessages([...reportedEdits(conversation, live), {
+        id: id("m"), role: "assistant", content: reply, sent, steps: withoutPictures(steps), edits, dropped, actions, source,
         usage: usages.length ? describeUsage(usageSummary(usages)) : undefined,
         connection: { id: connection.id, model, name: connection.name },
       }]);
       return true;
     } catch (failure) {
+      // Once tools have run, a failure keeps what they did: the suggestions, comments and replies stay, and the
+      // answer says it stopped early, so the next message carries on from there. A stop asked for undoes them.
+      if (!abort.signal.aborted && steps.length && !editor.isDestroyed) {
+        const message = failure instanceof Error ? failure.message : "The AI chat failed.";
+        const content = `I stopped before finishing: ${message}${actions.length ? " What I did before that stays." : ""}`;
+        seen.current = blockTexts(editor);
+        setMessages([...reportedEdits(conversation, live), {
+          id: id("m"), role: "assistant", content,
+          sent: sentAnswer(`[This answer stopped early because of an error: ${message}${actions.length ? ` Before that, you did this: ${actions.join("; ")}.` : ""}]`, edits, 0),
+          steps: withoutPictures(steps), edits, dropped: 0, actions, source,
+          usage: usages.length ? describeUsage(usageSummary(usages)) : undefined,
+          connection: answering,
+        }]);
+        onNotice(`The AI chat stopped early: ${message} What it did so far stays.`);
+        if (failure instanceof AICheckError && failure.needsConnection) onNeedsConnection();
+        return true;
+      }
       // The question goes back to the box, to send again; the model has seen nothing new. Its suggestions go too;
       // comments and replies it already posted stay, and the notice says so.
       if (!editor.isDestroyed && placed.length) {
@@ -521,17 +643,49 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
       setBusy(null);
       setActivity(null);
     }
-  }, [editor, messages, scope, threads, title, abstract, language, act, onNotice, onNeedsConnection]);
+  }, [editor, messages, chatId, threads, title, abstract, authors, citationStyle, references, language, act, onNotice, onNeedsConnection]);
 
   const stop = useCallback(() => controller.current?.abort(), []);
 
-  const clear = useCallback(() => {
+  /** Leaves this conversation, saved, for an empty one: its suggestions still waiting in the text go. */
+  const newChat = useCallback(() => {
     controller.current?.abort();
     if (editor) removeAISuggestions(editor, (suggestion) => Boolean(suggestion.chatEditId));
+    opened.current = [];
     seen.current = null;
+    setChatId(null);
     setMessages([]);
     setError("");
   }, [editor]);
+
+  /** Reopens a saved chat to carry on with it. Its edits are no longer suggestions in the text. */
+  const openChat = useCallback(async (chatToOpen: string) => {
+    if (chatToOpen === chatId) return;
+    try {
+      const saved = await loadChat(chatToOpen);
+      controller.current?.abort();
+      if (editor) removeAISuggestions(editor, (suggestion) => Boolean(suggestion.chatEditId));
+      const loaded = saved.messages as ChatMessage[];
+      opened.current = loaded;
+      seen.current = null;
+      created.current = saved.created;
+      setChatId(saved.id);
+      setMessages(loaded);
+      setError("");
+    } catch (failure) {
+      onNotice(failure instanceof Error ? failure.message : "That chat could not be opened.");
+    }
+  }, [editor, chatId, onNotice]);
+
+  const deleteChat = useCallback(async (chatToDelete: string) => {
+    try {
+      await removeSavedChat(chatToDelete);
+      if (chatToDelete === chatId) newChat();
+      await refreshChats();
+    } catch (failure) {
+      onNotice(failure instanceof Error ? failure.message : "That chat could not be deleted.");
+    }
+  }, [chatId, newChat, refreshChats, onNotice]);
 
   /** The message's edits still waiting in the text. */
   const waiting = useCallback((message: ChatMessage) => {
@@ -579,7 +733,11 @@ export function useAIChat({ editor, threads, title, abstract, language, act, onN
     return created;
   }, [editor, act, onNotice]);
 
-  return { messages, scope, setScope, busy, activity, error, estimate, send, stop, clear, waiting, acceptAll, ignoreAll, addAsComment };
+  /** Whether an edit was placed in the text since the page opened, rather than in a chat saved earlier. */
+  const wasPlaced = useCallback((editId: string) => placedHere.current.has(editId), []);
+
+  return { messages, busy, activity, error, estimate, send, stop, newChat, chatId, chats, refreshChats, openChat, deleteChat, waiting, acceptAll, ignoreAll,
+    addAsComment, wasPlaced };
 }
 
 export type AIChat = ReturnType<typeof useAIChat>;

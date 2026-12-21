@@ -3,14 +3,13 @@ import { z } from "zod";
 import { summarizeUsage } from "../../shared/ai-usage.ts";
 import type { createWriteQueue } from "../write-queue.ts";
 import { agentRequest, chatStep } from "./chat.ts";
-import { check, checkRequest } from "./check.ts";
 import {
   addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
   removeConnection, resolve, secretStoreName,
 } from "./connections.ts";
 import { currentPriceList, listPrice, updatePriceList } from "./price-list.ts";
 import { ProviderError, listModels, newUsage, testConnection } from "./providers.ts";
-import { reply, replyRequest, review, reviewRequest } from "./review.ts";
+import { reply, replyRequest } from "./review.ts";
 import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
 
 /**
@@ -18,8 +17,6 @@ import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
  * /api/ai/connections/:id    PUT changes one; DELETE removes it and its key.
  * /api/ai/connections/:id/default   POST makes it the default.
  * /api/ai/models, /api/ai/test      POST a draft from the dialog (with connectionId when editing).
- * /api/ai/check                     POST paragraphs to check with a connection (the default unless named).
- * /api/ai/review                    POST text and a request; answers with comments quoting the text.
  * /api/ai/reply                     POST a comment thread and the text it is about; answers with a reply.
  * /api/ai/chat                      POST a conversation about the manuscript; answers with one step: text and
  *                                   the tools the model calls, which the editor runs. For models without tools,
@@ -90,9 +87,9 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         if (path === "/api/ai/models") return send(200, { models: await listModels(resolved) });
         return send(200, await testConnection(resolved));
       }
-      if (path === "/api/ai/check" || path === "/api/ai/review" || path === "/api/ai/reply" || path === "/api/ai/chat") {
+      if (path === "/api/ai/reply" || path === "/api/ai/chat") {
         if (request.method !== "POST") return send(405, { error: "Use POST." });
-        const raw = await body(path === "/api/ai/check" ? 1024 * 1024 : path === "/api/ai/chat" ? 8 * 1024 * 1024 : 4 * 1024 * 1024);
+        const raw = await body(path === "/api/ai/chat" ? 8 * 1024 * 1024 : 4 * 1024 * 1024);
         const settings = await loadSettings();
         const requested = (raw as { connectionId?: unknown }).connectionId;
         const connectionId = typeof requested === "string" ? requested : undefined;
@@ -118,16 +115,6 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
           return { result, entry: await logUsage(workspace, enqueue, { kind, connection: saved, usage, characters, ok: true }) };
         };
         const length = (texts: string[]) => texts.reduce((total, text) => total + text.length, 0);
-        if (path === "/api/ai/check") {
-          const input = checkRequest.parse(raw);
-          const { result, entry } = await run(length(input.paragraphs.map(({ text }) => text)), () => check(resolve(saved), input, usage));
-          return send(200, { connection, suggestions: result, usage: entry });
-        }
-        if (path === "/api/ai/review") {
-          const input = reviewRequest.parse(raw);
-          const { result, entry } = await run(length(input.paragraphs.map(({ text }) => text)), () => review(resolve(saved), input, usage));
-          return send(200, { connection, comments: result, usage: entry });
-        }
         if (path === "/api/ai/chat") {
           const input = agentRequest.parse(raw);
           const { result, entry } = await run(JSON.stringify(input.messages).length, () => chatStep(resolve(saved), input, usage));

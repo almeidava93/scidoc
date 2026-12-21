@@ -46,7 +46,7 @@ async function reset(request: APIRequestContext) {
 test.beforeEach(({ request }) => reset(request));
 test.afterEach(({ request }) => reset(request));
 
-test("prices checks from the bundled list, or from the latest one after Update prices", async ({ page, request }) => {
+test("prices AI requests from the bundled list, or from the latest one after Update prices", async ({ page, request }) => {
   // SciDoc ships LiteLLM's prices for thousands of text models.
   const bundled = await (await request.get("/api/ai/prices")).json();
   expect(bundled.source).toBe("bundled");
@@ -55,7 +55,7 @@ test("prices checks from the bundled list, or from the latest one after Update p
     .toEqual({ name: "claude-opus-5-5", input: 4, output: 20, cachedInput: 0.2 });
 
   // A request logged before its model had a price shows no cost.
-  const early = { id: "early", at: "2026-12-01T10:00:00.000Z", kind: "check", connection: "Gateway", provider: "openai-compatible",
+  const early = { id: "early", at: "2026-12-01T10:00:00.000Z", kind: "chat", connection: "Gateway", provider: "openai-compatible",
     model: "vendor/house-model", host: "gateway.example", local: false, requests: 1, characters: 12, inputTokens: 1000, outputTokens: 100,
     cachedInputTokens: 400, cost: null, priceSource: null, ok: true };
   await writeFile(usageLog, JSON.stringify({ version: 1, entries: [early] }));
@@ -94,7 +94,8 @@ test("prices checks from the bundled list, or from the latest one after Update p
   expect(added.ok(), await added.text()).toBe(true);
   const { connections } = await added.json() as { connections: { id: string }[] };
   const check = async () => {
-    const response = await request.post("/api/ai/check", { data: { connectionId: connections[0].id, language: "en-US", paragraphs: [{ id: "p1", text: "Hello world." }] } });
+    const response = await request.post("/api/ai/chat", { data: { connectionId: connections[0].id, language: "en-US",
+      messages: [{ role: "user", content: "Hello world." }] } });
     expect(response.ok(), await response.text()).toBe(true);
     return (await response.json()).usage;
   };

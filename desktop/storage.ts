@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, ipcMain } from "electron";
 
-const keys = new Set(["scidoc-view", "scidoc-dictionary", "scidoc-comment-author", "scidoc-unlinked-project", "scidoc-ai-review-request"]);
+const keys = new Set(["scidoc-view", "scidoc-dictionary", "scidoc-comment-author", "scidoc-unlinked-project"]);
 
 export function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, origin: string) {
   if (!origin || event.senderFrame !== event.sender.mainFrame || new URL(event.sender.getURL()).origin !== origin) {

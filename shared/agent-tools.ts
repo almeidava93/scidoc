@@ -1,0 +1,88 @@
+/**
+ * The tools the AI chat's agent can call, defined once for the server, which offers them to the model, and the
+ * editor, which runs them on the live document. Reading tools look at the manuscript as it is now; acting tools
+ * only ever propose: edits are suggestions the author accepts or ignores, and comments are signed by the AI.
+ */
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  /** JSON Schema for the tool's input: an object. */
+  parameters: Record<string, unknown>;
+}
+
+const text = (description: string) => ({ type: "string", description });
+const integer = (description: string) => ({ type: "integer", description });
+const boolean = (description: string) => ({ type: "boolean", description });
+const object = (properties: Record<string, unknown>, required = Object.keys(properties)) =>
+  ({ type: "object", additionalProperties: false, required, properties });
+
+const paragraph = integer("Optional: the number of the paragraph (¶) the quote is in, from the text you read, to pick the right place when the words appear more than once. Use 0 when you don't know it.");
+
+/** Most paragraphs read_paragraphs returns at once. */
+export const maxParagraphsRead = 200;
+/** Most places search_text lists. */
+export const maxSearchMatches = 50;
+
+export const agentTools: ToolDefinition[] = [
+  // Reading and finding your way around.
+  { name: "get_outline", description: "The manuscript's structure as it is now: every section heading with its number and the paragraphs (¶) it spans, and every figure, table and equation with its label, caption and paragraph. Start here to find your way around a long manuscript.",
+    parameters: object({}) },
+  { name: "get_metadata", description: "The title, abstract, authors' names in order, language, citation style, and word counts of the manuscript as it is now.",
+    parameters: object({}) },
+  { name: "read_section", description: "Read one section's text as it is now, with each paragraph numbered (¶), tables as rows and figures as their captions. Leave the section empty to read the whole manuscript.",
+    parameters: object({ section: text("The section's title or number, as in the outline, such as \"Methods\" or \"2.1\". Leave empty for the whole manuscript.") }, []) },
+  { name: "read_paragraphs", description: `Read specific paragraphs by number (¶), as get_outline, read_section and search_text give them, to look closely at a passage without rereading its section. At most ${maxParagraphsRead} at once.`,
+    parameters: object({ from: integer("The first paragraph's number."), to: integer("The last paragraph's number; the same as from for one paragraph.") }) },
+  { name: "search_text", description: `Find every place a word or phrase appears in the text as it is now, with each place's paragraph (¶), section and the words around it. Use it to check how a term is used throughout, or to find a passage. At most ${maxSearchMatches} places.`,
+    parameters: object({
+      query: text("The words to find. Matching ignores case unless case_sensitive is true."),
+      case_sensitive: boolean("Match upper and lower case exactly."),
+      whole_words: boolean("Match only whole words, so \"cell\" does not match \"cells\"."),
+    }, ["query"]) },
+  { name: "get_table", description: "Read one table as rows and columns, with its caption and whether its first row is a header.",
+    parameters: object({ table: text("The table's label or number, such as \"Table 2\" or \"2\", as in the outline.") }) },
+  { name: "view_figure", description: "Look at a figure's image, with its caption, alt text and width. Only models that accept images can see it; others get the caption and alt text.",
+    parameters: object({ figure: text("The figure's label or number, such as \"Figure 1\" or \"1\", as in the outline.") }) },
+  { name: "get_references", description: "The reference library: each reference's key, authors, year, title, journal and DOI, how it appears when cited in the text, and how many times it is cited. Also lists references never cited. Give a query to search instead of listing everything.",
+    parameters: object({ query: text("Words to find in the authors, title, journal, year, key or DOI. Leave empty for the whole library.") }, []) },
+  { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",
+    parameters: object({ include_resolved: boolean("Also list resolved threads.") }, []) },
+  // Acting: everything is a proposal for the author.
+  { name: "propose_edit", description: "Propose one change to the text. It appears in the manuscript as a suggestion the author accepts or ignores. The result says whether it was placed; if its text was not found, read the text again and retry with an exact quote. The replacement can add formatting, citations, cross-references, maths and footnotes, written as in insert_text.",
+    parameters: object({
+      original: text("The exact text to replace, copied character for character from the text as it is now, without paragraph numbers, long enough to appear only once."),
+      replacement: text([
+        "The text to put in its place; empty to delete it.",
+        "Keep the citation and cross-reference labels the original has, such as (Silva, 2021) or Table 2, exactly as written and in the same order, so they stay linked.",
+        "To add new ones, write them as in insert_text: a cross-reference as [[Table 2]], [[Section 2.1]] or [[Appendix B]] with a label from get_outline, a citation as [@id] with an id from get_references, never as plain words.",
+        "Also **bold**, *italic*, ^superscript^, ~subscript~, $maths$ and ^[a footnote].",
+      ].join(" ")),
+      reason: text("Why, in a short sentence."),
+      paragraph,
+    }, ["original", "replacement", "reason"]) },
+  { name: "insert_text", description: "Add new text: paragraphs, sections and subsections with their headings, lists, tables, equations, with formatting, citations and cross-references. Use it to write text that is not there yet, such as a first draft in an empty manuscript or a missing section. It appears in the manuscript as a suggested addition the author accepts or ignores; nothing is added until they accept it. To change text that is already there, use propose_edit.",
+    parameters: object({
+      text: text([
+        "The text to add, in Markdown. Separate paragraphs with a blank line.",
+        "Headings: # for a section, ## for a subsection, ### below that, without a number: SciDoc numbers sections.",
+        "Formatting: **bold**, *italic*, ~~struck~~, `code`, ^superscript^, ~subscript~, [text](https://link).",
+        "Blocks: bullet (-) and numbered (1.) lists, nested by indenting, > quotes, ``` code blocks, and --- rules.",
+        "Tables: a pipe table with a header row and a | --- | row, and a line \"Table: the caption\" just before it.",
+        "For merged cells, write the table in HTML instead: <table> with <caption>, <tr>, <th> for header cells (across the top or down the side) and <td>, with colspan and rowspan; only these tags and <b>, <i>, <sup>, <sub>, <code> and <br> inside cells are read.",
+        "Maths: $x^2$ inline, or an equation on its own between $$ lines.",
+        "Citations: [@id] or [@id, p. 4; @other-id], with ids from get_references; never invent one.",
+        "Cross-references: [[Figure 1]], [[Table 2]], [[Section 2.1]] or [[Appendix B]], with labels from get_outline. Footnotes: ^[the note].",
+      ].join(" ")),
+      after: integer("Optional: the number of the paragraph (¶) to add the text after, from your latest reading; after a section's heading puts it at the start of that section, after its last paragraph at the end. 0 adds it at the very start. Leave it out to add it at the end of the main text, before any appendix."),
+      reason: text("Why, in a short sentence."),
+    }, ["text", "reason"]) },
+  { name: "add_comment", description: "Add a comment on a passage, for the author and co-authors, such as a question to answer or a problem to fix later. Use it when the author asks for comments, or for a point that belongs beside the text rather than in the chat.",
+    parameters: object({
+      quote: text("The exact passage the comment is about, a few words to a sentence, copied from the text as it is now."),
+      comment: text("The comment."),
+      paragraph,
+    }, ["quote", "comment"]) },
+  { name: "reply_to_comment", description: "Reply in one of the open comment threads, such as to answer a co-author's question or say how a point was addressed.",
+    parameters: object({ thread: text("The thread's id, as given in brackets in the comment threads."), reply: text("The reply.") }) },
+];

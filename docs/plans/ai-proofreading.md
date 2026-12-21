@@ -1,6 +1,8 @@
 # Plan: AI proofreading with any provider
 
-Status: all four phases are built: connections, checking a selection or section, checking the whole manuscript with an estimate, progress, and the AI suggestions panel, and AI review comments with replies, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **AI → AI usage in this document**), priced from a bundled copy of LiteLLM's price list that **Update prices** can refresh. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
+Superseded (#98): **Chat with AI** replaced **Check with AI**, **Check manuscript with AI**, **Review with AI** and the AI suggestions panel. The chat's agent reads the manuscript with tools, proposes edits and additions as AI suggestions, and comments on passages; a new chat offers ready-made requests for proofreading, clarity and peer review. Connections, AI threads with replies, AI suggestions in the text and the usage log below still apply. This plan is kept as the record of the original design.
+
+Status before that: all four phases were built: connections, checking a selection or section, checking the whole manuscript with an estimate, progress, and the AI suggestions panel, and AI review comments with replies, with a per-document log of each request's tokens and estimated cost (`ai-usage.json`, **AI → AI usage in this document**), priced from a bundled copy of LiteLLM's price list that **Update prices** can refresh. Each adapter uses the provider's own SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`) or Ollama's REST API, rather than the Vercel AI SDK. Anthropic suggests `claude-opus-5-5`; other providers suggest no model, and the user picks one from the provider's live list.
 
 ## Goal
 

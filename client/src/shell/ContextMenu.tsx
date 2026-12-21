@@ -8,7 +8,7 @@ import { addToDictionary, applySuggestion, ignoreIssue, type Issue, issueAt } fr
 type Actions = {
   openLink: () => void; addComment: () => void; openReferences: () => void; onNotice: (message: string) => void;
   /** Absent while a check runs. */
-  checkWithAI?: () => void;
+  askAI?: () => void;
 };
 type Position = { x: number; y: number; issue?: Issue; suggestion?: AISuggestion };
 
@@ -60,7 +60,7 @@ function itemsFor(editor: Editor, actions: Actions, issue?: Issue, suggestion?: 
     { label: "Comment", shortcut: `${mod}Alt+M`, disabled: empty, onSelect: actions.addComment },
     { label: "Cite…", onSelect: () => { editor.commands.setTextSelection(editor.state.selection.to); actions.openReferences(); } },
   );
-  if (!empty && actions.checkWithAI) items.push({ label: "Check with AI", onSelect: actions.checkWithAI });
+  if (!empty && actions.askAI) items.push({ label: "Ask AI about this", onSelect: actions.askAI });
   const table = currentTable(editor);
   const cell = table && activeCell(editor);
   if (table && cell !== null) {

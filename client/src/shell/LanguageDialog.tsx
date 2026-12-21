@@ -59,7 +59,7 @@ export function LanguageDialog({ language, onChange, onClose }: {
         ))}
       </ul>
       {!matches.length && <p className="ai-note">No language matches “{query}”.</p>}
-      <p className="ai-note">Spelling and grammar checks, AI checks and exports follow the document language.</p>
+      <p className="ai-note">Spelling and grammar checks, the AI chat and exports follow the document language.</p>
     </dialog>
   );
 }
