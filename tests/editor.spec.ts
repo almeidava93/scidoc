@@ -266,11 +266,11 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await search.fill("Chen 2021");
   await expect(library.getByRole("checkbox")).toHaveCount(1);
   await library.getByRole("checkbox", { name: /Sampling Strategies/ }).check();
-  await library.getByLabel("Locator for chen2021").fill("21–23");
+  await library.getByLabel("Locator for Chen, 2021").fill("21–23");
   await search.fill("silva2023");
   await library.getByRole("checkbox", { name: /Comparing Repeated Measurements/ }).check();
-  await library.getByLabel("Locator type for silva2023").selectOption("section");
-  await library.getByLabel("Locator for silva2023").fill("2");
+  await library.getByLabel("Locator type for Silva, 2023").selectOption("section");
+  await library.getByLabel("Locator for Silva, 2023").fill("2");
   await library.getByRole("button", { name: "Insert citation" }).click();
   await expect(library).not.toBeVisible();
   const citation = editor.locator("[data-citation]");
@@ -297,9 +297,9 @@ test("imports a BibTeX library and saves a citation group with locators", async 
 
   await details.getByRole("button", { name: "Edit citation" }).click();
   const edit = page.getByRole("dialog", { name: "Edit citation" });
-  await expect(edit.getByLabel("Locator for chen2021")).toHaveValue("21–23");
-  await edit.getByRole("button", { name: "Remove silva2023 from citation group" }).click();
-  await edit.getByLabel("Locator for chen2021").fill("24");
+  await expect(edit.getByLabel("Locator for Chen, 2021")).toHaveValue("21–23");
+  await edit.getByRole("button", { name: "Remove Silva, 2023 from the citation" }).click();
+  await edit.getByLabel("Locator for Chen, 2021").fill("24");
   await edit.getByRole("button", { name: "Update citation" }).click();
   await expect(citation).toHaveText("(Chen, 2021, p. 24)");
   await citation.getByRole("button").hover();
@@ -453,14 +453,14 @@ test("explains citation locators on hover and keyboard focus", async ({ page }) 
   const tip = library.getByRole("tooltip");
   await expect(tip).toBeHidden();
   await info.hover();
-  await expect(tip).toContainText("pages 12–14, chapter 3, or section 2.1");
+  await expect(tip).toContainText("such as 12–14, 3, or 2.1");
   await tip.hover();
   await expect(tip).toBeVisible();
   await library.getByRole("heading", { name: "Reference library" }).hover();
   await expect(tip).toBeHidden();
 
   await info.focus();
-  await expect(tip).toContainText("Leave Locator blank to cite the whole work.");
+  await expect(tip).toContainText("Leave it blank to cite the whole work.");
   await info.press("Escape");
   await expect(tip).toBeHidden();
   await expect(library).toBeVisible();

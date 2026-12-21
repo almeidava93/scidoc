@@ -76,3 +76,38 @@ export function searchReferences(references: Reference[], query: string) {
 
 /** Whether pasted text looks like BibTeX entries, rather than words to search for. */
 export const looksLikeBibTeX = (text: string) => /^\s*@\w+\s*[{(]/u.test(text) && text.includes(",");
+
+/** A reference's family names: an organisation's name as written, or a person's family name or whole name. */
+function familyNames(reference: Reference) {
+  const names = Array.isArray(reference.author) && reference.author.length ? reference.author : reference.editor;
+  return Array.isArray(names) ? names.flatMap((name: unknown) => {
+    if (!name || typeof name !== "object") return [];
+    if ("literal" in name && typeof name.literal === "string") return [name.literal];
+    const family = "family" in name ? readString(name.family) : "";
+    return family ? [family] : "given" in name && readString(name.given) ? [readString(name.given)] : [];
+  }) : [];
+}
+
+/**
+ * How people know a reference: "Silva, 2021", "Silva & Chen, 2021" or "Silva et al., 2021"; its publisher, or else
+ * its title cut short, when it has no authors. Citation keys are SciDoc's, not the author's, so the drawer shows this instead.
+ */
+export function referenceLabel(reference: Reference) {
+  const names = familyNames(reference);
+  const { title, year } = referenceInfo(reference);
+  // A report without authors goes by who issued it, such as the World Health Organization.
+  const issuer = readString(reference.publisher) || readString(reference.authority);
+  const who = names.length > 2 ? `${names[0]} et al.` : names.length ? names.join(" & ")
+    : issuer || (title.length > 40 ? `${title.slice(0, 38).trimEnd()}…` : title);
+  return `${who}, ${year || "n.d."}`;
+}
+
+/** A reference's short byline in the library: lead authors, year and where it appeared. */
+export function referenceByline(reference: Reference) {
+  const names = familyNames(reference);
+  const { year } = referenceInfo(reference);
+  const who = names.length > 2 ? `${names[0]} et al.` : names.join(" & ");
+  const venue = readString(reference["container-title"]) || readString(reference.publisher);
+  const kind = reference.genre === "Preprint" ? `${readString(reference.publisher) || "Preprint"} preprint` : venue;
+  return [who, year, kind].filter(Boolean).join(" · ");
+}

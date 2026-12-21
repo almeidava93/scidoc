@@ -4,7 +4,7 @@ import { type CitationItem, type CitationStyle, citationStyleSchema, type Refere
 import { changeCitation, citationCount, type CitationTarget } from "./CitationNode.tsx";
 import { ReferenceEditor } from "./ReferenceEditor.tsx";
 import { PubMedSearch } from "./PubMedSearch.tsx";
-import { looksLikeBibTeX, referenceInfo, searchReferences } from "./references.ts";
+import { looksLikeBibTeX, referenceByline, referenceInfo, referenceLabel, searchReferences } from "./references.ts";
 import { WebpageEntry } from "./WebpageEntry.tsx";
 import { ReportEntry } from "./ReportEntry.tsx";
 import { Icon } from "./shell/Icon.tsx";
@@ -79,7 +79,6 @@ function LocatorHelp() {
     <span className="locator-help" onPointerLeave={(event) => {
       if (event.pointerType !== "touch" && !event.currentTarget.contains(document.activeElement)) setVisible(false);
     }}>
-      Citation group
       <button
         type="button"
         className="locator-help-button"
@@ -100,9 +99,8 @@ function LocatorHelp() {
         ⓘ
       </button>
       <span id={description} role="tooltip" className="locator-tip" hidden={!visible}>
-        <strong>Locator type</strong> is the kind of location, such as Page, Chapter, or Section.
-        {" "}<strong>Locator</strong> is the specific place, such as pages 12–14, chapter 3, or section 2.1.
-        {" "}Leave Locator blank to cite the whole work.
+        Each reference can point to a place in the work: choose page, chapter, or section, then type it, such as
+        12–14, 3, or 2.1. Leave it blank to cite the whole work.
       </span>
     </span>
   );
@@ -124,6 +122,8 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<CitationItem[]>(target?.node.attrs.items ?? []);
+  // What a citation cited when opened for editing shows in its tray rather than the list, while it stays in it.
+  const [cited] = useState(() => new Set((target?.node.attrs.items as CitationItem[] | undefined)?.map(({ referenceId }) => referenceId)));
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -147,6 +147,11 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
   } });
   // The library keeps references in the order they were added; the newest come first, ready to cite.
   const results = [...searchReferences(references, query)].reverse();
+  const byId = new Map(references.map((reference) => [reference.id, reference]));
+  const labelOf = (referenceId: string) => {
+    const reference = byId.get(referenceId);
+    return reference ? referenceLabel(reference) : referenceId;
+  };
   // The panel is not modal, so follow the selection as the author moves around the manuscript.
   const canInsert = useEditorState({ editor, selector: ({ editor }) =>
     editor.state.selection.$from.parent.type.contentMatch.matchType(editor.schema.nodes.citation) !== null });
@@ -215,6 +220,12 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
         <h2 id="reference-library-title">{target ? "Edit citation" : "Reference library"}</h2>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
+      {/* A setting for the whole manuscript, apart from finding and citing; editing one citation doesn't need it. */}
+      {!target && <label className="reference-style">Citation style
+        <select className="reference-style-select" value={citationStyle} onChange={(event) => onCitationStyle(event.target.value)}>
+          {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
+        </select>
+      </label>}
       <div className="reference-tabs" role="tablist" aria-label="Reference library">
         <button type="button" role="tab" id={`${tabs}-library`} aria-controls={`${tabs}-library-panel`} aria-selected={tab === "library"}
           onClick={() => setTab("library")}>Library <span className="reference-tab-count">{references.length}</span></button>
@@ -237,16 +248,13 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
               setPasted(text);
               setTab("add");
             }} /></label>
-          <label>Citation style
-            <select value={citationStyle} onChange={(event) => onCitationStyle(event.target.value)}>
-              {citationStyleSchema.options.map((style) => <option key={style} value={style}>{citationStyleLabels[style]}</option>)}
-            </select>
-          </label>
         </div>
+        {target && <p className="reference-hint">Tick another reference to add it to this citation.</p>}
         <ul className="reference-results" aria-label="References">
           {results.map((reference) => {
             const { title, authors, year } = referenceInfo(reference);
             const checked = selection.some(({ referenceId }) => referenceId === reference.id);
+            if (checked && cited.has(reference.id)) return null;
             if (editing === reference.id) {
               return (
                 <li key={reference.id}>
@@ -277,7 +285,8 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
               );
             }
             return (
-              <li key={reference.id} className={`reference-row${fresh.has(reference.id) ? " reference-new" : ""}`}>
+              <li key={reference.id} className={`reference-row${fresh.has(reference.id) ? " reference-new" : ""}`}
+                title={[title, authors, year, reference.id].filter(Boolean).join("\n")}>
                 <label>
                   <input type="checkbox" checked={checked} onChange={(event) => {
                     const selected = event.target.checked;
@@ -286,22 +295,24 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
                       : current.filter(({ referenceId }) => referenceId !== reference.id));
                   }} />
                   <span>
-                    <strong>{title}</strong>
-                    <small>{[authors, year, reference.id].filter(Boolean).join(" · ")}</small>
+                    <strong className="reference-title">{title}</strong>
+                    <small>{referenceByline(reference)}</small>
                     <small className="reference-cited">
                       {fresh.has(reference.id) && <span className="reference-new-tag">New</span>}
                       {counts[reference.id] ? `Cited ${counts[reference.id] === 1 ? "once" : `${counts[reference.id]}×`}` : "Not cited"}
                     </small>
                   </span>
                 </label>
-                <button type="button" className="reference-delete" aria-label={`Edit ${title}`} title="Edit details"
-                  disabled={!editor.isEditable} onClick={() => { setMessage(""); setRemoving(null); setEditing(reference.id); }}>
-                  <Icon name="pencil" size={14} />
-                </button>
-                <button type="button" className="reference-delete" aria-label={`Remove ${title} from the library`} title="Remove from library"
-                  disabled={!editor.isEditable} onClick={() => { setMessage(""); setEditing(null); setRemoving(reference.id); }}>
-                  <Icon name="trash" size={14} />
-                </button>
+                {!target && <>
+                  <button type="button" className="reference-delete" aria-label={`Edit ${title}`} title="Edit details"
+                    disabled={!editor.isEditable} onClick={() => { setMessage(""); setRemoving(null); setEditing(reference.id); }}>
+                    <Icon name="pencil" size={14} />
+                  </button>
+                  <button type="button" className="reference-delete" aria-label={`Remove ${title} from the library`} title="Remove from library"
+                    disabled={!editor.isEditable} onClick={() => { setMessage(""); setEditing(null); setRemoving(reference.id); }}>
+                    <Icon name="trash" size={14} />
+                  </button>
+                </>}
               </li>
             );
           })}
@@ -341,42 +352,46 @@ export function ReferenceLibrary({ editor, references, citationStyle, onCitation
           }} />
         </section>
       </div>
-      {tab === "library" && selection.length > 0 && (
-        <fieldset className="citation-selection">
-          <legend><LocatorHelp /></legend>
-          {selection.map((item) => (
-            <div className="citation-locator" key={item.referenceId}>
-              <span>{item.referenceId}</span>
-              <label>
-                Locator type
-                <select aria-label={`Locator type for ${item.referenceId}`} value={item.label ?? "page"} onChange={(event) => {
-                  const label = event.target.value;
-                  setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, label } : entry));
-                }}>
-                  <option value="page">Page</option>
-                  <option value="chapter">Chapter</option>
-                  <option value="section">Section</option>
-                </select>
-              </label>
-              <label>
-                Locator
-                <input aria-label={`Locator for ${item.referenceId}`} value={item.locator ?? ""} onChange={(event) => {
-                  const locator = event.target.value;
-                  setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, locator } : entry));
-                }} />
-              </label>
-              <button type="button" aria-label={`Remove ${item.referenceId} from citation group`} onClick={() => {
-                setSelection((current) => current.filter(({ referenceId }) => referenceId !== item.referenceId));
-              }}>Remove</button>
-            </div>
-          ))}
-        </fieldset>
-      )}
-      {tab === "library" && <footer className="reference-footer">
-        {!target && !canInsert && <small>Place the cursor in manuscript text before inserting a citation.</small>}
-        <button type="button" className="save-button" disabled={(!target && (!selection.length || !canInsert)) || importing} onClick={insert}>
-          {target ? selection.length ? "Update citation" : "Remove citation" : "Insert citation"}
-        </button>
+      {/*
+        The citation being built stays in view above its button, whatever the list's scroll: each reference by its
+        authors and year, with its locator. Editing a citation starts here, with what it already cites.
+      */}
+      {tab === "library" && !editing && <footer className="reference-footer">
+        {(selection.length > 0 || target) && <fieldset className="citation-selection">
+          <legend>{target ? "In this citation" : "In the new citation"} <LocatorHelp /></legend>
+          {!selection.length && <p className="reference-hint">Nothing: updating removes the citation.</p>}
+          <ul className="citation-tray">
+            {selection.map((item) => {
+              const name = labelOf(item.referenceId);
+              return (
+                <li className="citation-locator" key={item.referenceId} title={byId.get(item.referenceId) ? referenceInfo(byId.get(item.referenceId) as Reference).title : item.referenceId}>
+                  <span className="citation-tray-name">{name}</span>
+                  <select aria-label={`Locator type for ${name}`} value={item.label ?? "page"} onChange={(event) => {
+                    const label = event.target.value;
+                    setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, label } : entry));
+                  }}>
+                    <option value="page">p.</option>
+                    <option value="chapter">ch.</option>
+                    <option value="section">sec.</option>
+                  </select>
+                  <input aria-label={`Locator for ${name}`} placeholder="—" value={item.locator ?? ""} onChange={(event) => {
+                    const locator = event.target.value;
+                    setSelection((current) => current.map((entry) => entry.referenceId === item.referenceId ? { ...entry, locator } : entry));
+                  }} />
+                  <button type="button" className="citation-tray-remove" aria-label={`Remove ${name} from the citation`} title="Remove from the citation" onClick={() => {
+                    setSelection((current) => current.filter(({ referenceId }) => referenceId !== item.referenceId));
+                  }}><Icon name="close" size={12} /></button>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>}
+        <div className="reference-footer-actions">
+          {!target && !canInsert && <small>Place the cursor in manuscript text before inserting a citation.</small>}
+          <button type="button" className="save-button" disabled={(!target && (!selection.length || !canInsert)) || importing} onClick={insert}>
+            {target ? selection.length ? "Update citation" : "Remove citation" : selection.length > 1 ? `Insert citation (${selection.length})` : "Insert citation"}
+          </button>
+        </div>
       </footer>}
     </dialog>
   );
