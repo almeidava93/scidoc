@@ -736,6 +736,19 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-send:disabled { background: var(--border-strong); color: var(--surface); opacity: 1; }
 .chat-footnote { margin: 0; color: var(--muted); font-size: 0.72rem; line-height: 1.35; text-align: center; }
 
+/* Quoting part of an answer: a button over the selection, then the quotes, with comments, above the box. */
+.chat-pick { position: absolute; z-index: 4; transform: translateX(-50%); }
+.chat-pick-button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.82rem; font-weight: 500; box-shadow: var(--shadow-pop); cursor: pointer; }
+.chat-pick-button:hover { background: var(--tint); }
+.chat-quotes { display: grid; gap: 0.4rem; max-height: 45vh; margin: 0 0 0.2rem; padding: 0 0.1rem 0 0; overflow-y: auto; list-style: none; }
+.chat-quote { display: grid; gap: 0.2rem; padding: 0.4rem 0.4rem 0.35rem 0.6rem; border-radius: 10px; background: var(--tint); }
+.chat-quote-head { display: flex; align-items: flex-start; gap: 0.3rem; }
+.chat-quote-text { display: -webkit-box; flex: 1; min-width: 0; margin: 0; padding-left: 0.55rem; overflow: hidden; border-left: 3px solid var(--border-strong); color: var(--text-soft); font-size: 0.82rem; line-height: 1.4; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.chat-quote-comment { width: 100%; min-height: 1.5rem; max-height: 8rem; padding: 0.1rem 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 0.9rem; line-height: 1.45; resize: none; outline: none; field-sizing: content; }
+.chat-bubble-quote { margin: 0 0 0.3rem; padding-left: 0.55rem; border-left: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text-soft); font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-bubble-quote + .chat-text { margin-bottom: 0.45rem; }
+.chat-question > :last-child { margin-bottom: 0; }
+
 /* Past chats, in place of the conversation. */
 .chat-history-view { display: grid; flex: 1; align-content: start; gap: 0.6rem; min-height: 0; padding: 0.8rem 0.7rem 1rem; overflow-y: auto; }
 .chat-search { display: flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }

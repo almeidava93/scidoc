@@ -741,6 +741,66 @@ test("starts a new chat from a suggestion, sends the selection with it, and is t
   await expect(page.getByRole("dialog", { name: "AI connections" })).toBeVisible();
 });
 
+/** Selects `text` inside `scope`, as a drag with the mouse would, and lets go. */
+async function select(scope: ReturnType<Page["getByRole"]>, text: string) {
+  await scope.evaluate((element, wanted) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = node.textContent?.indexOf(wanted) ?? -1;
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + wanted.length);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      return;
+    }
+    throw new Error(`“${wanted}” is not there`);
+  }, text);
+}
+
+test("quotes parts of an answer, each with a comment, in the next message", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Tighten the methods.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("Two changes make the methods tighter.");
+
+  // Selecting part of an answer offers to quote it; the quote waits above the box for a comment.
+  await select(answer, "Two changes");
+  await panel.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Quote", exact: true })).toHaveCount(0);
+  const quotes = panel.getByRole("list", { name: "Quotes" });
+  await expect(quotes.getByRole("listitem")).toHaveCount(1);
+  const comment = panel.getByRole("textbox", { name: "Your comment on “Two changes”" });
+  await expect(comment).toBeFocused();
+  await comment.fill("Why only two?");
+
+  // A second quote, then one removed, and a third kept without a comment.
+  await select(answer, "methods tighter");
+  await panel.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(panel.getByRole("textbox", { name: "Your comment on “methods tighter”" })).toBeFocused();
+  await select(answer, "tighter.");
+  await panel.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(quotes.getByRole("listitem")).toHaveCount(3);
+  await panel.getByRole("button", { name: "Remove the quote “tighter.”" }).click();
+  await panel.getByRole("textbox", { name: "Your comment on “methods tighter”" }).fill("Which ones?");
+  await panel.getByRole("textbox", { name: "Message" }).fill("And keep it short.");
+  await panel.getByRole("textbox", { name: "Message" }).press("Enter");
+
+  // The model gets each quote, then its comment, then the rest; the bubble sets the quotes apart.
+  await expect(answer.last()).toContainText("You said:");
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain("> Two changes\n\nWhy only two?\n\n> methods tighter\n\nWhich ones?\n\nAnd keep it short.");
+  const asked = panel.getByRole("listitem", { name: "Your message" }).last();
+  await expect(asked.locator("blockquote")).toHaveText(["Two changes", "methods tighter"]);
+  await expect(asked).toContainText("Why only two?");
+  await expect(panel.getByRole("list", { name: "Quotes" })).toHaveCount(0);
+
+  // Only answers can be quoted, not the author's own messages.
+  await select(asked, "Why only two?");
+  await expect(panel.getByRole("button", { name: "Quote", exact: true })).toHaveCount(0);
+});
+
 test("saves each chat in the workspace, and reopens or deletes it from the history", async ({ page, request }) => {
   const panel = await open(page, request);
   await say(panel, "Tighten the methods.");

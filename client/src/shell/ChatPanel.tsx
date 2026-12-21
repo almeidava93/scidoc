@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatSummary } from "../../../shared/chats.ts";
 import { countWords } from "../wordCount.ts";
 import {
@@ -9,6 +9,7 @@ import {
 } from "./aiCheck.ts";
 import { type AIChat, type ChatEdit, type ChatEstimate, type ChatMessage, chatAnswerTokens } from "./aiChat.ts";
 import { chatTitle } from "./chatHistory.ts";
+import { type ChatQuote, composeMessage, maxQuote, splitQuotes } from "./chatQuotes.ts";
 import { type ChatStarter, emptyStarters, manuscriptStarters, selectionStarters } from "./chatStarters.ts";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -134,6 +135,17 @@ function Answer({ editor, chat, message, suggestions }: {
   );
 }
 
+/** One of the author's messages, with the parts of answers it quotes set apart. */
+function Question({ content }: { content: string }) {
+  const blocks = splitQuotes(content);
+  if (blocks.length === 1 && !blocks[0].quote) return <div className="chat-text">{content}</div>;
+  return <>{blocks.map((block, index) => block.quote
+    // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of a sent message never change.
+    ? <blockquote key={index} className="chat-bubble-quote">{block.text}</blockquote>
+    // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of a sent message never change.
+    : <div key={index} className="chat-text">{block.text}</div>)}</>;
+}
+
 /** A new chat: what the AI can do, and requests to start with. */
 function Welcome({ empty, selected, onStart }: { empty: boolean; selected: number; onStart: (starter: ChatStarter) => void }) {
   const starters = [...(selected ? selectionStarters : []), ...(empty ? emptyStarters : manuscriptStarters)];
@@ -248,6 +260,11 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
   const [view, setView] = useState<"chat" | "history">("chat");
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
+  /** Parts of answers quoted in the next message, each with the author's comment. */
+  const [quotes, setQuotes] = useState<ChatQuote[]>([]);
+  /** Text selected in an answer, and where to show the button that quotes it. */
+  const [picked, setPicked] = useState<{ text: string; top: number; left: number } | null>(null);
+  const panel = useRef<HTMLDialogElement>(null);
   const [estimate, setEstimate] = useState<ChatEstimate | null>(null);
   /** Undefined while loading; null when there is no connection to use. */
   const [price, setPrice] = useState<{ name: string; model: string; price: ModelPrice | null; caching: boolean } | null>();
@@ -293,8 +310,28 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
   }, [editor]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision recounts after the text changes.
   useEffect(() => {
-    setEstimate(chat.estimate(draft));
-  }, [chat.estimate, draft, revision]);
+    setEstimate(chat.estimate(composeMessage(quotes, draft)));
+  }, [chat.estimate, draft, quotes, revision]);
+
+  // Quotes belong to the chat they came from.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears them when another chat opens.
+  useEffect(() => { setQuotes([]); setPicked(null); }, [chat.chatId]);
+  // Selecting text in an answer, with the mouse or Shift and the arrow keys, shows the Quote button; it goes when the
+  // selection does.
+  const picker = useRef(() => {});
+  useEffect(() => {
+    const check = () => { if (window.getSelection()?.isCollapsed !== false) setPicked(null); };
+    const later = () => window.setTimeout(() => picker.current());
+    const keys = (event: globalThis.KeyboardEvent) => { if (event.shiftKey || event.key === "Shift") picker.current(); };
+    document.addEventListener("selectionchange", check);
+    document.addEventListener("pointerup", later);
+    document.addEventListener("keyup", keys);
+    return () => {
+      document.removeEventListener("selectionchange", check);
+      document.removeEventListener("pointerup", later);
+      document.removeEventListener("keyup", keys);
+    };
+  }, []);
 
   // New messages scroll into view.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a message is added or the answer starts.
@@ -319,17 +356,59 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
     return () => window.removeEventListener("pointerdown", close);
   }, [menu]);
 
-  async function send(text: string) {
-    if (!text.trim() || chat.busy) return;
+  async function send(text: string, quoted: ChatQuote[] = quotes) {
+    const message = composeMessage(quoted, text);
+    if (!message.trim() || chat.busy) return;
     setDraft("");
-    const sent = await chat.send(text);
-    // A message that failed or was stopped comes back to the box, to send again.
-    if (!sent) setDraft((current) => current || text);
+    setQuotes([]);
+    const sent = await chat.send(message);
+    // A message that failed or was stopped comes back to the box, quotes and all, to send again.
+    if (!sent) {
+      setDraft((current) => current || text);
+      setQuotes((current) => current.length ? current : quoted);
+    }
     input.current?.focus();
   }
 
+  /** Text selected within one answer: shows the Quote button above it. */
+  function pick() {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !selection.rangeCount || !panel.current) { setPicked(null); return; }
+    const range = selection.getRangeAt(0);
+    const node = range.commonAncestorContainer;
+    const answer = (node instanceof Element ? node : node.parentElement)?.closest(".chat-answer");
+    const text = selection.toString().trim();
+    if (!answer || !list.current?.contains(answer) || !text) { setPicked(null); return; }
+    const box = range.getBoundingClientRect();
+    const frame = panel.current.getBoundingClientRect();
+    const above = box.top - frame.top - 44;
+    setPicked({
+      text: text.slice(0, maxQuote),
+      top: above > 56 ? above : box.bottom - frame.top + 8,
+      left: Math.min(frame.width - 70, Math.max(70, box.left + box.width / 2 - frame.left)),
+    });
+  }
+
+  picker.current = pick;
+
+  function quote(text: string) {
+    const added = { id: `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, text, comment: "" };
+    setQuotes((current) => [...current, added]);
+    setPicked(null);
+    window.getSelection()?.removeAllRanges();
+    window.requestAnimationFrame(() => document.getElementById(`chat-quote-${added.id}`)?.focus());
+  }
+
+  /** Enter sends, from the box or a quote's comment; Shift+Enter starts a new line. */
+  function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send(draft);
+    }
+  }
+
   function start(starter: ChatStarter) {
-    if (!starter.fill) { void send(starter.prompt); return; }
+    if (!starter.fill) { void send(starter.prompt, []); return; }
     setDraft(starter.prompt);
     window.requestAnimationFrame(() => {
       const box = input.current;
@@ -348,11 +427,12 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
     : chat.chats.find(({ id }) => id === chat.chatId)?.title ?? (chat.messages.length ? chatTitle(chat.messages) : "New chat");
 
   return (
-    <dialog open className="side-panel chat-panel" aria-label="Chat with AI" style={{ width: `min(${width}px, 100vw)` }}
+    <dialog ref={panel} open className="side-panel chat-panel" aria-label="Chat with AI" style={{ width: `min(${width}px, 100vw)` }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        if (menu) setMenu(false);
+        if (picked) setPicked(null);
+        else if (menu) setMenu(false);
         else if (view === "history") setView("chat");
         else onClose();
       }} onClose={onClose}>
@@ -397,11 +477,11 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
       </header>
 
       {view === "history" ? <HistoryView chat={chat} onOpen={() => setView("chat")} /> : <>
-        <div className="chat-scroll">
+        <div className="chat-scroll" onScroll={() => setPicked(null)}>
           {!chat.messages.length && !chat.busy && <Welcome empty={context.empty} selected={context.selected} onStart={start} />}
           <ol ref={list} className="chat-messages" aria-label="Conversation" aria-live="polite">
             {chat.messages.map((message) => message.role === "user"
-              ? <li key={message.id} className="chat-message chat-question" aria-label="Your message"><div className="chat-text">{message.content}</div></li>
+              ? <li key={message.id} className="chat-message chat-question" aria-label="Your message"><Question content={message.content} /></li>
               : <Answer key={message.id} editor={editor} chat={chat} message={message} suggestions={suggestions} />)}
             {chat.busy && <li className="chat-message chat-thinking" role="status">
               <span className="chat-dots" aria-hidden="true"><span className="chat-dot" /><span className="chat-dot" /><span className="chat-dot" /></span>
@@ -410,6 +490,12 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
           </ol>
           {chat.error && <p role="alert" className="notice error">{chat.error}</p>}
         </div>
+        {picked && <div className="chat-pick" style={{ top: picked.top, left: picked.left }}>
+          <button type="button" className="chat-pick-button" title="Quote it in your next message, with your comment"
+            onPointerDown={(event) => event.preventDefault()} onClick={() => quote(picked.text)}>
+            <Icon name="quote" size={15} /> Quote
+          </button>
+        </div>}
 
         <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void send(draft); }}>
           {estimate?.long && <p className="chat-note chat-warning" role="note">
@@ -419,23 +505,35 @@ export function ChatPanel({ editor, chat, onClose, onConnections, onUsage }: {
             {context.selected > 0 && <span className="chat-context" title="Your selection is sent with your message">
               <Icon name="selection" size={14} /> Selection · {numbers.format(context.selected)} word{context.selected === 1 ? "" : "s"}
             </span>}
+            {quotes.length > 0 && <ul className="chat-quotes" aria-label="Quotes">
+              {quotes.map((entry) => (
+                <li key={entry.id} className="chat-quote">
+                  <div className="chat-quote-head">
+                    <blockquote className="chat-quote-text">{entry.text}</blockquote>
+                    <button type="button" className="icon-button chat-icon-button chat-icon-small" aria-label={`Remove the quote “${entry.text.slice(0, 40)}”`}
+                      title="Remove" onClick={() => { setQuotes((current) => current.filter(({ id }) => id !== entry.id)); input.current?.focus(); }}>
+                      <Icon name="close" size={14} />
+                    </button>
+                  </div>
+                  <textarea id={`chat-quote-${entry.id}`} className="chat-quote-comment" rows={1} maxLength={5000} value={entry.comment}
+                    aria-label={`Your comment on “${entry.text.slice(0, 40)}”`} placeholder="Comment or ask about this…"
+                    onChange={(event) => { const comment = event.target.value; setQuotes((current) => current.map((other) => other.id === entry.id ? { ...other, comment } : other)); }}
+                    onKeyDown={sendOnEnter} />
+                </li>
+              ))}
+            </ul>}
             <label className="visually-hidden" htmlFor="chat-input">Message</label>
             <textarea id="chat-input" ref={input} value={draft} rows={1} maxLength={20_000}
-              placeholder={context.empty ? "Describe what you want to write…" : "Ask anything about your manuscript…"}
+              placeholder={quotes.length ? "Anything else to add…" : context.empty ? "Describe what you want to write…" : "Ask anything about your manuscript…"}
               onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  void send(draft);
-                }
-              }} />
+              onKeyDown={sendOnEnter} />
             <div className="chat-box-row">
               <span className="chat-model">{price ? price.model : price === null
                 ? <button type="button" className="link-button" onClick={onConnections}>Add an AI connection</button> : ""}</span>
               {/* Distinct keys: reusing one button would turn Stop into Send mid-click, and send the message again. */}
               {chat.busy
                 ? <button key="stop" type="button" className="chat-send chat-stop" aria-label="Stop" title="Stop" onClick={chat.stop}><Icon name="stop" size={16} /></button>
-                : <button key="send" type="submit" className="chat-send" aria-label="Send" title="Send (Enter)" disabled={!draft.trim()}><Icon name="send" size={16} /></button>}
+                : <button key="send" type="submit" className="chat-send" aria-label="Send" title="Send (Enter)" disabled={!composeMessage(quotes, draft).trim()}><Icon name="send" size={16} /></button>}
             </div>
           </div>
           <p className="chat-footnote">
