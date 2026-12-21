@@ -67,6 +67,20 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
     return afterTools ? { text: "Two changes make the methods tighter.", calls: [] }
       : { text: "", calls: edits(messages).map((input) => ({ name: "propose_edit", input })) };
   }
+  if (latest.startsWith("Sharpen the title and abstract.")) {
+    return afterTools ? { text: "A sharper title and abstract.", calls: [] } : { text: "", calls: [
+      { name: "get_metadata", input: {} },
+      { name: "propose_edit", input: { field: "title", original: "Drift across sites", replacement: "Measurement drift across three sites", reason: "Says what drifted." } },
+      { name: "propose_edit", input: { field: "abstract", original: "three sites", replacement: "three hospital sites", reason: "Says which sites." } },
+      { name: "propose_edit", input: { field: "title", original: "Drift", replacement: "Drift [@zylberfeld2021]", reason: "Wrong." } },
+      { name: "propose_edit", input: { field: "keywords", original: "drift", replacement: "bias", reason: "Wrong." } },
+      { name: "insert_text", input: { field: "abstract", text: "Another abstract.", reason: "Wrong." } },
+    ] };
+  }
+  if (latest.startsWith("Name it.")) {
+    return afterTools ? { text: "A title.", calls: [] }
+      : { text: "", calls: [{ name: "insert_text", input: { field: "title", text: "Drift in multi-site studies", reason: "It had none." } }] };
+  }
   if (latest.startsWith("Retitle the methods.")) {
     return afterTools ? { text: "A fuller title.", calls: [] }
       : { text: "", calls: [{ name: "propose_edit", input: { original: "# 2 Methods", replacement: "# 2 Materials and methods", reason: "Fuller." } }] };
@@ -764,6 +778,63 @@ test("starts a new chat from a suggestion, sends the selection with it, and is t
   await panel.getByRole("button", { name: "More" }).click();
   await panel.getByRole("menuitem", { name: "AI connections…" }).click();
   await expect(page.getByRole("dialog", { name: "AI connections" })).toBeVisible();
+});
+
+test("proposes changes to the title and abstract, shown under them, to accept or ignore there or in the chat", async ({ page, request }) => {
+  const panel = await open(page, request);
+  await say(panel, "Sharpen the title and abstract.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("A sharper title and abstract.");
+  // The model is told which fields it may change, and why its wrong calls were not placed.
+  const results = requests.at(-1)?.messages.map(({ content }) => content).join("\n") ?? "";
+  expect(results).toContain("- title: the manuscript's title, one line of plain text (plain text)");
+  expect(results).toContain("Placed as suggested edit 1 to the title");
+  expect(results).toContain("Not placed: the title is plain text: write it without citations, cross-references or footnotes.");
+  expect(results).toContain("Not placed: there is no field “keywords”. The fields: body, title, abstract.");
+  expect(results).toContain("Not placed: that field already has text: change it with propose_edit");
+
+  // Each shows under its field, and as a card in the chat, marked with the field.
+  const titleSuggestions = page.getByRole("list", { name: "Suggested changes to the title" });
+  const abstractSuggestions = page.getByRole("list", { name: "Suggested changes to the abstract" });
+  await expect(titleSuggestions).toContainText("Measurement drift across three sites");
+  await expect(abstractSuggestions).toContainText("three hospital sites");
+  const cards = panel.getByRole("list", { name: "Suggested edits" }).getByRole("listitem");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("Title");
+  await expect(cards.nth(1)).toContainText("Abstract");
+
+  // Showing one selects its text in the field.
+  await cards.first().getByRole("button", { name: /Drift across sites/u }).click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((input: HTMLTextAreaElement) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe("Drift across sites");
+
+  // Accepted under the field, the chat's card says so; the abstract's, edited first, drops out.
+  await titleSuggestions.getByRole("button", { name: "Accept" }).click();
+  await expect(title).toHaveValue("Measurement drift across three sites");
+  await expect(titleSuggestions).toHaveCount(0);
+  await expect(cards.first()).toContainText("Accepted");
+  const abstract = page.getByRole("textbox", { name: "Abstract" });
+  await abstract.fill("We measured drift at three clinics.");
+  await expect(abstractSuggestions).toHaveCount(0);
+  await expect(cards.nth(1)).toContainText("Dropped: the text it changes was edited");
+  await expect.poll(async () => (await (await request.get("/api/manuscript")).json()).metadata.title).toBe("Measurement drift across three sites");
+
+  // An empty title is filled, and ignored in the chat it goes from under the field.
+  await title.fill("");
+  await say(panel, "Name it.");
+  await expect(titleSuggestions).toContainText("Drift in multi-site studies");
+  await panel.getByRole("listitem", { name: "AI answer" }).last().getByRole("button", { name: "Ignore" }).click();
+  await expect(titleSuggestions).toHaveCount(0);
+  await expect(title).toHaveValue("");
+  // The next message tells the model what became of its edits.
+  await say(panel, "Name it.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toHaveCount(3);
+  const told = requests.at(-1)?.messages.map(({ content }) => content).join("\n") ?? "";
+  expect(told).toContain("Your answer 1, edit 1: accepted.");
+  expect(told).toContain("Your answer 1, edit 2: no longer in the text");
+  expect(told).toContain("Your answer 2, edit 1: ignored.");
+  await page.getByRole("list", { name: "Suggested changes to the title" }).getByRole("button", { name: "Accept" }).click();
+  await expect(title).toHaveValue("Drift in multi-site studies");
 });
 
 /** Selects `text` inside `scope`, as a drag with the mouse would, and lets go. */

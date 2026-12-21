@@ -680,6 +680,13 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ai-suggestion-why { margin: 0.4rem 0; font-size: 0.85rem; line-height: 1.4; }
 .ai-suggestion-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .ai-suggestion-source { margin-left: auto; color: var(--muted); font-size: 0.75rem; }
+/* The AI's suggestions for the title or abstract, under the field: plain text fields cannot show them inside. */
+.field-suggestions { display: grid; gap: 0.5rem; margin: -0.4rem 0 0; padding: 0; list-style: none; font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 0.9rem; }
+.field-suggestion { display: grid; gap: 0.35rem; padding: 0.6rem 0.7rem; border: 1px solid #7b3fc433; border-radius: 10px; background: #7b3fc408; }
+.field-suggestion .ai-suggestion-change { margin: 0; padding: 0.15rem 0 0.15rem 0.55rem; background: none; cursor: default; }
+.field-suggestion .ai-suggestion-why { margin: 0; }
+.field-suggestion-source { color: var(--muted); font-size: 0.75rem; }
+.chat-edit-field { justify-self: start; padding: 0.05rem 0.4rem; border-radius: 999px; background: #7b3fc414; color: #7b3fc4; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
 
 /* Chat with AI */
 

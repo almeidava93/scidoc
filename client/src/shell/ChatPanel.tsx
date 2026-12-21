@@ -12,6 +12,7 @@ import { chatTitle } from "./chatHistory.ts";
 import { type ChatQuote, composeMessage, maxQuote, splitQuotes } from "./chatQuotes.ts";
 import { type ChatStarter, emptyStarters, manuscriptStarters, selectionStarters } from "./chatStarters.ts";
 import { Icon } from "./Icon.tsx";
+import { documentField } from "../../../shared/document-fields.ts";
 import { Markdown } from "./Markdown.tsx";
 
 /**
@@ -65,6 +66,7 @@ function EditCard({ editor, edit, suggestion, placed }: { editor: Editor; edit: 
     <li className={`chat-edit chat-edit-${status}${suggestion ? " chat-edit-live" : ""}`}
       aria-label={`Suggested edit: ${edit.reason || shown(edit.replacement) || "remove text"}`}
       onClick={(event) => { if (!(event.target as Element).closest("button, a, input, textarea")) show(); }}>
+      {edit.field && <span className="chat-edit-field">{documentField(edit.field)?.name ?? edit.field}</span>}
       {edit.insert
         // biome-ignore lint/a11y/useSemanticElements: the preview holds blocks such as tables, which a <button> cannot.
         ? <div className="ai-suggestion-change chat-edit-change ai-suggestion-addition" role="button" tabIndex={suggestion ? 0 : -1}

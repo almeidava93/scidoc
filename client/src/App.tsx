@@ -60,6 +60,8 @@ import { PasteCleanup } from "./shell/paste.ts";
 import { SlashCommands, SlashMenu } from "./shell/SlashMenu.tsx";
 import { SymbolsDialog } from "./shell/SymbolsDialog.tsx";
 import { TableToolbar } from "./shell/TableToolbar.tsx";
+import { FieldSuggestions } from "./shell/FieldSuggestionCards.tsx";
+import { connectFields, fieldChanged } from "./shell/fieldSuggestions.ts";
 
 // The shared schema has no browser code; the editor swaps in versions with shortcuts and KaTeX views.
 const clientVersions = new Map<string, AnyExtension>([
@@ -346,6 +348,26 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     }
     markDirty();
   }
+
+  // The AI's suggestions for the title and abstract read and change them here, and follow every change to them.
+  const fieldValues = useRef({ title, abstract });
+  fieldValues.current = { title, abstract };
+  const latestUpdate = useRef(updateField);
+  latestUpdate.current = updateField;
+  useEffect(() => {
+    connectFields({
+      read: (field) => fieldValues.current[field as "title" | "abstract"] ?? "",
+      write: (field, value) => {
+        if (field !== "title" && field !== "abstract") return;
+        fieldValues.current = { ...fieldValues.current, [field]: value };
+        latestUpdate.current(field, value);
+      },
+      changed: () => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta("fieldSuggestions", true).setMeta("addToHistory", false)); },
+    });
+    return () => connectFields(null);
+  }, [editor]);
+  useEffect(() => fieldChanged("title", title), [title]);
+  useEffect(() => fieldChanged("abstract", abstract), [abstract]);
 
   function addReferences(added: Reference[]) {
     if (document) {
@@ -985,12 +1007,14 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           {editor && findMode && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
           <article className="page" lang={language} style={{ "--zoom": view.zoom / 100 } as CSSProperties}>
             <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
-              <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title}
+              <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title} data-document-field="title"
                 onChange={(event) => updateField("title", event.target.value)}
                 onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); editor?.commands.focus("start"); } }} /></label>
+              <FieldSuggestions editor={editor} field="title" name="Title" />
               <AuthorsField value={authors} disabled={saving} onChange={(value) => updateField("authors", value)} />
               <label className="abstract-field"><span>Abstract</span><textarea rows={2} placeholder="Summarize the study in one paragraph…" value={abstract}
-                onChange={(event) => updateField("abstract", event.target.value)} /></label>
+                data-document-field="abstract" onChange={(event) => updateField("abstract", event.target.value)} /></label>
+              <FieldSuggestions editor={editor} field="abstract" name="Abstract" />
             </fieldset>
             <CitationEdit.Provider value={(target) => { setPanel(null); setReferenceDialog(target); }}>
               <EditorContent className="paper" editor={editor} />

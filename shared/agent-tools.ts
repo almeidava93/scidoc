@@ -17,6 +17,8 @@ const boolean = (description: string) => ({ type: "boolean", description });
 const object = (properties: Record<string, unknown>, required = Object.keys(properties)) =>
   ({ type: "object", additionalProperties: false, required, properties });
 
+const field = text("Optional: which part of the document: \"body\" for the main text (the default), or another field get_metadata lists, such as \"title\" or \"abstract\". Other fields are plain text: no Markdown, citations, cross-references or paragraph numbers.");
+
 const paragraph = integer("Optional: the number of the paragraph (¶) the quote is in, from the text you read, to pick the right place when the words appear more than once. Use 0 when you don't know it.");
 
 /** Most paragraphs read_paragraphs returns at once. */
@@ -28,7 +30,7 @@ export const agentTools: ToolDefinition[] = [
   // Reading and finding your way around.
   { name: "get_outline", description: "The manuscript's structure as it is now: every section heading with its number and the paragraphs (¶) it spans, and every figure, table and equation with its label, caption and paragraph. Start here to find your way around a long manuscript.",
     parameters: object({}) },
-  { name: "get_metadata", description: "The title, abstract, authors' names in order, language, citation style, and word counts of the manuscript as it is now.",
+  { name: "get_metadata", description: "The title, abstract, authors' names in order, language, citation style, and word counts of the manuscript as it is now, and the fields you can edit besides the main text, with their ids.",
     parameters: object({}) },
   { name: "read_section", description: "Read one section's text as it is now, with each paragraph numbered (¶), tables as rows and figures as their captions. Leave the section empty to read the whole manuscript.",
     parameters: object({ section: text("The section's title or number, as in the outline, such as \"Methods\" or \"2.1\". Leave empty for the whole manuscript.") }, []) },
@@ -49,7 +51,7 @@ export const agentTools: ToolDefinition[] = [
   { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",
     parameters: object({ include_resolved: boolean("Also list resolved threads.") }, []) },
   // Acting: everything is a proposal for the author.
-  { name: "propose_edit", description: "Propose one change to the text. It appears in the manuscript as a suggestion the author accepts or ignores. The result says whether it was placed; if its text was not found, read the text again and retry with an exact quote. The replacement can add formatting, citations, cross-references, maths and footnotes, written as in insert_text.",
+  { name: "propose_edit", description: "Propose one change to the text: the main text, or with field another part of the document, such as the title or abstract. It appears as a suggestion the author accepts or ignores. The result says whether it was placed; if its text was not found, read the text again and retry with an exact quote. In the main text, the replacement can add formatting, citations, cross-references, maths and footnotes, written as in insert_text.",
     parameters: object({
       original: text("The exact text to replace, copied character for character from the text as it is now, without paragraph numbers, long enough to appear only once."),
       replacement: text([
@@ -60,8 +62,9 @@ export const agentTools: ToolDefinition[] = [
       ].join(" ")),
       reason: text("Why, in a short sentence."),
       paragraph,
+      field,
     }, ["original", "replacement", "reason"]) },
-  { name: "insert_text", description: "Add new text: paragraphs, sections and subsections with their headings, lists, tables, equations, with formatting, citations and cross-references. Use it to write text that is not there yet, such as a first draft in an empty manuscript or a missing section. It appears in the manuscript as a suggested addition the author accepts or ignores; nothing is added until they accept it. To change text that is already there, use propose_edit.",
+  { name: "insert_text", description: "Add new text: paragraphs, sections and subsections with their headings, lists, tables, equations, with formatting, citations and cross-references. Use it to write text that is not there yet, such as a first draft in an empty manuscript or a missing section. It appears in the manuscript as a suggested addition the author accepts or ignores; nothing is added until they accept it. To change text that is already there, use propose_edit. With field, it fills an empty field such as the title or abstract, as plain text.",
     parameters: object({
       text: text([
         "The text to add, in Markdown. Separate paragraphs with a blank line.",
@@ -74,7 +77,8 @@ export const agentTools: ToolDefinition[] = [
         "Citations: [@id] or [@id, p. 4; @other-id], with ids from get_references; never invent one.",
         "Cross-references: [[Figure 1]], [[Table 2]], [[Section 2.1]] or [[Appendix B]], with labels from get_outline. Footnotes: ^[the note].",
       ].join(" ")),
-      after: integer("Optional: the number of the paragraph (¶) to add the text after, from your latest reading; after a section's heading puts it at the start of that section, after its last paragraph at the end. 0 adds it at the very start. Leave it out to add it at the end of the main text, before any appendix."),
+      field,
+      after: integer("Optional: in the main text, the number of the paragraph (¶) to add the text after, from your latest reading; after a section's heading puts it at the start of that section, after its last paragraph at the end. 0 adds it at the very start. Leave it out to add it at the end of the main text, before any appendix."),
       reason: text("Why, in a short sentence."),
     }, ["text", "reason"]) },
   { name: "add_comment", description: "Add a comment on a passage, for the author and co-authors, such as a question to answer or a problem to fix later. Use it when the author asks for comments, or for a point that belongs beside the text rather than in the chat.",
