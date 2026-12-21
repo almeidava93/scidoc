@@ -32,6 +32,27 @@
   --danger-border: #ecc9bb;
 }
 
+/*
+ * Scrollbars: a thin rounded thumb on a clear track, drawn from the theme's text colour so they suit light and dark
+ * alike. The thumb is quiet until you point at the area it scrolls, and firmer under the pointer or while dragged.
+ */
+:root {
+  --scrollbar-thumb: color-mix(in srgb, var(--text) 16%, transparent);
+  --scrollbar-thumb-near: color-mix(in srgb, var(--text) 28%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text) 42%, transparent);
+}
+::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { min-height: 32px; min-width: 32px; border: 3px solid transparent; border-radius: 999px; background: var(--scrollbar-thumb) padding-box; }
+:hover::-webkit-scrollbar-thumb { background-color: var(--scrollbar-thumb-near); }
+::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: var(--scrollbar-thumb-hover); }
+::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--scrollbar-thumb-hover); }
+::-webkit-scrollbar-button { display: none; }
+/* Browsers without these pseudo-elements, such as Firefox, get the standard thin bar in the same colours. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb-near) transparent; }
+}
+
 /* Dark theme: chosen in View → Theme, or following the system when the theme is "System". */
 :root[data-theme="dark"] {
   color-scheme: dark;
