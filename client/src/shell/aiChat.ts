@@ -10,13 +10,14 @@ import {
   insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
 } from "./aiCheck.ts";
 import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
+import { describeChanges } from "./chatChanges.ts";
 import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "./chatHistory.ts";
 import { newCommentId } from "./comments.ts";
 import { describeInsertion, insertionNodes, type InsertContext, markdownInsertion } from "./insertMarkdown.ts";
 import { getTargets } from "../structure.ts";
 import { formatCitations } from "../citation-format.ts";
 import type { JSONContent } from "@tiptap/core";
-import { documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
+import { blockTexts, type BlockText, documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
 
 /**
  * Chat with AI: a conversation about the manuscript in a side panel. The model is not sent the manuscript: each
@@ -33,8 +34,13 @@ import { documentMap, getTable, listComments, metadata, outline, paragraphRange,
  */
 
 export type ChatEditStatus = "proposed" | "accepted" | "ignored";
-/** An edit the chat proposed; with `insert`, new text to add (`original` is empty), and `preview`, how it draws. */
-export type ChatEdit = EditProposal & { id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true; preview?: AdditionPreview };
+/**
+ * An edit the chat proposed; with `insert`, new text to add (`original` is empty), and `preview`, how it draws.
+ * `gone` marks a proposed edit the model was told is no longer in the text.
+ */
+export type ChatEdit = EditProposal & {
+  id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true; preview?: AdditionPreview; gone?: true;
+};
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -77,10 +83,21 @@ function whereAuthorIs(editor: Editor) {
   return { selection: selected, near: selection.empty ? null : { from: selection.from, to: selection.to }, paragraph, section: section.what };
 }
 
-/** What a message starts with: the title, where the author is, and what they did with the model's edits. */
-function contextFor(editor: Editor, title: string, answers: ChatMessage[]) {
+/** The chat's edits still waiting in the text, by id. */
+function liveEdits(editor: Editor) {
+  return new Set(listAISuggestions(editor.state).flatMap(({ chatEditId }) => chatEditId ? [chatEditId] : []));
+}
+
+/**
+ * What a message starts with: the title, where the author is, what they did with the model's edits, and what changed
+ * in the manuscript since its last answer. `seen` is the manuscript as that answer left it, null when not known.
+ */
+function contextFor(editor: Editor, title: string, answers: ChatMessage[], seen: BlockText[] | null) {
   const where = whereAuthorIs(editor);
-  const outcomes = editOutcomes(answers);
+  const outcomes = editOutcomes(answers, liveEdits(editor));
+  const changes = !answers.length ? ""
+    : seen ? describeChanges(seen, blockTexts(editor))
+    : "This chat was reopened, so what changed in the manuscript since your last answer is not known. Read the parts you work on again before proposing edits to them.";
   const empty = !documentMap(editor).paragraphs.length;
   return [
     "<context>",
@@ -88,6 +105,7 @@ function contextFor(editor: Editor, title: string, answers: ChatMessage[]) {
     empty ? "The manuscript has no text yet."
       : `The author's cursor is ${where.paragraph ? `in ¶${where.paragraph.number}, ` : ""}in ${where.section.startsWith("“") ? `the section ${where.section}` : where.section}.`,
     ...(outcomes ? [outcomes] : []),
+    ...(changes ? [changes] : []),
     "</context>",
   ].join("\n");
 }
@@ -106,15 +124,31 @@ function plainManuscript(editor: Editor, title: string, abstract: string) {
     lines.length ? "The text, one paragraph per line:" : "There is no text yet.", ...lines].join("\n");
 }
 
-/** What the author did with edits since they were last reported, such as "answer 2, edit 1: accepted". */
-function editOutcomes(answers: ChatMessage[]) {
+/**
+ * What became of the model's edits since it was last told: accepted or ignored by the author, or gone from the text
+ * because the text it changes was edited first (or the chat was reopened).
+ */
+function editOutcomes(answers: ChatMessage[], live: Set<string>) {
   const lines: string[] = [];
   answers.forEach((answer, index) => {
     answer.edits?.forEach((edit, number) => {
       if (edit.status !== edit.reported) lines.push(`- Your answer ${index + 1}, edit ${number + 1}: ${edit.status}.`);
+      else if (dropped(edit, live)) {
+        lines.push(`- Your answer ${index + 1}, edit ${number + 1}: no longer in the text, because the text it changes was edited first, or the chat was reopened. Propose it again, quoting the text as it is now, if it is still needed.`);
+      }
     });
   });
   return lines.length ? `What the author did with your edits:\n${lines.join("\n")}` : "";
+}
+
+/** A proposed edit that dropped out of the text, and the model hasn't been told yet. */
+const dropped = (edit: ChatEdit, live: Set<string>) => edit.status === "proposed" && !edit.gone && !live.has(edit.id);
+
+/** The conversation's edits once the model has been told what became of them. */
+function reportedEdits(messages: ChatMessage[], live: Set<string>) {
+  return messages.map((message) => message.edits
+    ? { ...message, edits: message.edits.map((edit): ChatEdit => ({ ...edit, reported: edit.status, ...(dropped(edit, live) && { gone: true as const }) })) }
+    : message);
 }
 
 /** An answer as the model sees it again in later turns: frozen, so the conversation's start never changes. */
@@ -362,6 +396,10 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   const [chats, setChats] = useState<ChatSummary[]>([]);
   /** The messages of a chat just reopened: unchanged, they need no saving. */
   const opened = useRef<ChatMessage[]>([]);
+  /** The manuscript as the last answer left it, to tell the model what changed since; null when not known. */
+  const seen = useRef<BlockText[] | null>(null);
+  /** Edits placed in the text since the page opened; the others came from a chat saved earlier. */
+  const placedHere = useRef(new Set<string>());
 
   const refreshChats = useCallback(async () => {
     try {
@@ -397,7 +435,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
    */
   const estimate = useCallback((draft: string): ChatEstimate | null => {
     if (!editor) return null;
-    const block = contextFor(editor, title, messages.filter(({ role }) => role === "assistant"));
+    const block = contextFor(editor, title, messages.filter(({ role }) => role === "assistant"), seen.current);
     const before = JSON.stringify(historyOf(messages)).length;
     const fresh = Math.ceil((block.length + draft.length) / 4) + promptTokens;
     const tokens = Math.ceil(before / 4) + fresh;
@@ -410,7 +448,9 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     const abort = new AbortController();
     controller.current = abort;
     setError("");
-    const block = contextFor(editor, title, messages.filter(({ role }) => role === "assistant"));
+    // Edits still in the text now: those that dropped out are reported in this message, once.
+    const live = liveEdits(editor);
+    const block = contextFor(editor, title, messages.filter(({ role }) => role === "assistant"), seen.current);
     const where = whereAuthorIs(editor);
     const ask: ChatMessage = { id: id("m"), role: "user", content, sent: question(block, content, where.selection) };
     const conversation = [...messages, ask];
@@ -449,6 +489,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
           edits.push({ ...edit, id: editId, status: "proposed", reported: "proposed" });
+          placedHere.current.add(editId);
           return edits.length;
         },
         insert: (addition, after) => {
@@ -459,6 +500,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
             explanation: addition.reason || "Suggested in the chat.", source, chatEditId: editId };
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
+          placedHere.current.add(editId);
           edits.push({ original: "", replacement: addition.text, reason: addition.reason, id: editId, status: "proposed", reported: "proposed", insert: true,
             preview: { blocks: addition.blocks, labels: addition.labels, citations: addition.citations } });
           return edits.length;
@@ -518,8 +560,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
         steps.push({ role: "assistant", content: result.text ?? "", toolCalls: calls }, { role: "tool", results });
       }
       dropped += tools.missed();
-      setMessages([...conversation.map((message) => message.edits
-        ? { ...message, edits: message.edits.map((edit) => ({ ...edit, reported: edit.status })) } : message), {
+      seen.current = blockTexts(editor);
+      setMessages([...reportedEdits(conversation, live), {
         id: id("m"), role: "assistant", content: reply, sent, steps: withoutPictures(steps), edits, dropped, actions, source,
         usage: usages.length ? describeUsage(usageSummary(usages)) : undefined,
         connection: { id: connection.id, model, name: connection.name },
@@ -531,8 +573,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       if (!abort.signal.aborted && steps.length && !editor.isDestroyed) {
         const message = failure instanceof Error ? failure.message : "The AI chat failed.";
         const content = `I stopped before finishing: ${message}${actions.length ? " What I did before that stays." : ""}`;
-        setMessages([...conversation.map((entry) => entry.edits
-          ? { ...entry, edits: entry.edits.map((edit) => ({ ...edit, reported: edit.status })) } : entry), {
+        seen.current = blockTexts(editor);
+        setMessages([...reportedEdits(conversation, live), {
           id: id("m"), role: "assistant", content,
           sent: sentAnswer(`[This answer stopped early because of an error: ${message}${actions.length ? ` Before that, you did this: ${actions.join("; ")}.` : ""}]`, edits, 0),
           steps: withoutPictures(steps), edits, dropped: 0, actions, source,
@@ -573,6 +615,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     controller.current?.abort();
     if (editor) removeAISuggestions(editor, (suggestion) => Boolean(suggestion.chatEditId));
     opened.current = [];
+    seen.current = null;
     setChatId(null);
     setMessages([]);
     setError("");
@@ -587,6 +630,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       if (editor) removeAISuggestions(editor, (suggestion) => Boolean(suggestion.chatEditId));
       const loaded = saved.messages as ChatMessage[];
       opened.current = loaded;
+      seen.current = null;
       created.current = saved.created;
       setChatId(saved.id);
       setMessages(loaded);
@@ -652,7 +696,11 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     return created;
   }, [editor, act, onNotice]);
 
-  return { messages, busy, activity, error, estimate, send, stop, newChat, chatId, chats, refreshChats, openChat, deleteChat, waiting, acceptAll, ignoreAll, addAsComment };
+  /** Whether an edit was placed in the text since the page opened, rather than in a chat saved earlier. */
+  const wasPlaced = useCallback((editId: string) => placedHere.current.has(editId), []);
+
+  return { messages, busy, activity, error, estimate, send, stop, newChat, chatId, chats, refreshChats, openChat, deleteChat, waiting, acceptAll, ignoreAll,
+    addAsComment, wasPlaced };
 }
 
 export type AIChat = ReturnType<typeof useAIChat>;

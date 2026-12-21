@@ -86,6 +86,25 @@ const tableLabel = (block: Extract<Block, { kind: "table" | "figure" }>) =>
 const caption = (block: Extract<Block, { kind: "table" | "figure" }>) =>
   String(block.kind === "figure" ? block.node.attrs.data?.caption ?? "" : block.node.attrs.caption ?? "").trim();
 
+/** A block of the manuscript as text, to tell what changed between two moments: its label now, and its content. */
+export type BlockText = { label: string; text: string };
+
+/**
+ * Every paragraph, table, figure caption and the appendix's start, in order, as text. A block's content leaves out
+ * its number, so adding a table earlier doesn't make every later one look changed.
+ */
+export function blockTexts(editor: Editor): BlockText[] {
+  const map = documentMap(editor);
+  return map.blocks.map((block): BlockText => {
+    if (block.kind === "paragraph") return { label: `¶${block.paragraph.number}`, text: block.paragraph.text };
+    if (block.kind === "appendix") return { label: `the appendix heading ${quoted(block.title)}`, text: `[appendix] ${block.title}` };
+    const label = tableLabel(block);
+    if (block.kind === "figure") return { label, text: `[figure] ${caption(block)}` };
+    const { rows } = tableRows(map, block.node, block.pos);
+    return { label, text: `[table] ${caption(block)}\n${rows.map((cells) => cells.join(" | ")).join("\n")}` };
+  });
+}
+
 /** One block as a reading tool shows it. */
 function renderBlock(map: DocumentMap, block: Block, rowLimit = 60) {
   if (block.kind === "paragraph") return `¶${block.paragraph.number} ${block.paragraph.text}`;

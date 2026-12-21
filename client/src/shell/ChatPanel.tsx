@@ -51,9 +51,11 @@ function Addition({ editor, edit, at }: { editor: Editor; edit: ChatEdit; at?: n
   return <div ref={box} className="markdown chat-addition" />;
 }
 
-function EditCard({ editor, edit, suggestion }: { editor: Editor; edit: ChatEdit; suggestion?: ListedSuggestion }) {
+function EditCard({ editor, edit, suggestion, placed }: { editor: Editor; edit: ChatEdit; suggestion?: ListedSuggestion; placed: boolean }) {
   const status = edit.status === "proposed" && !suggestion ? "stale" : edit.status;
-  const label = { proposed: "", accepted: "Accepted", ignored: "Ignored", unplaced: "Not found in the text", stale: "No longer fits the text" }[status];
+  // A proposed edit missing from the text: the text it changes was edited, or it came from a chat saved earlier.
+  const label = { proposed: "", accepted: "Accepted", ignored: "Ignored",
+    stale: placed ? "Dropped: the text it changes was edited" : "Not in the text: from an earlier session" }[status];
   function show() {
     if (suggestion) showAISuggestion(editor, suggestion);
   }
@@ -111,7 +113,7 @@ function Answer({ editor, chat, message, suggestions }: {
       <Markdown className="chat-text chat-markdown" text={message.content} />
       {message.edits && message.edits.length > 0 && <>
         <ol className="chat-edits" aria-label="Suggested edits">
-          {message.edits.map((edit) => <EditCard key={edit.id} editor={editor} edit={edit} suggestion={suggestions.get(edit.id)} />)}
+          {message.edits.map((edit) => <EditCard key={edit.id} editor={editor} edit={edit} suggestion={suggestions.get(edit.id)} placed={chat.wasPlaced(edit.id)} />)}
         </ol>
         {waiting > 1 && <div className="ai-suggestion-buttons chat-edits-all">
           <button type="button" className="chat-accept" onClick={() => chat.acceptAll(message)}>Accept all {waiting}</button>

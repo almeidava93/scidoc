@@ -411,14 +411,32 @@ test("accepts all of an answer's edits at once, marks edits whose text changed, 
   await expect(editor).toContainText("The results were consistent across sites.");
   await expect(editor).toContainText("As (Zylberfeld, 2021) showed, the effect was small.");
 
-  // Asked again, then the text changes under one edit: its card says so.
+  // Asked again: accepting and undoing left the text as the answer left it, so nothing is reported as changed.
+  // The author's latest message as the model got it: the last one opening with the context.
+  const asked = () => String([...(requests.at(-1)?.messages ?? [])].reverse().find(({ role, content }) => role === "user" && String(content).startsWith("<context>"))?.content ?? "");
   await say(panel, "Tighten the methods.");
   const latest = panel.getByRole("listitem", { name: "AI answer" }).last();
   await expect.poll(() => suggestionCount(page)).toBe(2);
+  expect(asked()).toContain("Tighten the methods.");
+  expect(asked()).not.toContain("The manuscript changed");
+
+  // Then the author edits the text under one edit: its card says why it went.
   await editor.getByText("The results were").dblclick({ position: { x: 40, y: 8 } });
   await expect.poll(() => page.evaluate(() => getSelection()?.toString().trim())).toBe("results");
   await page.keyboard.type("findings");
-  await expect(latest.getByRole("listitem", { name: /^Suggested edit/u }).first()).toContainText("No longer fits the text");
+  await expect(latest.getByRole("listitem", { name: /^Suggested edit/u }).first()).toContainText("Dropped: the text it changes was edited");
+
+  // The next message tells the model what changed, with the paragraph as it is now, and that its edit went.
+  await say(panel, "And now?");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
+  expect(asked()).toContain("The manuscript changed since your last answer");
+  expect(asked()).toMatch(/- ¶\d+ changed\. Now: “The findings were consistent across sites\.”/u);
+  expect(asked()).toMatch(/Your answer 2, edit \d: no longer in the text/u);
+  // Each is told once: with nothing new, the next message says nothing about them.
+  await say(panel, "Once more.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Once more.");
+  expect(asked()).not.toContain("The manuscript changed");
+  expect(asked()).not.toContain("no longer in the text");
   await panel.getByRole("button", { name: "New chat" }).click();
   await expect.poll(() => suggestionCount(page)).toBe(0);
 });
@@ -840,6 +858,9 @@ test("saves each chat in the workspace, and reopens or deletes it from the histo
   await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: And now?");
   // The model gets the reopened conversation as it was, tool steps included.
   expect(requests.at(-1)?.messages.map(({ role }) => role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+  // It is told the manuscript may have changed while the chat was closed, and its old edits are not in the text.
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain("This chat was reopened, so what changed in the manuscript since your last answer is not known.");
+  expect(requests.at(-1)?.messages.at(-1)?.content).toMatch(/Your answer 1, edit 1: no longer in the text/u);
   await expect.poll(async () => JSON.parse(await readFile(`${workspace}/chats/${summary.id}.json`, "utf8")).messages.length).toBe(4);
 
   // Deleting asks first, then removes the file; deleting the open chat starts a new one.
