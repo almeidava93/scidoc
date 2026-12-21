@@ -615,6 +615,8 @@ test("finds its way with the outline, metadata, paragraphs, search, tables, refe
     await say(panel, "Survey the paper.");
     const answer = panel.getByRole("listitem", { name: "AI answer" });
     await expect(answer).toContainText("Surveyed.");
+    // A long list of steps is folded into a line, and opens on a click.
+    await answer.getByText(/^Read \d+ parts of the manuscript/u).click();
     const done = answer.getByRole("list", { name: "What it did" });
     for (const action of ["Read the outline", "Read the title and abstract", "Read ¶4–¶5", "Searched for “drift was larger”", "Read Table 1",
       "Read the references", "Read the comments", "Looked at Figure 1"]) await expect(done).toContainText(action);
@@ -688,10 +690,55 @@ test("keeps what the tools did when a later step fails", async ({ page, request 
 
 test("chats about a manuscript with no text yet", async ({ page, request }) => {
   const panel = await open(page, request, undefined, undefined, (snapshot) => { snapshot.document.content = [{ type: "paragraph" }]; });
+  // A new chat on an empty manuscript offers to start one; a request that needs the author's notes waits in the box.
+  await expect(panel.getByRole("heading", { name: "Let's start your manuscript" })).toBeVisible();
+  const suggestions = panel.getByRole("list", { name: "Suggestions" });
+  await expect(suggestions.getByRole("button", { name: /^Outline a manuscript/u })).toBeVisible();
+  await expect(suggestions.getByRole("button", { name: /^Proofread/u })).toHaveCount(0);
+  await suggestions.getByRole("button", { name: /^Draft from my notes/u }).click();
+  await expect(panel.getByRole("textbox", { name: "Message" })).toHaveValue(/Notes:\n$/u);
+  await expect(panel.getByRole("textbox", { name: "Message" })).toBeFocused();
+  expect(requests).toHaveLength(0);
   await say(panel, "Help me plan the introduction.");
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("You said: Help me plan the introduction.");
   expect(requests[0].messages[0].content).toContain("The manuscript has no text yet.");
   await expect(panel.getByText("to discuss")).toHaveCount(0);
+});
+
+test("starts a new chat from a suggestion, sends the selection with it, and is the one AI entry in the menus", async ({ page, request }) => {
+  const panel = await open(page, request);
+  // The AI menu holds the chat and its settings, nothing else.
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await expect(page.getByRole("menu").getByRole("menuitemcheckbox")).toHaveText([/^Chat with AI/u]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^AI connections/u, /^AI usage in this document/u]);
+  await page.keyboard.press("Escape");
+
+  // Right-clicking selected text asks the chat about it, with the selection shown above the box.
+  const editor = page.getByRole("textbox", { name: "Manuscript" });
+  await editor.getByText("showed, the effect").dblclick();
+  await editor.getByText("showed, the effect").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Ask AI about this" }).click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(/Selection · \d+ words?/u)).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "How can I help with your manuscript?" })).toBeVisible();
+  const suggestions = panel.getByRole("list", { name: "Suggestions" });
+  await expect(suggestions.getByRole("button", { name: /^Improve the selection/u })).toBeVisible();
+  await expect(suggestions.getByRole("button", { name: /^Review as a peer reviewer/u })).toBeVisible();
+
+  // A suggestion is sent as it is, and the greeting gives way to the conversation.
+  await suggestions.getByRole("button", { name: /^Proofread/u }).click();
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toContainText("Proofread the manuscript for spelling, grammar and punctuation.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toBeVisible();
+  await expect(panel.getByRole("list", { name: "Suggestions" })).toHaveCount(0);
+  expect(requests[0].messages[0].content).toContain("Proofread the manuscript");
+  // The header names the chat by its first message.
+  await expect(panel.getByRole("heading", { name: /^Proofread the manuscript/u })).toBeVisible();
+
+  // The ⋯ menu leads to the connections.
+  await panel.getByRole("button", { name: "More" }).click();
+  await panel.getByRole("menuitem", { name: "AI connections…" }).click();
+  await expect(page.getByRole("dialog", { name: "AI connections" })).toBeVisible();
 });
 
 test("saves each chat in the workspace, and reopens or deletes it from the history", async ({ page, request }) => {
@@ -711,8 +758,21 @@ test("saves each chat in the workspace, and reopens or deletes it from the histo
   await say(panel, "A second question.");
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("You said: A second question.");
   await panel.getByRole("button", { name: "History" }).click();
+  // The history takes the panel's place: the conversation and the box go until a chat is chosen, or Back.
+  await expect(panel.getByRole("heading", { name: "Chats" })).toBeVisible();
+  await expect(panel.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+  await expect(panel.getByRole("list", { name: "Conversation" })).toHaveCount(0);
   const history = panel.getByRole("list", { name: "Saved chats" });
+  await expect(history.getByRole("heading", { name: "Today" })).toBeVisible();
   await expect(history.getByRole("button", { name: /^(A second question\.|Tighten the methods\.)/u })).toHaveCount(2);
+  // Search narrows the list by title; Escape goes back to the chat.
+  await panel.getByRole("searchbox", { name: "Search chats" }).fill("tighten");
+  await expect(history.getByRole("button", { name: /^(A second question\.|Tighten the methods\.)/u })).toHaveCount(1);
+  await panel.getByRole("searchbox", { name: "Search chats" }).fill("nothing like it");
+  await expect(panel.getByText("No chat title matches “nothing like it”.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveText(["A second question."]);
+  await panel.getByRole("button", { name: "History" }).click();
   await history.getByRole("button", { name: /^Tighten the methods\./u }).click();
   await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveText(["Tighten the methods."]);
   await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Two changes make the methods tighter.");
@@ -727,6 +787,8 @@ test("saves each chat in the workspace, and reopens or deletes it from the histo
   page.once("dialog", (dialog) => void dialog.accept());
   await panel.getByRole("button", { name: "Delete the chat “Tighten the methods.”" }).click();
   await expect.poll(async () => (await (await request.get("/api/chats")).json()).chats.map(({ title }: { title: string }) => title)).toEqual(["A second question."]);
+  await panel.getByRole("button", { name: "Back to the chat" }).click();
+  await expect(panel.getByRole("heading", { name: "New chat" })).toBeVisible();
   await expect(panel.getByRole("listitem", { name: "Your message" })).toHaveCount(0);
 });
 
@@ -815,7 +877,7 @@ test("adds formatted text, lists, a table, an equation, citations and cross-refe
   expect(results).toContain("Not placed: These citation keys are not in the reference library: @nobody2020.");
   expect(results).toContain("There is nothing labelled “Figure 9” to refer to.");
 
-  // The preview shows it as it will look; the card shows the Markdown formatted.
+  // The preview, and the card under the answer, show it as it will look.
   const preview = editor.getByLabel("Suggested addition");
   await expect(preview.locator("h2")).toHaveText("Results by site");
   await expect(preview.locator("strong").first()).toHaveText("larger");
@@ -825,7 +887,12 @@ test("adds formatted text, lists, a table, an equation, citations and cross-refe
   await expect(preview.locator("[data-inline-math] .katex")).toHaveCount(1);
   await expect(preview.locator("[data-citation]")).toHaveText("(Zylberfeld, 2021, p. 4)");
   await expect(preview.locator("th")).toHaveText(["Site", "Drift"]);
-  await expect(answer.getByRole("listitem", { name: "Suggested edit: Results." }).getByRole("table")).toBeVisible();
+  const resultsCard = answer.getByRole("listitem", { name: "Suggested edit: Results." });
+  await expect(resultsCard.getByRole("table")).toBeVisible();
+  await expect(resultsCard.locator(".table-caption")).toHaveText("Table 1.Drift by site");
+  await expect(resultsCard.locator(".equation-preview .katex-display")).toHaveCount(1);
+  await expect(resultsCard.locator("[data-inline-math] .katex")).toHaveCount(1);
+  await expect(resultsCard.locator("[data-citation]")).toHaveText("(Zylberfeld, 2021, p. 4)");
 
   await answer.getByRole("button", { name: "Accept" }).click();
   await expect(preview).toHaveCount(0);
@@ -862,7 +929,7 @@ test("adds a table with merged cells, written in HTML, without using its HTML", 
 
   // The card and the preview both draw the table, spans included, and no script or handler gets through.
   const card = answer.getByRole("listitem", { name: "Suggested edit: Merged." });
-  await expect(card.locator("caption")).toHaveText("Visits by initiative");
+  await expect(card.locator(".table-caption")).toHaveText("Table 1.Visits by initiative");
   await expect(card.locator("th", { hasText: "Visits" })).toHaveAttribute("colspan", "2");
   await expect(card.locator("th", { hasText: "Initiative" })).toHaveAttribute("rowspan", "2");
   const preview = editor.getByLabel("Suggested addition");

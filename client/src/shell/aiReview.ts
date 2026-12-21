@@ -8,21 +8,18 @@ import { citationTexts } from "../citation-preview.ts";
 import { getTargets } from "../structure.ts";
 import {
   type AIConnectionSummary, AICheckError, type AISuggestion, acceptAISuggestion, addAISuggestions, defaultAIConnection, ignoreAISuggestion,
-  listAISuggestions, onCommentEditDecided, placeholder, rangeText, rangeToCheck, sectionAround, usageSummary,
+  listAISuggestions, onCommentEditDecided, placeholder, rangeText, sectionAround,
 } from "./aiCheck.ts";
 import { newCommentId } from "./comments.ts";
 
 /**
- * AI review: the model comments on the content in the same threads people use, and can reply in
- * them. Unlike the copy edit, the model reads citations, cross-references and maths as the reader
- * sees them, so it can follow the argument; every character still maps back to its place in the
- * document, so a quoted passage can be anchored.
+ * The text as the AI reads it, and AI comment threads: the model reads citations, cross-references and maths as the
+ * reader sees them, so it can follow the argument, while every character still maps back to its place in the
+ * document, so a quoted passage can be anchored. In threads the AI started, it answers replies and can propose edits.
  */
 
 /** A block's text as a reader sees it, with the document position of every character. */
 export type ReadableSegment = { text: string; offsets: number[]; from: number; to: number };
-
-const wordPattern = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
 
 export function readableSegments(editor: Editor): ReadableSegment[] {
   const { doc } = editor.state;
@@ -87,112 +84,8 @@ export function readableText(segments: ReadableSegment[], from: number, to: numb
   return lines.join("\n\n");
 }
 
-export type AIReviewScope = "selection" | "section" | "manuscript";
-/** Tokens each review spends on instructions and the answer, beyond the text. */
-const promptTokens = 1000;
-const answerTokens = 3000;
-
-/** What a review would send, with rough counts for the estimate. */
-export function planAIReview(editor: Editor, scope: AIReviewScope, abstract: string) {
-  const range = rangeToCheck(editor, scope);
-  const all = readableSegments(editor);
-  const segments = all.filter((segment) => segment.from < range.to && segment.to > range.from);
-  const paragraphs = segments.map(({ text }, index) => ({ id: `p${index + 1}`, text }));
-  const outline = scope === "manuscript" ? undefined
-    : getTargets(editor).filter(({ kind }) => kind === "heading").map(({ number, title }) => `${number} ${title}`.trim());
-  const context = scope === "manuscript" ? "" : `${outline?.join("\n") ?? ""}${abstract}`;
-  const characters = paragraphs.reduce((total, { text }) => total + text.length, 0);
-  const words = paragraphs.reduce((total, { text }) => total + (text.match(wordPattern)?.length ?? 0), 0);
-  return { ...range, segments, paragraphs, outline, abstract: scope === "manuscript" ? undefined : abstract.trim() || undefined,
-    characters, words, inputTokens: Math.ceil((characters + context.length) / 4) + promptTokens, outputTokens: answerTokens };
-}
-
 type Act = (action: CommentAction) => Promise<boolean>;
-type ReviewAnswer = {
-  error?: string; needsConnection?: boolean; connection?: AIConnectionSummary; usage?: UsageEntry;
-  comments?: { paragraph: string; quote: string; comment: string; found: boolean; edit?: EditProposal }[];
-};
-
 export const aiAuthorName = (connection: { name: string; model: string }) => `${connection.name} (${connection.model})`.slice(0, 80);
-
-/**
- * Sends the request and the text, then anchors each comment to the passage it quotes, as the
- * document is now. A comment whose quote is not found is attached to the start of its paragraph,
- * with the quote in the comment.
- */
-export async function runAIReview(editor: Editor, options: {
-  scope: AIReviewScope; instruction: string; language: string; abstract: string;
-  connection: AIConnectionSummary; signal: AbortSignal; act: Act;
-}) {
-  const plan = planAIReview(editor, options.scope, options.abstract);
-  if (!plan.paragraphs.length) throw new AICheckError(`There is no text to review in ${plan.what}.`);
-  const response = await fetch("/api/ai/review", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ connectionId: options.connection.id, language: options.language, instruction: options.instruction,
-      scope: plan.what, paragraphs: plan.paragraphs, outline: plan.outline, abstract: plan.abstract }),
-    signal: options.signal,
-  });
-  const result = await response.json().catch(() => ({})) as ReviewAnswer;
-  const usage = usageSummary(result.usage ? [result.usage] : []);
-  if (!response.ok) throw new AICheckError(result.error ?? `The AI review failed (${response.status}).`, result.needsConnection);
-  const connection = result.connection ?? options.connection;
-  const model = result.usage?.model || connection.model;
-
-  const type = editor.schema.marks.comment;
-  const sent = new Map(plan.paragraphs.map(({ id, text }) => [id, text]));
-  const current = readableSegments(editor);
-  const placed: { threadId: string; quote: string; body: string; edit?: EditProposal }[] = [];
-  const transaction = editor.state.tr;
-  for (const comment of result.comments ?? []) {
-    let segment = current.find(({ text }) => text === sent.get(comment.paragraph));
-    let start = comment.found && segment ? segment.text.indexOf(comment.quote) : -1;
-    if (start < 0 && comment.found) {
-      // The paragraph changed while the model was reading: look for the passage anywhere.
-      for (const candidate of current) {
-        const found = candidate.text.indexOf(comment.quote);
-        if (found >= 0) { segment = candidate; start = found; break; }
-      }
-    }
-    let from = -1;
-    let to = -1;
-    if (segment && start >= 0) {
-      from = segment.offsets[start];
-      to = segment.offsets[start + comment.quote.length - 1] + 1;
-    }
-    const anchored = from >= 0 && to > from;
-    if (!anchored) {
-      const host = segment ?? current.find((candidate) => candidate.to > plan.from) ?? current[0];
-      const word = host && [...host.text.matchAll(wordPattern)].find((match) => host.offsets[match.index] > host.from);
-      if (!host || !word) continue;
-      from = host.offsets[word.index];
-      to = host.offsets[word.index + word[0].length - 1] + 1;
-    }
-    const threadId = newCommentId();
-    transaction.addMark(from, to, type.create({ threadId }));
-    const quote = anchored ? comment.quote : comment.quote || editor.state.doc.textBetween(from, to, " ", " ");
-    placed.push({ threadId, quote: quote.length > 500 ? `${quote.slice(0, 497)}…` : quote,
-      body: anchored || !comment.quote ? comment.comment : `About “${comment.quote}”:\n\n${comment.comment}`, edit: comment.edit });
-  }
-  // Anchors are not edits to undo; deleting a thread removes its anchor.
-  if (placed.length && !editor.isDestroyed) editor.view.dispatch(transaction.setMeta("addToHistory", false));
-
-  let count = 0;
-  for (const { threadId, quote, body, edit } of placed) {
-    const created = await options.act({ action: "create", threadId, commentId: newCommentId(), quote, author: aiAuthorName({ ...connection, model }),
-      body: body.slice(0, 5000), ai: { connectionId: connection.id, model, autoReply: true, context: "section" }, ...(edit && { edit }) });
-    if (created) count++;
-    else if (!editor.isDestroyed) {
-      const removal = editor.state.tr;
-      editor.state.doc.descendants((node, pos) => {
-        const mark = node.marks.find((entry) => entry.type === type && entry.attrs.threadId === threadId);
-        if (mark) removal.removeMark(pos, pos + node.nodeSize, mark);
-      });
-      editor.view.dispatch(removal.setMeta("addToHistory", false));
-    }
-  }
-  return { count, what: plan.what, connection: { ...connection, model }, usage, first: placed[0]?.threadId ?? null };
-}
 
 /** Where a thread's anchor is now, or null when its text was deleted. */
 export function anchorRange(editor: Editor, threadId: string) {

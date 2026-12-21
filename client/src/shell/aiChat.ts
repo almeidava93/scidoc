@@ -6,7 +6,7 @@ import type { CommentAction, CommentThread, EditProposal } from "../../../shared
 import type { ChatSummary } from "../../../shared/chats.ts";
 import type { CitationItem, CitationStyle, Reference } from "../../../shared/manuscript.ts";
 import {
-  AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
+  type AdditionPreview, AICheckError, type AIConnectionSummary, type AISuggestion, acceptAllAISuggestions, addAISuggestions, defaultAIConnection, describeUsage, ignoreAISuggestion,
   insertionPosition, listAISuggestions, onAISuggestionDecided, removeAISuggestions, sectionAround, usageSummary,
 } from "./aiCheck.ts";
 import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from "./aiReview.ts";
@@ -33,8 +33,8 @@ import { documentMap, getTable, listComments, metadata, outline, paragraphRange,
  */
 
 export type ChatEditStatus = "proposed" | "accepted" | "ignored";
-/** An edit the chat proposed; with `insert`, new text to add (`original` is empty). */
-export type ChatEdit = EditProposal & { id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true };
+/** An edit the chat proposed; with `insert`, new text to add (`original` is empty), and `preview`, how it draws. */
+export type ChatEdit = EditProposal & { id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true; preview?: AdditionPreview };
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -459,7 +459,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
             explanation: addition.reason || "Suggested in the chat.", source, chatEditId: editId };
           placed.push(suggestion);
           addAISuggestions(editor, [suggestion]);
-          edits.push({ original: "", replacement: addition.text, reason: addition.reason, id: editId, status: "proposed", reported: "proposed", insert: true });
+          edits.push({ original: "", replacement: addition.text, reason: addition.reason, id: editId, status: "proposed", reported: "proposed", insert: true,
+            preview: { blocks: addition.blocks, labels: addition.labels, citations: addition.citations } });
           return edits.length;
         },
         did: (action) => { actions.push(action); setActivity(action); } });

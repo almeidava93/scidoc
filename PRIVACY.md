@@ -4,7 +4,7 @@ SciDoc is a local manuscript editor. You can write, save and version a manuscrip
 
 ## Data on this computer
 
-The working directory holds the manuscript, references, figures, comments, journal profiles, named Git versions, recovery data and live drafts. The desktop profile also stores preferences, dictionary entries, the comment author, the last AI review instruction, file locations and AI connection settings. API keys and secret header values use the operating system credential store or environment variables. The [desktop guide](https://github.com/almeidava93/scidoc/blob/main/docs/desktop.md) explains where to find the profile.
+The working directory holds the manuscript, references, figures, comments, journal profiles, named Git versions, recovery data and live drafts. The desktop profile also stores preferences, dictionary entries, the comment author, file locations and AI connection settings. API keys and secret header values use the operating system credential store or environment variables. The [desktop guide](https://github.com/almeidava93/scidoc/blob/main/docs/desktop.md) explains where to find the profile.
 
 A portable `.scidoc` file is a ZIP archive. It can include **earlier manuscript versions, comments and AI usage records**, including the connection name, provider, host, model, timestamps, token counts and estimated costs. The usage log does not contain prompt or response text. Chat history stays in the open window, but comments, replies and accepted edits can become part of the project. Review the [project format](https://github.com/almeidava93/scidoc/blob/main/docs/project-format.md) before sharing. Anyone with access to the file can inspect its contents.
 

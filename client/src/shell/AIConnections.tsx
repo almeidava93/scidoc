@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 
 /**
  * AI → AI connections…: the providers, endpoints, and models SciDoc may send text to when the
- * user asks for an AI check. Keys go to SciDoc's local server, which keeps them in the operating
+ * user sends a message in the AI chat or asks for a reply. Keys go to SciDoc's local server, which keeps them in the operating
  * system's credential store; the page never receives a saved key back.
  */
 
@@ -113,7 +113,7 @@ export function AIConnectionsDialog({ onClose }: { onClose: () => void }) {
       ) : (
         <>
           <p className="ai-note">
-            SciDoc sends text to a connection only when you ask for an AI check. Keys stay on this computer
+            SciDoc sends text to a connection only when you send a message in the chat or ask for a reply. Keys stay on this computer
             {listing ? `, in ${listing.store}` : ""}, and are never shown again.
           </p>
           {error && <p role="alert" className="field-error">{error}</p>}

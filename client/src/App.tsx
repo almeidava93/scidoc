@@ -42,12 +42,9 @@ import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { WordCountDialog } from "./shell/WordCountDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
-import { type AICheckProgress, type AICheckScope, AICheckError, AISuggestions, clearAISuggestions, describeUsage, runAICheck } from "./shell/aiCheck.ts";
-import { AICheckDialog } from "./shell/AICheckDialog.tsx";
-import { AIReviewDialog } from "./shell/AIReviewDialog.tsx";
+import { AISuggestions } from "./shell/aiCheck.ts";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
-import { AISuggestionsPanel } from "./shell/AISuggestionsPanel.tsx";
 import { useAIChat } from "./shell/aiChat.ts";
 import { ChatPanel } from "./shell/ChatPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
@@ -120,7 +117,7 @@ function Bibliography({ editor }: { editor: Editor }) {
   return beforeAppendix ? createPortal(section, bibliographySlot(editor.view)) : section;
 }
 
-type Panel = "versions" | "profiles" | "comments" | "ai" | "chat";
+type Panel = "versions" | "profiles" | "comments" | "chat";
 
 function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedManuscript; live?: LiveSession; workspaceStatus: string }) {
   const [etag, setEtag] = useState(initial.etag);
@@ -166,23 +163,17 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setEditorNotice(message);
     if (duration) noticeTimer.current = window.setTimeout(() => setEditorNotice(""), duration);
   }, []);
-  const aiCheck = useRef<AbortController | null>(null);
-  const [aiChecking, setAIChecking] = useState(false);
-  const [aiProgress, setAIProgress] = useState<AICheckProgress | null>(null);
-  const [showAICheck, setShowAICheck] = useState(false);
-  const [showAIReview, setShowAIReview] = useState(false);
   const [showProofingInstall, setShowProofingInstall] = useState(false);
   const [showLanguage, setShowLanguage] = useState(false);
   /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
-  const shortcuts = useRef({ cite: () => {}, checkWithAI: () => {}, reviewWithAI: () => {}, chatWithAI: () => {} });
+  const shortcuts = useRef({ cite: () => {}, chatWithAI: () => {} });
 
-  // Ctrl+Alt+C cites, +K checks with AI, +V reviews with AI, +J opens the AI chat, wherever the focus is (after using a menu, say),
+  // Ctrl+Alt+C cites and Ctrl+Alt+J opens the AI chat, wherever the focus is (after using a menu, say),
   // unless a dialog is open. AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.getModifierState("AltGraph")) return;
-      const action = { KeyC: shortcuts.current.cite, KeyK: shortcuts.current.checkWithAI, KeyV: shortcuts.current.reviewWithAI,
-        KeyJ: shortcuts.current.chatWithAI }[event.code];
+      const action = { KeyC: shortcuts.current.cite, KeyJ: shortcuts.current.chatWithAI }[event.code];
       if (!action || window.document.querySelector("dialog:modal")) return;
       // Caught before the editor, whose code block also claims Ctrl+Alt+C.
       event.preventDefault();
@@ -784,44 +775,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setPanel(next);
   }
 
-  /** Sends the selection, the section around the cursor, or the whole manuscript to the default AI connection. */
-  async function checkWithAI(level: "grammar" | "clarity", scope: AICheckScope = "selection-or-section") {
-    if (!editor) return;
-    if (aiCheck.current) {
-      aiCheck.current.abort();
-      return;
-    }
-    const controller = new AbortController();
-    aiCheck.current = controller;
-    setAIChecking(true);
-    try {
-      // A whole-manuscript check shows its progress, and its suggestions, in the AI suggestions panel.
-      if (scope === "manuscript") openPanel("ai");
-      const { count, what, source, where, usage } = await runAICheck(editor, { scope, language, level, signal: controller.signal,
-        onProgress: (progress) => {
-          setAIProgress(progress);
-          showNotice(progress.message, 0);
-        } });
-      showNotice(`${count
-        ? `${source} ${where} suggested ${count} change${count === 1 ? "" : "s"} in ${what}. Right-click a purple underline, or open AI → AI suggestions, to accept or ignore them.`
-        : `${source} ${where} found nothing to change in ${what}.`} ${describeUsage(usage)}`, 12_000);
-    } catch (error) {
-      if (controller.signal.aborted) showNotice("AI check stopped.");
-      else {
-        showNotice(error instanceof Error ? error.message : "The AI check failed.", 12_000);
-        if (error instanceof AICheckError && error.needsConnection) setShowAIConnections(true);
-      }
-    } finally {
-      aiCheck.current = null;
-      setAIChecking(false);
-      setAIProgress(null);
-    }
-  }
-
   shortcuts.current = {
     cite: () => { setPanel(null); setReferenceDialog("insert"); },
-    checkWithAI: () => void checkWithAI("grammar"),
-    reviewWithAI: () => setShowAIReview(true),
     chatWithAI: () => openPanel("chat"),
   };
 
@@ -941,23 +896,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
     { label: "AI", items: [
-      { heading: "Suggest edits" },
-      ...(aiChecking ? [
-        { label: "Stop AI check", shortcut: `${mod}Alt+K`, onSelect: () => void checkWithAI("grammar") },
-      ] : [
-        { label: "Check with AI", shortcut: `${mod}Alt+K`, description: "Spelling, grammar and punctuation in the selection or section",
-          onSelect: () => void checkWithAI("grammar") },
-        { label: "Check with AI, including clarity", description: "Also rewords awkward or unclear sentences", onSelect: () => void checkWithAI("clarity") },
-        { label: "Check manuscript with AI…", description: "The whole text, with the cost shown first", onSelect: () => setShowAICheck(true) },
-      ]),
-      { label: "AI suggestions", checked: panel === "ai", description: "Accept or ignore them one by one, or all at once",
-        onSelect: () => panel === "ai" ? setPanel(null) : openPanel("ai") },
-      { label: "Clear AI suggestions", onSelect: () => editor && clearAISuggestions(editor) },
-      { heading: "Comment on content" },
-      { label: "Review with AI…", shortcut: `${mod}Alt+V`, description: "Comments on methods, argument, or what you ask",
-        onSelect: () => setShowAIReview(true) },
-      { heading: "Discuss" },
-      { label: "Chat with AI", shortcut: `${mod}Alt+J`, checked: panel === "chat", description: "Ask about the manuscript; answers can suggest edits",
+      { label: "Chat with AI", shortcut: `${mod}Alt+J`, checked: panel === "chat", description: "Review, edit, write and discuss the manuscript with AI",
         onSelect: () => panel === "chat" ? setPanel(null) : openPanel("chat") },
       { separator: true },
       { label: "AI connections…", description: "Providers, models and keys", onSelect: () => setShowAIConnections(true) },
@@ -1071,28 +1010,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} />}
         onClose={() => setPanel(null)} />}
-      {editor && panel === "ai" && <AISuggestionsPanel editor={editor} progress={aiProgress}
-        onStop={() => aiCheck.current?.abort()} onClose={() => setPanel(null)}
-        onOpenComment={(threadId) => {
-          activateThread(threadId);
-          if (!canvas || !railFits(canvas)) openPanel("comments");
-          else setPanel(null);
-        }} />}
       {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat}
-        onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} />}
-      {editor && showAICheck && <AICheckDialog editor={editor} onClose={() => setShowAICheck(false)}
-        onStart={(level) => void checkWithAI(level, "manuscript")}
-        onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
-      {editor && showAIReview && <AIReviewDialog editor={editor} language={language} abstract={abstract} act={comments.act}
-        onClose={() => setShowAIReview(false)}
-        onDone={({ count, message, firstThread }) => {
-          showNotice(message, 12_000);
-          if (!count) return;
-          setActiveThread(firstThread);
-          // Without room beside the page, the comments open in the panel.
-          if (!canvas || !railFits(canvas)) openPanel("comments");
-        }}
-        onNeedsConnection={() => { showNotice("Add an AI connection first."); setShowAIConnections(true); }} />}
+        onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
       {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
@@ -1109,7 +1028,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && <SlashMenu editor={editor} actions={slashActions} />}
       {editor && <EditorContextMenu editor={editor} openLink={() => setShowLink(true)} addComment={startComment}
         openReferences={() => openPanel("references")} onNotice={(message) => showNotice(message)}
-        checkWithAI={aiChecking ? undefined : () => void checkWithAI("grammar")} />}
+        askAI={() => openPanel("chat")} />}
       {showPalette && <CommandPalette menus={menus} onClose={() => { setShowPalette(false); }} />}
       {showRecent && <RecentProjects onClose={() => setShowRecent(false)} />}
     </div>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { languageName } from "./check.ts";
+import { languageName } from "./language.ts";
 import type { ResolvedConnection } from "./connections.ts";
 import { type AgentMessage, agentMessage, imageCharacters, maxAgentSteps, maxConversationImageCharacters, maxToolCalls, wellFormed, withoutImages } from "../../shared/ai-chat.ts";
 import { agentTools } from "../../shared/agent-tools.ts";
