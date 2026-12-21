@@ -334,6 +334,21 @@ export async function removeConnection(id: string) {
   });
 }
 
+/**
+ * Switches a connection to another of its provider's models, as the chat's model menu does. A price set on the
+ * connection was for the old model, so it goes; the price list's price for the new one applies.
+ */
+export async function changeModel(id: string, model: string) {
+  return updateSettings((settings) => {
+    const connection = settings.connections.find((entry) => entry.id === id);
+    if (!connection) throw new NotFound();
+    if (connection.model === model) return;
+    connection.model = model;
+    connection.inputPrice = null;
+    connection.outputPrice = null;
+  });
+}
+
 export async function makeDefault(id: string) {
   return updateSettings((settings) => {
     if (!settings.connections.some((connection) => connection.id === id)) throw new NotFound();

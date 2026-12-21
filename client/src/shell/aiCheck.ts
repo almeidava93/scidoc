@@ -9,6 +9,9 @@ import { insertionNodes } from "./insertMarkdown.ts";
 import { renderInlineMath } from "./scientific.tsx";
 import { appendixPosition } from "../structure.ts";
 import { currentSection } from "./StatusBar.tsx";
+import {
+  acceptFieldSuggestion, fieldSuggestions, removeFieldSuggestions, showFieldSuggestion,
+} from "./fieldSuggestions.ts";
 
 /**
  * AI suggestions: the edits and additions the AI chat, and AI comments, propose. Changes to text show with a purple
@@ -31,6 +34,11 @@ export type AISuggestion = {
   commentId?: string;
   /** For an edit the AI chat proposed: its id in the conversation. */
   chatEditId?: string;
+  /**
+   * For a change to a plain-text field beside the main text, such as the title or the abstract: the field's id
+   * (see shared/document-fields.ts), with `from` and `to` offsets in its text. Absent for the main text.
+   */
+  field?: string;
   /**
    * New blocks to add, rather than a change to text: `from` and `to` are the same place, between two blocks at the
    * top level, `original` is empty, `replacement` is the Markdown they were written in, and `blocks` the manuscript
@@ -233,7 +241,11 @@ export const AISuggestions = Extension.create({
  * Selects a suggestion's text, or, for an addition, puts the cursor where it would go; and scrolls it smoothly into
  * view, all of it: an addition's whole preview, not only the cursor beside it.
  */
-export function showAISuggestion(editor: Editor, suggestion: { from: number; to: number; id?: string }) {
+export function showAISuggestion(editor: Editor, suggestion: { from: number; to: number; id?: string; field?: string }) {
+  if (suggestion.field) {
+    showFieldSuggestion(suggestion);
+    return;
+  }
   const { state, view } = editor;
   const selection = suggestion.from === suggestion.to ? TextSelection.near(state.doc.resolve(suggestion.from))
     : TextSelection.create(state.doc, suggestion.from, suggestion.to);
@@ -284,11 +296,14 @@ export function aiSuggestionAt(state: EditorState, position: number): AISuggesti
 
 export type ListedSuggestion = AISuggestion & { id: string };
 
-/** Every AI suggestion with its current place, in document order. */
+/**
+ * Every AI suggestion with its current place, in document order: those for the fields above the main text, such as
+ * the title and abstract, first.
+ */
 export function listAISuggestions(state: EditorState): ListedSuggestion[] {
-  return (aiSuggestionsKey.getState(state)?.find() ?? [])
+  return [...fieldSuggestions(), ...(aiSuggestionsKey.getState(state)?.find() ?? [])
     .map((decoration) => ({ ...(decoration.spec.suggestion as AISuggestion), id: decoration.spec.id as string, from: decoration.from, to: decoration.to }))
-    .sort((a, b) => a.from - b.from || a.to - b.to);
+    .sort((a, b) => a.from - b.from || a.to - b.to)];
 }
 
 function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
@@ -299,6 +314,12 @@ function removeSuggestion(editor: Editor, suggestion: AISuggestion) {
 }
 
 export function ignoreAISuggestion(editor: Editor, suggestion: AISuggestion) {
+  if (suggestion.field) {
+    removeFieldSuggestions((entry) => entry.field === suggestion.field && entry.original === suggestion.original
+      && entry.replacement === suggestion.replacement && entry.chatEditId === suggestion.chatEditId);
+    decide(suggestion, "ignored");
+    return;
+  }
   removeSuggestion(editor, suggestion);
   decide(suggestion, "ignored");
   editor.commands.focus(null, { scrollIntoView: false });
@@ -314,6 +335,11 @@ export function addAISuggestions(editor: Editor, suggestions: AISuggestion[]) {
  * quoted text stay exactly where they are.
  */
 export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
+  if (suggestion.field) {
+    if (!acceptFieldSuggestion(suggestion)) return false;
+    decide(suggestion, "accepted");
+    return true;
+  }
   const tr = editor.state.tr;
   if (!applySuggestion(tr, suggestion)) return false;
   // Accepting from a comment or the panel keeps the page where it is: the cursor may be far from the edit.
@@ -328,20 +354,26 @@ export function acceptAISuggestion(editor: Editor, suggestion: AISuggestion) {
  * one already applied is skipped, since its text has changed.
  */
 export function acceptAllAISuggestions(editor: Editor, which: (suggestion: ListedSuggestion) => boolean = () => true) {
-  const tr = editor.state.tr;
   let applied = 0;
   let limit = Number.POSITIVE_INFINITY;
   const accepted: AISuggestion[] = [];
+  // The fields' suggestions each change their own field, before the main text's transaction starts.
+  for (const suggestion of fieldSuggestions().filter(which)) {
+    if (!acceptFieldSuggestion(suggestion)) continue;
+    applied++;
+    accepted.push(suggestion);
+  }
+  const tr = editor.state.tr;
   // From the end backwards, so each change leaves the positions before it untouched.
   for (const suggestion of listAISuggestions(editor.state).reverse()) {
-    if (suggestion.to > limit || !which(suggestion)) continue;
+    if (suggestion.field || suggestion.to > limit || !which(suggestion)) continue;
     if (applySuggestion(tr, suggestion)) {
       applied++;
       limit = suggestion.from;
       accepted.push(suggestion);
     }
   }
-  if (applied) editor.view.dispatch(tr);
+  if (tr.docChanged) editor.view.dispatch(tr);
   for (const suggestion of accepted) decide(suggestion, "accepted");
   return applied;
 }
@@ -409,6 +441,7 @@ function inlineNodes(doc: DocumentNode, content: JSONContent[], from: number, to
 
 /** Takes away the suggestions that match, without recording a decision: when the chat they came from is cleared, say. */
 export function removeAISuggestions(editor: Editor, which: (suggestion: AISuggestion) => boolean) {
+  removeFieldSuggestions(which);
   const gone = (aiSuggestionsKey.getState(editor.state)?.find() ?? [])
     .map((decoration) => decoration.spec.suggestion as AISuggestion).filter(which);
   if (gone.length && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(aiSuggestionsKey, { removeAll: gone }));
@@ -439,6 +472,9 @@ export function sectionAround(editor: Editor, position: number) {
   const what = level ? `“${section?.title}”` : from > 0 ? "the start of the appendix" : "the text before the first heading";
   return { from, to, what };
 }
+
+/** Fired on the window when a connection is added, changed, removed or made the default. */
+export const aiConnectionsChanged = "scidoc:ai-connections-changed";
 
 /** The default connection, or an error asking for one. */
 export async function defaultAIConnection(signal?: AbortSignal) {

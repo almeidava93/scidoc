@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { manuscriptFields } from "../../../shared/document-fields.ts";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { maxParagraphsRead, maxSearchMatches } from "../../../shared/agent-tools.ts";
 import { maxImageCharacters, type ToolImage } from "../../../shared/ai-chat.ts";
@@ -222,6 +223,8 @@ export function metadata(editor: Editor, details: {
     `Citation style: ${details.citationStyle}`,
     `Words: ${body.reduce((total, { text }) => total + words(text), 0)} in the text, ${words(details.abstract)} in the abstract, ${words(details.title)} in the title.`,
     `Paragraphs: ${map.paragraphs.length}. Sections: ${map.targets.filter(({ kind }) => kind === "heading").length}. Figures: ${figures}. Tables: ${tables}. References in the library: ${details.references.length}.`,
+    "Fields you can propose changes to, by id (propose_edit and insert_text take it as field):",
+    ...manuscriptFields.map(({ id, description, kind }) => `- ${id}: ${description}${kind === "plain" ? " (plain text)" : " (the default)"}`),
   ].join("\n");
 }
 

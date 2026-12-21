@@ -699,6 +699,13 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ai-suggestion-why { margin: 0.4rem 0; font-size: 0.85rem; line-height: 1.4; }
 .ai-suggestion-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .ai-suggestion-source { margin-left: auto; color: var(--muted); font-size: 0.75rem; }
+/* The AI's suggestions for the title or abstract, under the field: plain text fields cannot show them inside. */
+.field-suggestions { display: grid; gap: 0.5rem; margin: -0.4rem 0 0; padding: 0; list-style: none; font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 0.9rem; }
+.field-suggestion { display: grid; gap: 0.35rem; padding: 0.6rem 0.7rem; border: 1px solid #7b3fc433; border-radius: 10px; background: #7b3fc408; }
+.field-suggestion .ai-suggestion-change { margin: 0; padding: 0.15rem 0 0.15rem 0.55rem; background: none; cursor: default; }
+.field-suggestion .ai-suggestion-why { margin: 0; }
+.field-suggestion-source { color: var(--muted); font-size: 0.75rem; }
+.chat-edit-field { justify-self: start; padding: 0.05rem 0.4rem; border-radius: 999px; background: #7b3fc414; color: #7b3fc4; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
 
 /* Chat with AI */
 
@@ -780,6 +787,20 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-context { display: inline-flex; align-items: center; justify-self: start; gap: 0.3rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: var(--tint); color: var(--muted); font-size: 0.75rem; }
 .chat-box-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .chat-model { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.chat-model-wrap { position: relative; display: flex; flex: 1; min-width: 0; }
+.chat-model-button { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 0.2rem; max-width: 100%; margin-left: -0.35rem; padding: 0.15rem 0.35rem; border: 0; border-radius: 6px; background: none; font-family: inherit; cursor: pointer; }
+.chat-model-button:hover, .chat-model-button[aria-expanded="true"] { background: var(--tint); color: var(--text); }
+.chat-model-name { overflow: hidden; text-overflow: ellipsis; }
+.chat-model-menu { position: absolute; z-index: 3; bottom: calc(100% + 6px); left: -0.35rem; display: grid; width: min(20rem, 80vw); max-height: min(28rem, 60vh); padding: 0.3rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px #1d2a2426; }
+.chat-model-heading { margin: 0.35rem 0.6rem 0.15rem; color: var(--muted); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.chat-model-item { display: grid; grid-template-columns: 1rem 1fr; column-gap: 0.35rem; }
+.chat-model-item::before { content: ""; grid-row: span 2; }
+.chat-model-item[aria-checked="true"]::before { content: "✓"; color: var(--accent); }
+.chat-model-item small { grid-column: 2; overflow: hidden; color: var(--muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.chat-model-list { display: grid; }
+.chat-model-filter { margin: 0.2rem 0.3rem 0.3rem; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.85rem; }
+.chat-model-note { margin: 0.3rem 0.6rem; color: var(--muted); font-size: 0.8rem; }
+.chat-model-more { margin-top: 0.2rem; border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; }
 /* Dictation: the microphone beside Send, and while it records, the time and a level meter in place of the model. */
 .chat-mic { flex: none; }
 .chat-dictation { display: flex; flex: 1; align-items: center; gap: 0.5rem; min-width: 0; color: var(--text-soft); font-size: 0.8rem; white-space: nowrap; }

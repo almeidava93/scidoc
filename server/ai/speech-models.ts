@@ -268,5 +268,10 @@ export async function serveModelFile(path: string, response: ServerResponse) {
     // The revision is fixed for an installed model, but it may be replaced by reinstalling.
     "Cache-Control": "no-cache",
   });
-  await pipeline(createReadStream(target), response);
+  try {
+    await pipeline(createReadStream(target), response);
+  } catch {
+    // The page went away mid-file (a reload, or a dictation cancelled while the model loads): nothing to answer.
+    response.destroy();
+  }
 }

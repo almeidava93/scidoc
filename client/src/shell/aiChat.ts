@@ -13,6 +13,8 @@ import { aiAuthorName, readableSegments, readableText, suggestionForEdit } from 
 import { describeChanges } from "./chatChanges.ts";
 import { chatTitle, listSavedChats, loadChat, removeSavedChat, saveChat } from "./chatHistory.ts";
 import { newCommentId } from "./comments.ts";
+import { placeFieldSuggestion } from "./fieldSuggestions.ts";
+import { bodyField, documentField, manuscriptFields } from "../../../shared/document-fields.ts";
 import { describeInsertion, insertionNodes, type InsertContext, markdownInline, markdownInsertion } from "./insertMarkdown.ts";
 import { getTargets } from "../structure.ts";
 import { formatCitations } from "../citation-format.ts";
@@ -40,6 +42,8 @@ export type ChatEditStatus = "proposed" | "accepted" | "ignored";
  */
 export type ChatEdit = EditProposal & {
   id: string; reason: string; status: ChatEditStatus; reported: ChatEditStatus; insert?: true; preview?: AdditionPreview; gone?: true;
+  /** For an edit to a field beside the main text, such as the title: its id (see shared/document-fields.ts). */
+  field?: string;
 };
 export type ChatMessage = {
   id: string;
@@ -155,8 +159,8 @@ function reportedEdits(messages: ChatMessage[], live: Set<string>) {
 function sentAnswer(reply: string, edits: ChatEdit[], dropped: number) {
   if (!edits.length && !dropped) return reply;
   return [reply, "", ...(edits.length ? ["[Edits proposed in this answer:",
-    ...edits.map(({ original, replacement, insert }, index) => insert ? `${index + 1}. Add: “${replacement.slice(0, 300)}”`
-      : `${index + 1}. “${original.slice(0, 300)}” → “${replacement.slice(0, 300)}”`)] : ["["]),
+    ...edits.map(({ original, replacement, insert, field }, index) => insert ? `${index + 1}. Add: “${replacement.slice(0, 300)}”`
+      : `${index + 1}. ${field ? `In the ${documentField(field)?.name.toLowerCase() ?? field}: ` : ""}“${original.slice(0, 300)}” → “${replacement.slice(0, 300)}”`)] : ["["]),
   ...(dropped ? [`(${dropped} more could not be placed: their text was not found in the manuscript.)`] : []), "]"].join("\n").slice(0, 40_000);
 }
 
@@ -267,6 +271,8 @@ function toolRunner(editor: Editor, options: {
   details: { title: string; abstract: string; authors: string; language: string; citationStyle: CitationStyle; references: Reference[] };
   model: () => string;
   place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps" | { problem: string };
+  /** Suggests a change to a plain-text field such as the title; an empty `original` fills an empty field. */
+  placeField: (edit: EditProposal & { reason: string; field: string }) => number | { problem: string };
   /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
   insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string>; citations: string[] },
     after: number | null) => number;
@@ -275,6 +281,38 @@ function toolRunner(editor: Editor, options: {
   let missed = 0;
   const author = () => ({ name: options.connection.name, model: options.model() });
   const text = (content: string): Outcome => ({ content });
+  /** The field a call names: null for the main text, or why it cannot be used. */
+  function chosenField(input: Record<string, unknown>) {
+    const wanted = typeof input.field === "string" ? input.field.trim().toLowerCase() : "";
+    if (!wanted || wanted === bodyField) return null;
+    const found = documentField(wanted);
+    if (!found) return { problem: `there is no field “${wanted}”. The fields: ${manuscriptFields.map(({ id: fieldId }) => fieldId).join(", ")}.` };
+    return found;
+  }
+  /** What a plain-text field cannot hold. */
+  function plainProblem(value: string, multiline: boolean, name: string) {
+    if (/\[@|\[\[|\^\[/u.test(value)) return `the ${name.toLowerCase()} is plain text: write it without citations, cross-references or footnotes.`;
+    if (!multiline && /\n/u.test(value)) return `the ${name.toLowerCase()} is one line: write it without line breaks.`;
+    return null;
+  }
+  function placeInField(field: NonNullable<ReturnType<typeof chosenField>>, original: string, replacement: string, reason: string): Outcome {
+    if ("problem" in field) {
+      missed++;
+      return text(`Not placed: ${field.problem}`);
+    }
+    const problem = plainProblem(replacement, field.multiline, field.name);
+    if (problem) {
+      missed++;
+      return text(`Not placed: ${problem}`);
+    }
+    const placed = options.placeField({ field: field.id, original, replacement, reason });
+    if (typeof placed === "object") {
+      missed++;
+      return text(`Not placed: ${placed.problem}`);
+    }
+    options.did(`Suggested edit ${placed}`);
+    return text(`Placed as suggested edit ${placed} to the ${field.name.toLowerCase()}, for the author to accept or ignore.`);
+  }
   async function run(call: ToolCall): Promise<Outcome> {
     const input = call.input;
     if (editor.isDestroyed) return text("The editor was closed.");
@@ -325,6 +363,8 @@ function toolRunner(editor: Editor, options: {
         const original = field(input, "original").trim();
         const replacement = field(input, "replacement").trim();
         if (!original || original === replacement) return text("Not placed: give the text to replace and a different replacement.");
+        const target = chosenField(input);
+        if (target) return placeInField(target, original, replacement, field(input, "reason").trim().slice(0, 500));
         const near = paragraphRange(editor, input.paragraph) ?? options.near;
         const placed = options.place({ original, replacement, reason: field(input, "reason").trim().slice(0, 500) }, near);
         if (placed === "missing") {
@@ -344,6 +384,11 @@ function toolRunner(editor: Editor, options: {
       }
       case "insert_text": {
         const added = field(input, "text").trim().slice(0, 40_000);
+        const target = chosenField(input);
+        if (target) {
+          if (!added) return text("Not placed: give the text to add.");
+          return placeInField(target, "", added, field(input, "reason").trim().slice(0, 500));
+        }
         const context: InsertContext = {
           references: new Set(options.details.references.map(({ id: referenceId }) => referenceId)),
           targets: new Map(getTargets(editor).map((target) => [target.label.toLowerCase(), target.id])),
@@ -505,6 +550,16 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     const steps: AgentMessage[] = [];
     let source = "";
     let answering: ChatMessage["connection"];
+    const placeField = (edit: EditProposal & { reason: string; field: string }) => {
+      const editId = id("e");
+      const suggestion = placeFieldSuggestion({ from: 0, to: 0, original: edit.original, replacement: edit.replacement, field: edit.field,
+        category: "chat", explanation: edit.reason || "Suggested in the chat.", source, chatEditId: editId });
+      if ("problem" in suggestion) return suggestion;
+      placed.push(suggestion);
+      edits.push({ original: edit.original, replacement: edit.replacement, reason: edit.reason, field: edit.field, id: editId, status: "proposed", reported: "proposed" });
+      placedHere.current.add(editId);
+      return edits.length;
+    };
     try {
       const connection = await defaultAIConnection(abort.signal);
       setBusy(connection.name);
@@ -518,7 +573,15 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
           const found = editor.isDestroyed ? null : suggestionForEdit(editor, edit, {
             chatEditId: editId, category: "chat", source, explanation: edit.reason || "Suggested in the chat.", near,
           });
-          if (!found) return "missing";
+          if (!found) {
+            // A model without tools names no field: an edit whose text is in the title or abstract goes there.
+            for (const { id: fieldId, kind } of manuscriptFields) {
+              if (kind !== "plain") continue;
+              const inField = placeField({ ...edit, field: fieldId });
+              if (typeof inField === "number") return inField;
+            }
+            return "missing";
+          }
           const suggestion = withInlineMarkup(editor, found, references, citationStyle);
           if ("problem" in suggestion) return suggestion;
           if (placed.some((other) => suggestion.from < other.to && other.from < suggestion.to)) return "overlaps";
@@ -529,6 +592,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
           placedHere.current.add(editId);
           return edits.length;
         },
+        placeField,
         insert: (addition, after) => {
           const editId = id("e");
           const position = insertionPosition(editor.state.doc, after);

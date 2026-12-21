@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { access, rm } from "node:fs/promises";
-import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import { createServer, get, type IncomingHttpHeaders, type Server } from "node:http";
 import { WebSocketServer } from "ws";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
@@ -34,7 +34,8 @@ function modelFiles(type: string) {
     ["tokenizer.json", { content: Buffer.from("{\"model\":{}}"), lfs: false }],
     ["tokenizer_config.json", { content: Buffer.from("{}"), lfs: false }],
     ["README.md", { content: Buffer.from("# Not downloaded"), lfs: false }],
-    ["onnx/encoder_model.onnx", { content: Buffer.alloc(4096, 1), lfs: true }],
+    // Big enough that the page can drop it halfway.
+    ["onnx/encoder_model.onnx", { content: Buffer.alloc(16 * 1024 * 1024, 1), lfs: true }],
     ["onnx/decoder_model_merged.onnx", { content: Buffer.alloc(8192, 2), lfs: true }],
     ["onnx/decoder_model_merged_quantized.onnx", { content: Buffer.alloc(2048, 3), lfs: true }],
   ]);
@@ -343,6 +344,23 @@ test("chooses a connection and its speech model in the dictation settings", asyn
     .toMatchObject({ source: { kind: "connection", model: "whisper-1" }, language: "de" });
 });
 
+test("a page that drops a model file halfway does not stop SciDoc's server", async ({ request, baseURL }) => {
+  expect((await request.post("/api/ai/dictation/install", { data: { id: "test-org/whisper-fake" } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await request.get("/api/ai/dictation")).json()).installed.map(({ id }: { id: string }) => id)).toContain("test-org/whisper-fake");
+  const file = "/api/ai/speech/files/test-org/whisper-fake/onnx/encoder_model.onnx";
+  // As a reload or a cancelled dictation would: the first bytes arrive, then the page hangs up.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await new Promise<void>((done, fail) => {
+      get(`${baseURL}${file}`, (response) => {
+        response.once("data", () => { response.destroy(); done(); });
+        response.once("error", () => done());
+      }).once("error", fail);
+    });
+  }
+  await new Promise((done) => setTimeout(done, 300));
+  expect((await request.get("/api/ai/dictation")).ok()).toBe(true);
+});
+
 test("downloads a speech model from Hugging Face, checks it, serves only its files, and removes it", async ({ page, request }) => {
   await page.goto("/");
   await page.getByRole("menuitem", { name: "AI", exact: true }).click();
@@ -364,7 +382,7 @@ test("downloads a speech model from Hugging Face, checks it, serves only its fil
   // The page's speech worker can read the model's files, and nothing else in the folder.
   const served = await request.get("/api/ai/speech/files/test-org/whisper-fake/config.json");
   expect(await served.json()).toEqual({ model_type: "whisper" });
-  expect((await request.get("/api/ai/speech/files/test-org/whisper-fake/onnx/encoder_model.onnx")).headers()["content-length"]).toBe("4096");
+  expect((await request.get("/api/ai/speech/files/test-org/whisper-fake/onnx/encoder_model.onnx")).headers()["content-length"]).toBe(String(16 * 1024 * 1024));
   for (const path of ["test-org/whisper-fake/manifest.json", "test-org/whisper-fake/onnx/decoder_model_merged.onnx", "test-org/whisper-fake/onnx%2F..%2Fconfig.json"]) {
     expect((await request.get(`/api/ai/speech/files/${path}`)).status()).toBe(404);
   }
