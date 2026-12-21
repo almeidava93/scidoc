@@ -208,6 +208,12 @@ test.beforeAll(async () => {
     const json = (status: number, value: unknown) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const path = new URL(request.url ?? "/", "http://fake").pathname;
     if (path === "/openai/v1/responses") return json(200, openAIResponse(body));
+    // Models to choose from in the chat's model menu.
+    if (path === "/anthropic/v1/models") {
+      return json(200, { data: ["claude-opus-5-5", "claude-sonnet-5-5"].map((id, index) => ({ type: "model", id, display_name: id.replace("claude-", "Claude ").replace(/-5-5$/u, " 5.5"),
+        created_at: `2026-0${index + 1}-01T00:00:00Z` })), has_more: false, first_id: null, last_id: null });
+    }
+    if (path === "/ollama/api/tags") return json(200, { models: [{ name: "llama4:latest", modified_at: "2026-06-01T00:00:00Z" }, { name: "qwen3:8b", modified_at: "2026-05-01T00:00:00Z" }] });
     if (path !== "/anthropic/v1/messages") return json(404, { error: "No route" });
     if (request.headers["x-api-key"] !== key && request.headers.authorization !== `Bearer ${key}`) return json(401, { type: "error", error: { type: "authentication_error", message: "bad key" } });
     if (body.tools && body.model === "claude-plain-test") {
@@ -835,6 +841,51 @@ test("proposes changes to the title and abstract, shown under them, to accept or
   expect(told).toContain("Your answer 2, edit 1: ignored.");
   await page.getByRole("list", { name: "Suggested changes to the title" }).getByRole("button", { name: "Accept" }).click();
   await expect(title).toHaveValue("Drift in multi-site studies");
+});
+
+test("the model under the box follows the default connection, and switches connection and model from the chat", async ({ page, request }) => {
+  const panel = await open(page, request);
+  const picker = panel.getByRole("button", { name: "claude-opus-5-5" });
+  await expect(picker).toBeVisible();
+  const local = await request.post("/api/ai/connections", { data: { name: "Ollama", provider: "ollama", baseUrl: `${base}/ollama`, model: "qwen3:8b" } });
+  const { id: ollama } = await local.json() as { id: string };
+
+  // Made the default in AI connections, the chat follows at once.
+  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await page.getByRole("menuitem", { name: "AI connections…" }).click();
+  const dialog = page.getByRole("dialog", { name: "AI connections" });
+  await dialog.getByRole("listitem").filter({ hasText: "Ollama" }).getByRole("button", { name: "Make default" }).click();
+  await expect(panel.getByRole("button", { name: "qwen3:8b" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+
+  // The menu lists the connections and the default one's models, newest first. Escape right after opening it
+  // closes the menu only.
+  const menu = panel.getByRole("menu", { name: "Connection and model" });
+  await panel.getByRole("button", { name: "qwen3:8b" }).click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "qwen3:8b" }).click();
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveText(["Ollamaqwen3:8b", "qwen3:8b"]);
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Claudeclaude-opus-5-5", "Ollamaqwen3:8b", "llama4:latest", "qwen3:8b"]);
+  await menu.getByRole("menuitemradio", { name: "llama4:latest" }).click();
+  await expect(panel.getByRole("button", { name: "llama4:latest" })).toBeVisible();
+  expect((await (await request.get("/api/ai/connections")).json()).connections.find(({ id }: { id: string }) => id === ollama).model).toBe("llama4:latest");
+
+  // Back to Claude, and to another of its models; Escape closes the menu and leaves the chat open.
+  await menu.getByRole("menuitemradio", { name: /^Claude/u }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "Claude Sonnet 5.5" })).toBeVisible();
+  await menu.getByRole("menuitemradio", { name: "Claude Sonnet 5.5" }).click();
+  await expect(panel.getByRole("button", { name: "claude-sonnet-5-5" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: "claude-sonnet-5-5" })).toBeFocused();
+
+  // The next message goes to the chosen model.
+  await say(panel, "Hello there.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toBeVisible();
 });
 
 /** Selects `text` inside `scope`, as a drag with the mouse would, and lets go. */

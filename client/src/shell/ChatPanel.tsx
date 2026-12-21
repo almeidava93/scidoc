@@ -5,11 +5,12 @@ import type { ChatSummary } from "../../../shared/chats.ts";
 import { whisperLanguage } from "../../../shared/speech.ts";
 import { countWords } from "../wordCount.ts";
 import {
-  acceptAISuggestion, connectionPrice, defaultAIConnection, drawAddition, formatCost, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
+  acceptAISuggestion, aiConnectionsChanged, connectionPrice, defaultAIConnection, drawAddition, formatCost, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
   type ModelPrice, showAISuggestion,
 } from "./aiCheck.ts";
 import { type AIChat, type ChatEdit, type ChatEstimate, type ChatMessage, chatAnswerTokens } from "./aiChat.ts";
 import { chatTitle } from "./chatHistory.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { Dictation, DictationError, type DictationState, dictationCall, formatSeconds, insertDictation } from "./dictation.ts";
 import { type ChatQuote, composeMessage, maxQuote, splitQuotes } from "./chatQuotes.ts";
 import { type ChatStarter, emptyStarters, manuscriptStarters, selectionStarters } from "./chatStarters.ts";
@@ -312,14 +313,26 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
 
   useEffect(() => { if (view === "chat") input.current?.focus(); }, [view]);
 
-  // The connection and its price, for the estimate.
+  // The connection and its price, for the estimate, again whenever the connections change.
   useEffect(() => {
-    const controller = new AbortController();
-    defaultAIConnection(controller.signal)
-      .then(async (connection) => setPrice({ name: connection.name, model: connection.model, price: await connectionPrice(connection),
-        caching: connection.provider === "anthropic" }))
-      .catch(() => { if (!controller.signal.aborted) setPrice(null); });
-    return () => controller.abort();
+    let controller = new AbortController();
+    const load = () => {
+      controller.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      defaultAIConnection(signal)
+        .then(async (connection) => {
+          const listed = await connectionPrice(connection);
+          if (!signal.aborted) setPrice({ name: connection.name, model: connection.model, price: listed, caching: connection.provider === "anthropic" });
+        })
+        .catch(() => { if (!signal.aborted) setPrice(null); });
+    };
+    load();
+    window.addEventListener(aiConnectionsChanged, load);
+    return () => {
+      window.removeEventListener(aiConnectionsChanged, load);
+      controller.abort();
+    };
   }, []);
 
   // Recounts a moment after the text changes, rather than on every keystroke.
@@ -660,7 +673,8 @@ export function ChatPanel({ editor, chat, language, onClose, onConnections, onUs
                         </>
                       : <span className="chat-dictation-text">{dictation.status}</span>}
                   </span>
-                : <span className="chat-model">{price ? price.model : price === null
+                : price ? <ModelPicker model={price.model} onConnections={onConnections} />
+                : <span className="chat-model">{price === null
                     ? <button type="button" className="link-button" onClick={onConnections}>Add an AI connection</button> : ""}</span>}
               {dictation
                 ? <button type="button" className="icon-button chat-icon-button" aria-label="Cancel dictation" title="Cancel (Esc)"

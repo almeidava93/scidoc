@@ -473,6 +473,9 @@ export function sectionAround(editor: Editor, position: number) {
   return { from, to, what };
 }
 
+/** Fired on the window when a connection is added, changed, removed or made the default. */
+export const aiConnectionsChanged = "scidoc:ai-connections-changed";
+
 /** The default connection, or an error asking for one. */
 export async function defaultAIConnection(signal?: AbortSignal) {
   const listing = await fetch("/api/ai/connections", { signal });

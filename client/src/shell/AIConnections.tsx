@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { aiConnectionsChanged } from "./aiCheck.ts";
 
 /**
  * AI → AI connections…: the providers, endpoints, and models SciDoc may send text to when the
@@ -81,6 +82,13 @@ export function AIConnectionsDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     call<Listing>("/api/ai/connections").then(setListing, (failure: Error) => setError(failure.message));
   }, []);
+  // What shows the default connection elsewhere, such as the chat, follows each change.
+  const loaded = useRef(false);
+  useEffect(() => {
+    if (!listing) return;
+    if (loaded.current) window.dispatchEvent(new Event(aiConnectionsChanged));
+    loaded.current = true;
+  }, [listing]);
 
   async function act(path: string, method: string) {
     setError("");

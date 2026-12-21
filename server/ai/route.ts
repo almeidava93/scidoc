@@ -5,7 +5,7 @@ import { dictationSettings, localModelId, speechCatalog } from "../../shared/spe
 import type { createWriteQueue } from "../write-queue.ts";
 import { agentRequest, chatStep } from "./chat.ts";
 import {
-  addConnection, changeConnection, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
+  addConnection, changeConnection, changeModel, connectionInput, describe as describeConnection, draft, loadSettings, makeDefault, NotFound,
   removeConnection, resolve, secretStoreName, updateSettings,
 } from "./connections.ts";
 import { listSpeechModels, speechCost, transcribe, transcribeRequest, transcribes } from "./speech.ts";
@@ -19,6 +19,7 @@ import { loadUsage, logUsage, priceUnpriced } from "./usage.ts";
  * /api/ai/connections        GET lists connections; POST adds one.
  * /api/ai/connections/:id    PUT changes one; DELETE removes it and its key.
  * /api/ai/connections/:id/default   POST makes it the default.
+ * /api/ai/connections/:id/models    GET the models it offers; /model POST { model } switches it to one.
  * /api/ai/models, /api/ai/test      POST a draft from the dialog (with connectionId when editing).
  * /api/ai/reply                     POST a comment thread and the text it is about; answers with a reply.
  * /api/ai/chat                      POST a conversation about the manuscript; answers with one step: text and
@@ -85,10 +86,19 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
         return send(201, { ...(await list()), id: added.id });
       }
 
-      const one = /^\/api\/ai\/connections\/([a-z0-9-]{1,40})(\/default)?$/u.exec(path);
+      const one = /^\/api\/ai\/connections\/([a-z0-9-]{1,40})(\/default|\/models|\/model)?$/u.exec(path);
       if (one) {
-        const [, id, isDefault] = one;
-        if (isDefault) {
+        const [, id, action] = one;
+        if (action === "/models") {
+          if (request.method !== "GET") return send(405, { error: "Use GET." });
+          const saved = (await loadSettings()).connections.find((connection) => connection.id === id);
+          if (!saved) throw new NotFound();
+          return send(200, { models: await listModels(resolve(saved)) });
+        }
+        if (action === "/model") {
+          if (request.method !== "POST") return send(405, { error: "Use POST." });
+          await changeModel(id, z.object({ model: z.string().trim().min(1).max(200) }).parse(await body()).model);
+        } else if (action) {
           if (request.method !== "POST") return send(405, { error: "Use POST." });
           await makeDefault(id);
         } else if (request.method === "PUT") {
@@ -247,6 +257,11 @@ export function aiRoute(origin: string, getWorkspace: () => string, enqueue: Ret
       }
       return send(404, { error: "Unknown AI route." });
     } catch (error) {
+      // A reply already under way cannot become an error reply; end it rather than bring the server down.
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
       if (error instanceof NotFound) return send(404, { error: error.message });
       if (error instanceof z.ZodError) return send(400, { error: error.issues[0]?.message ?? "Check the connection's settings." });
       if (error instanceof ProviderError) return send(502, { error: error.message });
