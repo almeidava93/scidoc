@@ -23,6 +23,8 @@ test("every toolbar tool can be reached at any window width", async ({ page }) =
     // The toolbar never scrolls sideways: what doesn't fit is under More tools.
     await expect.poll(() => toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await expect(page.getByRole("button", { name: "References", exact: true })).toBeInViewport();
+    // The button keeps its name; its style badge goes first when room is short.
+    await expect(page.getByRole("button", { name: "References", exact: true }).getByText("References", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Comments/u })).toBeInViewport();
     const more = toolbar.getByRole("button", { name: "More tools" });
     if (width === 1280) await expect(more).toHaveCount(0);
@@ -61,12 +63,38 @@ test("the drawer keeps the library and adding references apart", async ({ page }
   const row = library.getByRole("listitem").filter({ hasText: "Sampling Strategies" });
   await expect(row).toContainText("New");
   await expect(row).toContainText("Not cited");
+  // A row reads as authors, year and journal, not its citation key.
+  await expect(row).toContainText("Chen · 2021 · Example Journal of Measurement");
+  await expect(row).not.toContainText("chen2021");
+  // The citation being built shows by authors and year above its button, with the count.
   await library.getByRole("checkbox", { name: /Sampling Strategies/u }).check();
-  await library.getByRole("button", { name: "Insert citation" }).click();
+  await library.getByRole("checkbox", { name: /Comparing Repeated/u }).check();
+  const tray = library.getByRole("group", { name: /In the new citation/u });
+  await expect(tray.getByRole("listitem")).toHaveText(["Chen, 2021", "Silva, 2023"].map((name) => new RegExp(name, "u")));
+  await expect(tray).toBeInViewport();
+  await tray.getByRole("button", { name: "Remove Silva, 2023 from the citation" }).click();
+  await expect(library.getByRole("checkbox", { name: /Comparing Repeated/u })).not.toBeChecked();
+  await library.getByRole("checkbox", { name: /Comparing Repeated/u }).check();
+  await library.getByRole("button", { name: "Insert citation (2)" }).click();
+  await expect(page.locator("[data-citation]")).toHaveText("(Chen, 2021; Silva, 2023)");
+  // Editing a citation starts from what it cites, without the library's settings.
+  await page.locator("[data-citation]").getByRole("button").click();
+  await page.getByRole("button", { name: "Edit citation" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit citation" });
+  await expect(edit.getByRole("group", { name: /In this citation/u }).getByRole("listitem")).toHaveCount(2);
+  await expect(edit.getByLabel("Citation style")).toHaveCount(0);
+  await expect(edit.getByRole("checkbox", { name: /Sampling Strategies/u })).toHaveCount(0);
+  await edit.getByRole("button", { name: "Remove Silva, 2023 from the citation" }).click();
+  await edit.getByRole("button", { name: "Update citation" }).click();
   // Its citations are counted.
   const again = await openLibrary(page);
   await expect(again.getByRole("tab", { name: /^Library/u })).toHaveAttribute("aria-selected", "true");
   await expect(again.getByRole("listitem").filter({ hasText: "Sampling Strategies" })).toContainText("Cited once");
+  await expect(again.getByRole("listitem").filter({ hasText: "Comparing Repeated" })).toContainText("Not cited");
+  // Editing a reference hides the citing bar, so its own Save is the only action.
+  await again.getByRole("button", { name: /^Edit Sampling Strategies/u }).click();
+  await expect(again.getByRole("button", { name: "Insert citation" })).toHaveCount(0);
+  await again.getByRole("button", { name: "Cancel" }).click();
   // The citation style is chosen here, and shown on the References button.
   await again.getByLabel("Citation style").selectOption("vancouver");
   await expect(page.getByRole("button", { name: "References", exact: true })).toContainText("Vancouver");

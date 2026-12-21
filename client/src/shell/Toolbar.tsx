@@ -47,7 +47,7 @@ export function ToolButton({ icon, label, shortcut, active, disabled, onClick }:
 
 /**
  * Which of the toolbar's groups fit beside its pinned controls. When room runs short, the References button first
- * drops its word, keeping its icon and style; then groups go into the More menu, the least used first (`order`).
+ * drops its style badge, keeping its name; then groups go into the More menu, the least used first (`order`).
  * Each width is measured while it is on the toolbar and kept, so the fit follows the window.
  */
 function useFitting(ids: string[], order: string[]) {
@@ -63,13 +63,13 @@ function useFitting(ids: string[], order: string[]) {
       for (const group of element.querySelectorAll<HTMLElement>(".toolbar-groups > [data-group]")) {
         widths.current.set(group.dataset.group ?? "", group.getBoundingClientRect().width);
       }
-      const label = element.querySelector<HTMLElement>(".toolbar-pinned .toolbar-label");
+      const label = element.querySelector<HTMLElement>(".toolbar-pinned .toolbar-style");
       if (label && getComputedStyle(label).display !== "none") widths.current.set("label", label.getBoundingClientRect().width + 6);
       const style = getComputedStyle(element);
       const pinned = element.querySelector<HTMLElement>(".toolbar-pinned")?.getBoundingClientRect().width ?? 0;
       const [list, drop] = key.split("|").map((part) => part.split(" "));
       const width = (id: string) => widths.current.get(id) ?? 0;
-      // The room with the References button in full: its word is measured once, while it shows.
+      // The room with the References button in full: its badge is measured once, while it shows.
       let room = element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight) - 8
         - pinned - (fit.compact ? width("label") : 0);
       let used = list.reduce((sum, id) => sum + width(id), 0);

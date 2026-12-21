@@ -325,9 +325,9 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .toolbar-group { display: flex; align-items: center; gap: 0.1rem; flex: none; padding-inline: 0.25rem; }
 .toolbar-group + .toolbar-group { border-left: 1px solid var(--border-strong); }
 .toolbar-pinned { margin-left: auto; }
-.toolbar-compact .toolbar-label { display: none; }
-@media (max-width: 465px) { .toolbar-label { display: none; } }
 .toolbar-style { padding: 0 0.35rem; border-radius: 999px; background: var(--hover-strong); color: var(--muted); font-size: 0.7rem; font-weight: 600; }
+.toolbar-compact .toolbar-style { display: none; }
+@media (max-width: 465px) { .toolbar-style { display: none; } }
 .toolbar-more { position: relative; flex: none; }
 .toolbar-more-panel {
   position: absolute;
@@ -840,7 +840,8 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 
 .reference-header, .reference-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .reference-header h2 { margin: 0; }
-.reference-footer { position: sticky; bottom: -1.5rem; justify-content: flex-end; margin: 1rem -1.2rem -1.5rem; padding: 0.75rem 1.2rem; border-top: 1px solid var(--border); background: var(--surface); }
+.reference-footer { position: sticky; bottom: -1.5rem; display: grid; gap: 0.6rem; margin: 1rem -1.2rem -1.5rem; padding: 0.75rem 1.2rem; border-top: 1px solid var(--border); background: var(--surface); box-shadow: 0 -6px 16px rgb(0 0 0 / 5%); }
+.reference-footer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; }
 .reference-error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .reference-fields, .citation-selection { display: grid; gap: 0.75rem; margin: 1rem 0; }
 .reference-fields label, .pubmed-form label, .citation-locator label { display: grid; gap: 0.3rem; font-size: 0.875rem; color: var(--muted); }
@@ -860,7 +861,6 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .reference-tabs [role="tab"] { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.4rem 0.6rem; border: 0; border-radius: 8px; background: none; color: var(--muted); font-weight: 600; }
 .reference-tabs [role="tab"][aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 12%); }
 .reference-tab-count { padding: 0 0.4rem; border-radius: 999px; background: var(--hover-strong); font-size: 0.72rem; }
-.reference-tab-panel .reference-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 12rem); align-items: end; }
 .reference-new-tag { padding: 0 0.4rem; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.68rem; font-weight: 700; }
 .reference-results .reference-new { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .reference-empty { color: var(--muted); }
@@ -879,10 +879,15 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .reference-paste-list { max-height: 12rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .reference-paste-list li { padding-block: 0.35rem; border-bottom: 1px solid var(--border); }
 .reference-paste-list small { display: block; color: var(--muted); }
-@media (max-width: 465px) { .reference-tab-panel .reference-fields { grid-template-columns: minmax(0, 1fr); } }
+/* The manuscript's citation style, under the drawer's title. */
+.reference-style { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.35rem; font-size: 0.8rem; color: var(--muted); }
+.reference-style-select { padding: 0.15rem 0.3rem; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--accent-strong); font: inherit; font-weight: 600; cursor: pointer; }
+.reference-style-select:hover { border-color: var(--border); }
+.reference-hint { margin: 0; color: var(--muted); font-size: 0.8rem; }
 .reference-results { max-height: min(20rem, 40dvh); overflow: auto; padding: 0; margin: 0; list-style: none; }
 .reference-results li { border-bottom: 1px solid var(--border); }
-.reference-row > label { display: flex; flex: 1; min-width: 0; gap: 0.6rem; padding-block: 0.55rem; cursor: pointer; }
+.reference-row > label { display: flex; flex: 1; min-width: 0; gap: 0.6rem; padding-block: 0.45rem; cursor: pointer; }
+.reference-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 0.9rem; line-height: 1.3; }
 .reference-results small { display: block; margin-top: 0.15rem; color: var(--muted); }
 .reference-results small.preprint-published { color: var(--accent-strong); }
 .reference-results small.reference-cited { display: flex; align-items: center; gap: 0.4rem; }
@@ -892,7 +897,10 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .pubmed-form label { flex: 1; min-width: 0; }
 .pubmed-results li { display: flex; align-items: center; justify-content: space-between; padding-block: 0.45rem; gap: 0.5rem; }
 .pubmed-add { flex: none; }
-.citation-selection { padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; }
+.citation-selection { gap: 0.4rem; margin: 0; padding: 0; border: 0; }
+.citation-selection legend { display: flex; align-items: center; gap: 0.3rem; margin-bottom: 0.35rem; padding: 0; color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+/* The citation being built: one line per reference, its authors and year, then its locator. */
+.citation-tray { display: grid; gap: 0.3rem; max-height: min(12rem, 30dvh); overflow: auto; margin: 0; padding: 0; list-style: none; }
 .locator-help { position: relative; display: inline-flex; align-items: center; gap: 0.3rem; }
 .locator-help-button { display: grid; place-items: center; min-height: 1.75rem; min-width: 1.75rem; padding: 0; color: var(--accent); font-size: 1.05rem; }
 .locator-tip {
@@ -909,8 +917,11 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   font-size: 0.85rem;
   line-height: 1.45;
 }
-.citation-locator { display: grid; grid-template-columns: minmax(4rem, 1fr) minmax(5rem, 1fr) minmax(4rem, 1fr) auto; align-items: end; gap: 0.4rem; }
-.citation-locator > span { padding-block: 0.4rem; overflow-wrap: anywhere; }
+.citation-locator { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem 4.5rem auto; align-items: center; gap: 0.3rem; padding: 0.25rem 0.3rem 0.25rem 0.6rem; border-radius: 8px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.citation-tray-name { overflow: hidden; font-size: 0.85rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.citation-locator :is(input, select) { padding: 0.2rem 0.35rem; font-size: 0.8rem; }
+.citation-tray-remove { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.citation-tray-remove:hover { background: var(--hover-strong); color: var(--text); }
 
 /* Version history */
 
@@ -1211,8 +1222,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 }
 
 @media (max-width: 465px) {
-  .citation-locator { grid-template-columns: 1fr 1fr; }
-  .citation-locator button { justify-self: start; }
+  .citation-locator { grid-template-columns: minmax(0, 1fr) 3.8rem 3.8rem auto; }
 }
 
 /* Print: the page only */
@@ -1478,7 +1488,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .reference-editor-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.5rem; }
 .reference-editor textarea { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 .reference-editor textarea[name="csl"] { font: 0.8rem/1.4 ui-monospace, Consolas, monospace; }
-.reference-editor-actions { display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; }
+.reference-editor-actions { position: sticky; bottom: -1.5rem; display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; margin-inline: -0.65rem; padding: 0.6rem 0.65rem; border-top: 1px solid var(--border); background: var(--tint); }
 .reference-editor-actions .link-button { margin-inline-end: auto; }
 .reference-results:has(.reference-editor) { max-height: none; }
 .reference-editor-type { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
