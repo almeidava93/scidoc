@@ -18,6 +18,8 @@ const list = trimPriceList(raw);
 // One model per line keeps diffs readable when prices change.
 const lines = Object.entries(list.models).sort(([a], [b]) => a.localeCompare(b))
   .map(([name, prices]) => `    ${JSON.stringify(name)}: ${JSON.stringify(prices)}`);
+const speech = Object.entries(list.speech ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  .map(([name, prices]) => `    ${JSON.stringify(name)}: ${JSON.stringify(prices)}`);
 await writeFile(new URL("../server/ai/prices.json", import.meta.url),
-  `{\n  "version": 1,\n  "updated": ${JSON.stringify(list.updated)},\n  "models": {\n${lines.join(",\n")}\n  }\n}\n`);
-console.log(`Saved prices for ${lines.length} text models.`);
+  `{\n  "version": 1,\n  "updated": ${JSON.stringify(list.updated)},\n  "models": {\n${lines.join(",\n")}\n  },\n  "speech": {\n${speech.join(",\n")}\n  }\n}\n`);
+console.log(`Saved prices for ${lines.length} text models and ${speech.length} speech models.`);

@@ -638,6 +638,25 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .ai-prices-info { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.25rem 0.75rem; margin-top: 1rem; }
 .ai-prices-info .ai-result { grid-column: 1 / -1; margin: 0; }
 .ai-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; margin: 0.5rem 0 0; padding: 0; border: 0; }
+
+/* Dictation settings */
+.dictation-section { margin-top: 1.1rem; }
+.dictation-section h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+.dictation-section .ai-note { margin: 0; }
+.ai-dialog .dictation-choice { display: inline-flex; margin: 0; align-items: center; gap: 0.45rem; color: var(--text); font-size: 1rem; cursor: pointer; }
+.dictation-choice .dictation-radio { flex: none; width: auto; margin: 0; accent-color: var(--accent); }
+.dictation-progress { display: grid; grid-template-columns: 1fr; gap: 0.25rem; margin-top: 0.5rem; color: var(--text-soft); font-size: 0.85rem; }
+.dictation-progress progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
+.dictation-progress button { justify-self: start; }
+.dictation-add { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.5rem; margin-top: 0.75rem; }
+.dictation-add label, .dictation-model, .dictation-language { display: grid; gap: 0.25rem; font-size: 0.875rem; }
+.dictation-model select, .dictation-language select {
+  width: 100%; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit;
+}
+.dictation-add .ai-key-state { grid-column: 1 / -1; margin: 0; }
+.dictation-model { margin-top: 0.5rem; }
+.dictation-more { margin: 0.5rem 0 0; }
+.dictation-language + .ai-key-state { margin: 0.35rem 0 0; }
 .ai-prices legend { padding: 0; color: var(--muted); font-size: 0.875rem; }
 .ai-prices .ai-key-state { grid-column: 1 / -1; margin: 0 0 0.5rem; }
 .ai-usage-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: 88dvh; }
@@ -767,7 +786,17 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-box textarea { width: 100%; min-height: 1.6rem; max-height: 15rem; padding: 0.15rem 0; border: 0; background: none; color: var(--text); font: inherit; line-height: 1.5; resize: none; outline: none; }
 .chat-context { display: inline-flex; align-items: center; justify-self: start; gap: 0.3rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: var(--tint); color: var(--muted); font-size: 0.75rem; }
 .chat-box-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.chat-model { overflow: hidden; color: var(--muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.chat-model { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+/* Dictation: the microphone beside Send, and while it records, the time and a level meter in place of the model. */
+.chat-mic { flex: none; }
+.chat-dictation { display: flex; flex: 1; align-items: center; gap: 0.5rem; min-width: 0; color: var(--text-soft); font-size: 0.8rem; white-space: nowrap; }
+.chat-dictation-text { overflow: hidden; text-overflow: ellipsis; }
+.chat-dictation-dot { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--danger); animation: chat-dictation-pulse 1.2s ease-in-out infinite; }
+.chat-dictation-meter { flex: 1; max-width: 6rem; height: 0.3rem; overflow: hidden; border-radius: 999px; background: var(--hover-strong); }
+.chat-dictation-level { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 90ms linear; }
+.chat-dictation-done { background: var(--danger); }
+@keyframes chat-dictation-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .chat-dictation-dot { animation: none; } .chat-dictation-level { transition: none; } }
 .chat-send { display: grid; flex: none; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--surface); }
 .chat-send:disabled { background: var(--border-strong); color: var(--surface); opacity: 1; }
 .chat-footnote { margin: 0; color: var(--muted); font-size: 0.72rem; line-height: 1.35; text-align: center; }

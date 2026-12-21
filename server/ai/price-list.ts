@@ -24,6 +24,11 @@ export const priceList = z.strictObject({
   /** When the list was downloaded from LiteLLM. */
   updated: z.iso.datetime(),
   models: z.record(z.string().min(1).max(200), prices),
+  /**
+   * Speech-to-text models, for dictation: US dollars per minute of audio, or per million audio input tokens and
+   * per million output tokens. Lists saved before dictation have none.
+   */
+  speech: z.record(z.string().min(1).max(200), z.tuple([perMillion.nullable(), perMillion.nullable(), perMillion.nullable()])).optional(),
 });
 export type PriceList = z.infer<typeof priceList>;
 
@@ -32,25 +37,36 @@ const rawEntry = z.looseObject({
   input_cost_per_token: z.number().nonnegative().optional(),
   output_cost_per_token: z.number().nonnegative().optional(),
   cache_read_input_token_cost: z.number().nonnegative().nullable().optional(),
+  input_cost_per_second: z.number().nonnegative().optional(),
+  input_cost_per_audio_token: z.number().nonnegative().optional(),
 });
-/** Text models only: images, audio, embeddings and the like are priced differently. */
+/** Text models; images, audio, embeddings and the like are priced differently (speech is kept apart). */
 const textModes = new Set(["chat", "completion", "responses"]);
 
 /** Keeps the text models' token prices from LiteLLM's full list, per million tokens. */
 export function trimPriceList(raw: unknown, updated = new Date()): PriceList {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("The price list is not a JSON object.");
   const models: PriceList["models"] = {};
+  const speech: NonNullable<PriceList["speech"]> = {};
   // Rounding to a millionth of a dollar removes floating-point noise such as 2.0000000000000003.
   const million = (perToken: number) => Math.round(perToken * 1e12) / 1e6;
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
     const entry = rawEntry.safeParse(value);
-    if (!entry.success || name.length > 200 || !textModes.has(entry.data.mode ?? "")) continue;
+    if (!entry.success || name.length > 200) continue;
+    // Transcription models priced by the second, and models that take audio priced by the audio token.
+    const { input_cost_per_second: perSecond, input_cost_per_audio_token: perAudioToken } = entry.data;
+    if (entry.data.mode === "audio_transcription" && perSecond !== undefined) {
+      speech[name] = [Math.round(perSecond * 60 * 1e6) / 1e6, null, null];
+    } else if (perAudioToken !== undefined && ["audio_transcription", ...textModes].includes(entry.data.mode ?? "")) {
+      speech[name] = [null, million(perAudioToken), entry.data.output_cost_per_token === undefined ? null : million(entry.data.output_cost_per_token)];
+    }
+    if (!textModes.has(entry.data.mode ?? "")) continue;
     const { input_cost_per_token: input, output_cost_per_token: output, cache_read_input_token_cost: cached } = entry.data;
     if (input === undefined || output === undefined) continue;
     models[name] = [million(input), million(output), cached === undefined || cached === null ? null : million(cached)];
   }
   if (!Object.keys(models).length) throw new Error("The price list has no text models.");
-  return priceList.parse({ version: 1, updated: updated.toISOString(), models });
+  return priceList.parse({ version: 1, updated: updated.toISOString(), models, speech });
 }
 
 const bundledFile = new URL("./prices.json", import.meta.url);
@@ -109,6 +125,23 @@ export async function listPrice(provider: string, model: string) {
   for (const name of names) {
     const found = list.models[name];
     if (found) return { name, input: found[0], output: found[1], cachedInput: found[2] };
+  }
+  return null;
+}
+
+/**
+ * The list's price for a speech-to-text model: per minute of audio, or per million audio input tokens and per million
+ * output tokens. Names are tried as listPrice tries them.
+ */
+export async function listSpeechPrice(provider: string, model: string) {
+  const { list } = await currentPriceList();
+  // A list downloaded by an earlier SciDoc has no speech prices; the bundled one does.
+  const speech = list.speech ?? (await readList(bundledFile))?.speech;
+  const bare = model.replace(/^models\//u, "");
+  const names = [bare, ...(provider === "gemini" ? [`gemini/${bare}`] : []), ...(bare.includes("/") ? [bare.slice(bare.lastIndexOf("/") + 1)] : [])];
+  for (const name of names) {
+    const found = speech?.[name];
+    if (found) return { name, perMinute: found[0], audioInput: found[1], output: found[2] };
   }
   return null;
 }

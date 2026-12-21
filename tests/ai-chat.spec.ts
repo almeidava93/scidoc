@@ -750,7 +750,7 @@ test("starts a new chat from a suggestion, sends the selection with it, and is t
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByRole("menuitem", { name: "AI", exact: true }).click();
   await expect(page.getByRole("menu").getByRole("menuitemcheckbox")).toHaveText([/^Chat with AI/u]);
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^AI connections/u, /^AI usage in this document/u]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^AI connections/u, /^Dictation/u, /^AI usage in this document/u]);
   await page.keyboard.press("Escape");
 
   // Right-clicking selected text asks the chat about it, with the selection shown above the box.

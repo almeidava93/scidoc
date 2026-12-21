@@ -61,6 +61,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@huggingface/transformers": "4.3.2",
     "@playwright/test": "1.65.2",
     "@resvg/resvg-js": "2.6.2",
     "@types/node": "22.20.7",

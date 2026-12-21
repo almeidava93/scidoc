@@ -20,6 +20,7 @@ import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
 import { chatsRoute } from "./chats.ts";
 import { aiRoute } from "./ai/route.ts";
+import { attachLiveDictation } from "./ai/speech-live.ts";
 import { proofingRoute, stopLanguageTool } from "./languagetool.ts";
 import { proofingInstall } from "./proofing-install.ts";
 import { createWriteQueue } from "./write-queue.ts";
@@ -72,7 +73,10 @@ export async function startServer(options: {
     const handleChats = chatsRoute(() => workspacePath, origin, enqueue);
     const handleProofing = proofingRoute(origin);
     const handleAI = aiRoute(origin, () => workspacePath, enqueue);
-    const serve = await options.frontend(server, origin);
+    attachLiveDictation(server, origin, authorized, () => workspacePath, enqueue);
+    // The port is already open: handle requests now, or one that comes while the frontend starts would never be
+    // answered. Only those for the frontend wait for it.
+    const frontend = options.frontend(server, origin);
     server.on("request", (request, response) => {
       if (request.headers.host !== address || !authorized(request)) {
         response.writeHead(403).end("Use SciDoc's local address.");
@@ -169,9 +173,10 @@ export async function startServer(options: {
         return;
       }
 
-      serve(request, response);
+      frontend.then((serve) => serve(request, response), () => response.writeHead(503).end());
     });
 
+    await frontend;
     return {
       origin, workspace: () => workspacePath,
       async close() {

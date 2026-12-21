@@ -21,6 +21,8 @@ export default defineConfig({
       SCIDOC_AI_SECRET_STORE: "memory",
       // tests/ai-prices.spec.ts serves a fake price list here.
       SCIDOC_PRICE_LIST_URL: "http://127.0.0.1:4397/litellm.json",
+      // tests/dictation.spec.ts serves a fake Hugging Face here.
+      SCIDOC_HF_URL: "http://127.0.0.1:4398/hf",
     },
   },
 });
