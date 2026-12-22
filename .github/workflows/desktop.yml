@@ -36,6 +36,8 @@ jobs:
     env:
       SCIDOC_SKIP_TOOLS: '1'
       SCIDOC_SIGN: '0'
+      # SciDoc does not use onnxruntime-node; see ci.yml.
+      ONNXRUNTIME_NODE_INSTALL: skip
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
