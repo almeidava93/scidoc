@@ -49,7 +49,8 @@ try {
     dialog.showOpenDialog = async () => ({ filePaths: [filePath], canceled: false });
   }, path);
   await page.keyboard.press("ControlOrMeta+Shift+s");
-  await page.waitForFunction(async () => (await window.sciDoc.linkedName()) === "Test manuscript.scidoc", null, { timeout: 10000 });
+  // Not waitForFunction, which takes an async check's promise as true. The app links the file once it is written.
+  await expect.poll(() => page.evaluate(() => window.sciDoc.linkedName()), { timeout: 15000 }).toBe("Test manuscript.scidoc");
   await expect(page.locator(".draft-status")).toHaveText("All changes saved", { timeout: 15000 });
   assert(unzipSync(await readFile(path))["history/versions.bundle"]);
   const reopened = page.waitForEvent("load", { timeout: 10000 });
