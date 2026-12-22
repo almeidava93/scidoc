@@ -27,6 +27,8 @@ export const maxParagraphsRead = 200;
 export const maxReferencesListed = 100;
 /** Most abstracts get_abstracts reads at once. */
 export const maxAbstractsRead = 10;
+/** Most references suggest_references proposes at once. */
+export const maxReferencesSuggested = 10;
 /** Reads the reference notes: only offered when the author allows it. */
 export const notesTool = "read_reference_notes";
 /** Most places search_text lists. */
@@ -57,8 +59,15 @@ export const agentTools: ToolDefinition[] = [
       query: text("Words to find in the title, authors, year, journal, key and any stored abstract, such as \"smith 2024\" or \"sleep older adults memory\"; or a DOI or PMID. Leave empty for the whole library."),
       from: integer(`Optional: the number of the first reference to show, when there are more than the ${maxReferencesListed} listed at once. 1 when left out.`),
     }, []) },
-  { name: "get_abstracts", description: `Read the abstracts of references in the library, looked up in PubMed or by DOI when the library has none. Use it to check whether a reference supports what the text says of it. An abstract is a summary: when it does not settle a claim, say that the full paper must be checked. At most ${maxAbstractsRead} at once.`,
-    parameters: object({ ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: maxAbstractsRead, description: "The references' ids, as get_references gives them in brackets." } }) },
+  { name: "get_abstracts", description: `Read the abstracts of references in the library, or of papers search_pubmed found, looked up in PubMed or by DOI when the library has none. Use it to check whether a reference supports what the text says of it. An abstract is a summary: when it does not settle a claim, say that the full paper must be checked. At most ${maxAbstractsRead} at once.`,
+    parameters: object({ ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: maxAbstractsRead, description: "The ids, as get_references and search_pubmed give them in brackets, such as pmid:12345678." } }) },
+  { name: "search_pubmed", description: "Search PubMed for papers, such as to find evidence for a claim that has no citation. Gives the ten most relevant with authors, year, title and journal, and says which are already in the library. PubMed covers medicine and the life sciences, not every field. The query goes to PubMed, so use topic words, never sentences from the manuscript or its unpublished results.",
+    parameters: object({ query: text("Topic words, with PubMed's syntax if useful, such as \"sleep duration AND cognitive decline AND cohort\" or \"smith a[au] 2021[dp] sleep\"; or a PMID.") }) },
+  { name: "suggest_references", description: `Suggest papers from PubMed for the author to add to the reference library. They show as cards the author adds or ignores; nothing is added until then, and a paper cannot be cited before it is in the library. Read a paper's abstract before suggesting it. At most ${maxReferencesSuggested} at once.`,
+    parameters: object({ references: { type: "array", minItems: 1, maxItems: maxReferencesSuggested, items: object({
+      id: text("The paper's id from search_pubmed, such as pmid:12345678."),
+      reason: text("Why it belongs in this paper, in a short sentence: which claim or section it is for."),
+    }) } }) },
   { name: notesTool, description: "Read the author's own notes on their references: what they thought of each paper and what it is for. The notes are private working notes, never part of the manuscript: don't quote them as findings, and check a claim against the abstract or the paper.",
     parameters: object({ query: text("Words to find in the notes and their references, best match first. Leave empty to read every note, the most recently edited first.") }, []) },
   { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",

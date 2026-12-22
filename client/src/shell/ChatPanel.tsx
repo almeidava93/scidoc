@@ -3,12 +3,14 @@ import { useEditorState } from "@tiptap/react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatSummary } from "../../../shared/chats.ts";
 import { whisperLanguage } from "../../../shared/speech.ts";
+import type { Reference } from "../../../shared/manuscript.ts";
+import { referenceByline, referenceInfo } from "../references.ts";
 import { countWords } from "../wordCount.ts";
 import {
   acceptAISuggestion, aiConnectionsChanged, connectionPrice, defaultAIConnection, drawAddition, formatCost, ignoreAISuggestion, type ListedSuggestion, listAISuggestions,
   type ModelPrice, showAISuggestion,
 } from "./aiCheck.ts";
-import { type AIChat, type ChatEdit, type ChatEstimate, type ChatMessage, chatAnswerTokens } from "./aiChat.ts";
+import { type AIChat, type ChatEdit, type ChatEstimate, type ChatMessage, type ChatReference, chatAnswerTokens, referenceStatus } from "./aiChat.ts";
 import { chatTitle } from "./chatHistory.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { Dictation, DictationError, type DictationState, dictationCall, formatSeconds, insertDictation } from "./dictation.ts";
@@ -110,12 +112,42 @@ function stepsSummary(done: string[]) {
   return parts.join(", ");
 }
 
-function Answer({ editor, chat, message, suggestions }: {
+/** Papers an answer suggests for the library. Nothing is added until the author does. */
+function SuggestedReferences({ chat, message, suggested, library, onAdd }: {
+  chat: AIChat; message: ChatMessage; suggested: ChatReference[]; library: Reference[]; onAdd: (references: Reference[]) => void;
+}) {
+  const waiting = suggested.filter((entry) => referenceStatus(entry, library) === "waiting");
+  return <>
+    <ul className="chat-edits" aria-label="Suggested references">
+      {suggested.map((entry) => {
+        const { reference, reason } = entry;
+        const { title } = referenceInfo(reference);
+        const status = referenceStatus(entry, library);
+        return <li key={reference.id} className={`chat-edit${status === "waiting" ? "" : ` chat-edit-${status === "added" ? "accepted" : "ignored"}`}`} aria-label={`Suggested reference: ${title}`}>
+          <strong className="chat-reference-title">{title}</strong>
+          <span className="chat-reference-byline">{referenceByline(reference)}{typeof reference.URL === "string" && <>{" · "}
+            <a href={reference.URL} target="_blank" rel="noreferrer">PubMed</a></>}</span>
+          {reason && <span className="chat-reference-reason">{reason}</span>}
+          {status === "waiting" ? <div className="ai-suggestion-buttons">
+            <button type="button" className="chat-accept" onClick={() => onAdd([reference])}>Add to library</button>
+            <button type="button" disabled={Boolean(chat.busy)} onClick={() => chat.ignoreReference(message, reference.id)}>Ignore</button>
+          </div> : <span className="chat-edit-status">{status === "added" ? "In your library" : "Ignored"}</span>}
+        </li>;
+      })}
+    </ul>
+    {waiting.length > 1 && <div className="ai-suggestion-buttons chat-edits-all">
+      <button type="button" className="chat-accept" onClick={() => onAdd(waiting.map(({ reference }) => reference))}>Add all {waiting.length} to library</button>
+    </div>}
+  </>;
+}
+
+function Answer({ editor, chat, message, suggestions, library, onAddReferences }: {
   editor: Editor; chat: AIChat; message: ChatMessage; suggestions: Map<string, ListedSuggestion>;
+  library: Reference[]; onAddReferences: (references: Reference[]) => void;
 }) {
   const [copied, setCopied] = useState(false);
   // Edits show as cards; reading and commenting are listed once each, quietly, above the answer.
-  const done = [...new Set((message.actions ?? []).filter((action) => !action.startsWith("Suggested edit")))];
+  const done = [...new Set((message.actions ?? []).filter((action) => !/^Suggested (?:edit|a? ?reference)/u.test(action)))];
   const waiting = message.edits?.filter((edit) => edit.status === "proposed" && suggestions.has(edit.id)).length ?? 0;
   return (
     <li className="chat-message chat-answer" aria-label="AI answer">
@@ -134,6 +166,7 @@ function Answer({ editor, chat, message, suggestions }: {
           <button type="button" onClick={() => chat.ignoreAll(message)}>Ignore all</button>
         </div>}
       </>}
+      {message.references && <SuggestedReferences chat={chat} message={message} suggested={message.references} library={library} onAdd={onAddReferences} />}
       {message.dropped ? <p className="chat-note">
         {message.dropped} more suggested edit{message.dropped === 1 ? " was" : "s were"} left out: the text {message.dropped === 1 ? "it quotes is" : "they quote is"} not in the manuscript, or {message.dropped === 1 ? "it repeats" : "they repeat"} another edit.
       </p> : null}
@@ -272,12 +305,14 @@ function where(editor: Editor) {
 /** What a shortcut asks of the chat: to put the cursor in the message box, or to start or end dictation. */
 export type ChatRequest = "focus" | "dictate";
 
-export function ChatPanel({ editor, chat, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation, notesShared, onNotesShared }: {
+export function ChatPanel({ editor, chat, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation, references, onAddReferences, notesShared, onNotesShared }: {
   editor: Editor; chat: AIChat;
   /** The manuscript's language tag, which dictation follows unless its settings say otherwise. */
   language: string;
   request: ChatRequest | null; onRequestDone: () => void;
   onClose: () => void; onConnections: () => void; onUsage: () => void; onDictation: () => void;
+  /** The library, and adding the papers the chat suggests to it. */
+  references: Reference[]; onAddReferences: (references: Reference[]) => void;
   /** Whether the model may read the reference notes of this document. */
   notesShared: boolean; onNotesShared: (shared: boolean) => void;
 }) {
@@ -661,7 +696,8 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
           <ol ref={list} className="chat-messages" aria-label="Conversation" aria-live="polite">
             {chat.messages.map((message) => message.role === "user"
               ? <li key={message.id} className="chat-message chat-question" aria-label="Your message"><Question content={message.content} /></li>
-              : <Answer key={message.id} editor={editor} chat={chat} message={message} suggestions={suggestions} />)}
+              : <Answer key={message.id} editor={editor} chat={chat} message={message} suggestions={suggestions}
+                  library={references} onAddReferences={onAddReferences} />)}
             {chat.busy && <li className="chat-message chat-thinking" role="status">
               <span className="chat-dots" aria-hidden="true"><span className="chat-dot" /><span className="chat-dot" /><span className="chat-dot" /></span>
               <span>{chat.busy} is answering…{chat.activity && <span className="chat-activity">{chat.activity}</span>}</span>

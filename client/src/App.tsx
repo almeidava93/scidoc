@@ -1155,7 +1155,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onClose={() => setPanel(null)} />}
       {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
         onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
-        onDictation={() => setShowDictation(true)} notesShared={notesShared} onNotesShared={shareNotes} />}
+        onDictation={() => setShowDictation(true)} references={references} onAddReferences={addReferences}
+        notesShared={notesShared} onNotesShared={shareNotes} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {writing && showFigure && <FigureDialog editor={writing} onClose={() => setShowFigure(false)} />}
       {writing && showLink && <LinkDialog editor={writing} onClose={() => setShowLink(false)} />}

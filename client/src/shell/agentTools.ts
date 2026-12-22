@@ -10,7 +10,7 @@ import { citationTexts } from "../citation-preview.ts";
 import { buildIndex, countWords, pastedIdentifier, rankedSearch } from "../ranked-search.ts";
 import type { ReferenceNote } from "../../../shared/reference-notes.ts";
 import { indexNotes, searchNotes } from "../note-search.ts";
-import { referenceInfo, searchReferences, storedDoi, storedPmid } from "../references.ts";
+import { duplicateReference, referenceInfo, searchReferences, storedDoi, storedPmid } from "../references.ts";
 import { getTargets } from "../structure.ts";
 import { sectionAround } from "./aiCheck.ts";
 import { anchorRange, type ReadableSegment, readableSegments, readableText } from "./aiReview.ts";
@@ -391,12 +391,15 @@ function storedAbstract(reference: Reference) {
 }
 
 /** The abstracts of references, by id: the library's own, or looked up in PubMed or by DOI. */
-export async function readAbstracts(library: Reference[], ids: unknown, signal: AbortSignal) {
+export async function readAbstracts(library: Reference[], found: Map<string, Reference>, ids: unknown, signal: AbortSignal) {
   const wanted = [...new Set((Array.isArray(ids) ? ids : [ids]).filter((id) => typeof id === "string").map((id) => id.trim().replace(/^\[?@?|\]$/gu, "")))]
     .filter(Boolean).slice(0, maxAbstractsRead);
   const read = await Promise.all(wanted.map(async (id) => {
-    const reference = library.find((entry) => entry.id === id);
-    if (!reference) return `[${id}] There is no reference with this id. Take ids from get_references.`;
+    const pubmed = /^pmid:\s*([1-9]\d{0,11})$/iu.exec(id)?.[1];
+    // A paper search_pubmed found needn't be in the library.
+    const reference = library.find((entry) => entry.id === id) ?? found.get(id)
+      ?? (pubmed ? { id, type: "article-journal", title: "A paper in PubMed", PMID: pubmed } : undefined);
+    if (!reference) return `[${id}] There is no reference with this id. Take ids from get_references or search_pubmed.`;
     const heading = `[${id}] ${authorsOf(reference)} (${yearOf(reference)}). ${String(reference.title ?? "(untitled)")}`;
     const stored = storedAbstract(reference);
     if (stored) return `${heading}\nAbstract, from the library: ${stored}`;
@@ -405,15 +408,36 @@ export async function readAbstracts(library: Reference[], ids: unknown, signal: 
     if (!pmid && !doi) return `${heading}\nNo abstract: the library has none, and no PMID or DOI to look it up by.`;
     try {
       const response = await fetch(`/api/references/abstract?${new URLSearchParams({ ...(pmid && { pmid }), ...(doi && { doi }) })}`, { signal });
-      const found = await response.json() as { abstract?: string | null; source?: string; error?: string };
-      if (!response.ok) return `${heading}\nNo abstract: ${found.error ?? "it could not be looked up."}`;
-      return found.abstract ? `${heading}\nAbstract, from ${found.source}: ${found.abstract}` : `${heading}\nNo abstract was found for it in PubMed or by its DOI.`;
+      const answer = await response.json() as { abstract?: string | null; source?: string; error?: string };
+      if (!response.ok) return `${heading}\nNo abstract: ${answer.error ?? "it could not be looked up."}`;
+      return answer.abstract ? `${heading}\nAbstract, from ${answer.source}: ${answer.abstract}` : `${heading}\nNo abstract was found for it in PubMed or by its DOI.`;
     } catch (error) {
       if (signal.aborted) throw error;
       return `${heading}\nNo abstract: it could not be looked up.`;
     }
   }));
   return { count: wanted.length, text: read.join("\n\n") || "Give the ids of the references whose abstracts you want, as get_references gives them." };
+}
+
+/** Papers in PubMed for a search, or for one PMID. */
+export async function pubmedReferences(query: string, signal: AbortSignal): Promise<Reference[] | { problem: string }> {
+  try {
+    const response = await fetch(`/api/references/pubmed?${new URLSearchParams({ q: query })}`, { signal });
+    const answer = await response.json() as { references?: Reference[]; error?: string };
+    return response.ok && answer.references ? answer.references : { problem: answer.error ?? "PubMed could not be searched." };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return { problem: "PubMed could not be reached." };
+  }
+}
+
+/** What a PubMed search found, as the model reads it. */
+export function describePapers(papers: Reference[], library: Reference[], query: string) {
+  if (!papers.length) return `PubMed has no papers for ${quoted(query)}. Try fewer or other words.`;
+  return [`${papers.length} papers in PubMed for ${quoted(query)}, the most relevant first:`, ...papers.map((paper) => {
+    const known = duplicateReference(library, paper);
+    return `- [${paper.id}] ${authorsOf(paper)} (${yearOf(paper)}). ${String(paper.title ?? "(untitled)")}${paper["container-title"] ? ` In: ${String(paper["container-title"])}.` : ""}${known ? ` Already in the library as [${known.id}].` : ""}`;
+  })].join("\n");
 }
 
 export type SharedNote = { note: ReferenceNote; reference: Reference; inLibrary: boolean };

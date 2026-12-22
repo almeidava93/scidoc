@@ -156,6 +156,17 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
     return afterTools ? { text: "The abstract supports it.", calls: [] } : { text: "", calls: [
       { name: "get_abstracts", input: { ids: ["zylberfeld2021", "[@stored]", "bare", "nobody"] } as unknown as Record<string, string> }] };
   }
+  if (latest.startsWith("Find evidence.")) {
+    if (!results.length) return { text: "", calls: [{ name: "search_pubmed", input: { query: "measurement drift cohort" } }] };
+    if (results.length === 1) return { text: "", calls: [{ name: "get_abstracts", input: { ids: ["pmid:111"] } as unknown as Record<string, string> }] };
+    if (results.length === 2) {
+      return { text: "", calls: [{ name: "suggest_references", input: { references: [
+        { id: "pmid:111", reason: "Supports the drift claim." }, { id: "pmid:222", reason: "A second cohort." }, { id: "pmid:333", reason: "Known." },
+        { id: "pmid:999", reason: "Made up." }, { id: "smith2020", reason: "Made up." }, { id: "pmid:111", reason: "Again." },
+      ] } as unknown as Record<string, string> }] };
+    }
+    return { text: "Two papers fit.", calls: [] };
+  }
   if (latest.startsWith("Use my notes.")) {
     return afterTools ? { text: "Used your notes.", calls: [] } : { text: "", calls: [{ name: "read_reference_notes", input: {} }, { name: "read_reference_notes", input: { query: "lisbon" } }] };
   }
@@ -763,6 +774,65 @@ test("reads the abstracts of references, from the library or looked up", async (
   expect(results).toContain("[nobody] There is no reference with this id.");
   // Only what the library doesn't have is looked up.
   expect(asked).toEqual(["?pmid=123456&doi=10.1000%2Fdrift"]);
+});
+
+test("finds papers in PubMed and suggests them for the library, which only the author adds to", async ({ page, request }) => {
+  const paper = (pmid: string, title: string) => ({ id: `pmid:${pmid}`, type: "article-journal", PMID: pmid, title, URL: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+    author: [{ family: "Okafor", given: "N." }], issued: { "date-parts": [[2022]] }, "container-title": "J Drift" });
+  const searches: string[] = [];
+  await page.route("**/api/references/pubmed?**", (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+    searches.push(query);
+    return route.fulfill({ json: { references: query.startsWith("pmid:") ? [] : [paper("111", "Drift in cohorts"), paper("222", "More drift"), paper("333", "A secret reference title")] } });
+  });
+  await page.route("**/api/references/abstract?**", (route) => route.fulfill({ json: { abstract: "Drift is common.", source: "PubMed" } }));
+  const panel = await open(page, request, undefined, undefined, (snapshot) => { Object.assign(snapshot.references[0], { PMID: "333" }); });
+  await say(panel, "Find evidence.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" }).first();
+  await expect(answer).toContainText("Two papers fit.");
+  await expect(answer.getByRole("list", { name: "What it did" })).toContainText("Searched PubMed for “measurement drift cohort”");
+  const results = requests.map(({ messages }) => messages.at(-1)?.content ?? "");
+  expect(results[1]).toContain("- [pmid:111] Okafor (2022). Drift in cohorts In: J Drift.");
+  expect(results[1]).toContain("Already in the library as [zylberfeld2021].");
+  expect(results[2]).toContain("[pmid:111] Okafor (2022). Drift in cohorts\nAbstract, from PubMed: Drift is common.");
+  // Only papers PubMed has, once, and not one already in the library.
+  expect(results[3]).toContain("- [pmid:333] Not suggested: it is already in the library. Cite it as [@zylberfeld2021].");
+  expect(results[3]).toContain("- [pmid:999] Not suggested: PubMed has no such paper.");
+  expect(results[3]).toContain("- [smith2020] Not suggested: give an id from search_pubmed");
+  expect(results[3]).toContain("- [pmid:111] Already suggested in this answer.");
+  expect(searches).toEqual(["measurement drift cohort", "pmid:999"]);
+
+  const cards = answer.getByRole("list", { name: "Suggested references" }).getByRole("listitem");
+  await expect(cards).toHaveCount(2);
+  const library = async () => ((await (await request.get("/api/manuscript")).json()).references as { id: string }[]).map(({ id }) => id);
+  expect(await library()).toEqual(["zylberfeld2021"]);
+  await expect(cards.first()).toContainText("Supports the drift claim.");
+  await expect(cards.first().getByRole("link", { name: "PubMed" })).toHaveAttribute("href", "https://pubmed.ncbi.nlm.nih.gov/111/");
+  await cards.first().getByRole("button", { name: "Add to library" }).click();
+  await expect(cards.first()).toContainText("In your library");
+  await cards.last().getByRole("button", { name: "Ignore" }).click();
+  await expect(cards.last()).toContainText("Ignored");
+  await expect.poll(library).toEqual(["zylberfeld2021", "pmid:111"]);
+
+  // The next message says what became of them, once.
+  await say(panel, "Thanks.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+  const told = requests.at(-1)?.messages.at(-1)?.content ?? "";
+  expect(told).toContain("- [pmid:111] “Drift in cohorts”: in the library now. Cite it as [@pmid:111].");
+  expect(told).toContain("- [pmid:222] “More drift”: ignored.");
+  await say(panel, "Thanks again.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks again.");
+  expect(requests.at(-1)?.messages.at(-1)?.content).not.toContain("references you suggested");
+
+  // Reopened from the history, the cards still say what became of them.
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Manuscript" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Alt+j");
+  await panel.getByRole("button", { name: "History" }).click();
+  await panel.getByRole("button", { name: /^Find evidence/u }).click();
+  await expect(cards.first()).toContainText("In your library");
+  await expect(cards.last()).toContainText("Ignored");
 });
 
 test("reads the reference notes only while the author allows it", async ({ page, request }) => {
