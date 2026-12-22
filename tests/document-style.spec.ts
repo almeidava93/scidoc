@@ -1,0 +1,127 @@
+import { spawnSync } from "node:child_process";
+import { rm } from "node:fs/promises";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
+import { type DocumentStyle, documentStyleSchema, houseStyle, presetOf, stylePresets } from "../shared/document-style.ts";
+import { newManuscript } from "../shared/manuscript.ts";
+import { toolCommand } from "../server/tools.ts";
+
+const profiles = ".scidoc/test-workspace/profiles.json";
+const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0 || Boolean(process.env.SCIDOC_TEST_EXPORTS);
+const tectonicAvailable = spawnSync(toolCommand("tectonic"), ["--version"]).status === 0;
+const custom: DocumentStyle = { bodyFont: "times", headingFont: "arial", fontSize: 12, lineSpacing: 1.5, paper: "letter", margin: 3,
+  headingColor: "#aa2200", subheadingColor: "#112233", linkColor: "#0044cc", tableHeaderColor: "#ffeecc" };
+
+async function saveManuscript(request: APIRequestContext) {
+  const snapshot = newManuscript();
+  snapshot.metadata.title = "Styled paper";
+  snapshot.document = { type: "doc", content: [
+    { type: "heading", attrs: { id: "sec-methods", level: 1 }, content: [{ type: "text", text: "Methods" }] },
+    { type: "paragraph", content: [{ type: "text", text: "We measured twice." }] },
+  ] };
+  const current = await request.get("/api/manuscript");
+  const saved = await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: snapshot });
+  expect(saved.ok(), await saved.text()).toBe(true);
+}
+
+async function saveStyle(request: APIRequestContext, style: unknown) {
+  const current = await request.get("/api/profiles");
+  return request.put("/api/profiles", { headers: { "If-Match": current.headers().etag },
+    data: { selected: "default", profiles: [{ id: "default", name: "Default", settings: { style } }] } });
+}
+
+async function openProfiles(page: Page) {
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Journal profiles" }).click();
+  return page.getByRole("dialog", { name: "Journal profiles" });
+}
+
+test.beforeEach(async ({ request }) => {
+  await rm(profiles, { force: true });
+  await saveManuscript(request);
+});
+test.afterEach(() => rm(profiles, { force: true }));
+
+test("built-in styles are valid and recognized", () => {
+  expect(documentStyleSchema.parse(houseStyle)).toEqual(houseStyle);
+  for (const preset of stylePresets) {
+    expect(documentStyleSchema.parse(preset.style)).toEqual(preset.style);
+    expect(presetOf(preset.style)?.id).toBe(preset.id);
+  }
+  expect(presetOf(custom)).toBeUndefined();
+});
+
+test("refuses styles that could not be exported", async ({ request }) => {
+  for (const wrong of [{ fontSize: 13 }, { headingColor: "red" }, { headingColor: "#aa2200}\\input{x" }, { bodyFont: "Comic Sans" }, { margin: 0 }, { extra: 1 }]) {
+    expect((await saveStyle(request, { ...custom, ...wrong })).status(), JSON.stringify(wrong)).toBe(422);
+  }
+});
+
+test("previews a style in the editor, drops it on Cancel, and keeps it once saved", async ({ page }) => {
+  await page.goto("/");
+  const paper = page.locator("article.page");
+  const body = page.locator(".paper .tiptap");
+  const heading = body.locator("h1");
+  await expect(heading).toContainText("Methods");
+  await expect(paper).not.toHaveClass(/styled/u);
+  const standard = await body.evaluate((element) => getComputedStyle(element).font);
+
+  let dialog = await openProfiles(page);
+  await expect(dialog.getByRole("combobox", { name: "Style", exact: true })).toHaveValue("standard");
+  await dialog.getByRole("combobox", { name: "Style", exact: true }).selectOption({ label: "Double-spaced submission" });
+  await expect(body).toHaveCSS("font-family", /Times New Roman/u);
+  await expect(body).toHaveCSS("font-size", "16px");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(paper).not.toHaveClass(/styled/u);
+  expect(await body.evaluate((element) => getComputedStyle(element).font)).toBe(standard);
+
+  dialog = await openProfiles(page);
+  await dialog.getByLabel("Body font").selectOption("arial");
+  await dialog.getByLabel("Main headings").fill("#aa2200");
+  await expect(dialog.getByRole("combobox", { name: "Style", exact: true })).toHaveValue("custom");
+  await dialog.getByRole("button", { name: "Save profiles" }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(body).toHaveCSS("font-family", /Arial/u);
+  await expect(heading).toHaveCSS("color", "rgb(170, 34, 0)");
+});
+
+test("applies the style to Word, LaTeX, and PDF", async ({ request }) => {
+  test.skip(!pandocAvailable, "Requires Pandoc.");
+  test.setTimeout(120_000);
+  expect((await saveStyle(request, custom)).ok()).toBe(true);
+  const word = await request.post("/api/export?format=docx");
+  expect(word.ok(), word.ok() ? undefined : await word.text()).toBe(true);
+  const docx = unzipSync(await word.body());
+  const document = strFromU8(docx["word/document.xml"]);
+  expect(document).toMatch(/<w:pgSz\b(?=[^>]*w:w="12240")(?=[^>]*w:h="15840")/u);
+  expect(document).toMatch(/<w:pgMar\b(?=[^>]*w:left="1701")(?=[^>]*w:top="1701")/u);
+  const styles = strFromU8(docx["word/styles.xml"]);
+  expect(styles).toMatch(/<w:rPrDefault>[\s\S]*?w:ascii="Times New Roman"[\s\S]*?<w:sz w:val="24" \/>[\s\S]*?<\/w:rPrDefault>/u);
+  expect(styles).toContain('w:line="360"');
+  expect(styles).toMatch(/w:styleId="Heading1">[\s\S]*?w:ascii="Arial"[\s\S]*?<w:sz w:val="28" \/>[\s\S]*?<w:color w:val="AA2200" \/>/u);
+  expect(styles).toMatch(/w:styleId="Hyperlink">[\s\S]*?<w:color w:val="0044CC" \/>/u);
+  expect(styles).toContain('w:fill="FFEECC"');
+
+  const latex = await request.post("/api/export?format=latex");
+  expect(latex.ok(), latex.ok() ? undefined : await latex.text()).toBe(true);
+  const source = strFromU8(unzipSync(await latex.body())["main.tex"]);
+  for (const part of ["12pt", "letterpaper", "margin=3cm", "\\setstretch{1.5}", "\\setmainfont{texgyretermes}", "\\setsansfont{texgyreheros}",
+    "\\definecolor{scidocaccent}{HTML}{AA2200}", "\\definecolor{scidoclink}{HTML}{0044CC}"]) expect(source).toContain(part);
+
+  if (!tectonicAvailable) return;
+  const pdf = await request.post("/api/export?format=pdf");
+  expect(pdf.ok(), pdf.ok() ? undefined : await pdf.text()).toBe(true);
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+});
+
+test("marks project files that hold a style, so older builds ask for an update", async ({ request }) => {
+  const version = async () => {
+    const archive = await request.post("/api/project?save=1");
+    expect(archive.ok(), archive.ok() ? undefined : await archive.text()).toBe(true);
+    return JSON.parse(strFromU8(unzipSync(await archive.body())["manifest.json"])).version;
+  };
+  expect(await version()).toBeLessThan(3);
+  expect((await saveStyle(request, custom)).ok()).toBe(true);
+  expect(await version()).toBe(3);
+});

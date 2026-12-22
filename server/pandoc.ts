@@ -4,7 +4,8 @@ import { TableMap } from "@tiptap/pm/tables";
 import { type CitationItem, manuscriptDocument, type ManuscriptSnapshot, numberAffiliations, affiliationMarks } from "../shared/manuscript.ts";
 import { collectTargets, targetAnchor } from "../shared/structure.ts";
 import { columnShares } from "../shared/tables.ts";
-import { latexHousePreamble, latexHouseVariables } from "./house-style.ts";
+import type { DocumentStyle } from "../shared/document-style.ts";
+import { latexStylePreamble, latexStyleVariables } from "./house-style.ts";
 
 type PandocNode = { t: string; c?: unknown };
 const node = (t: string, c?: unknown): PandocNode => c === undefined ? { t } : { t, c };
@@ -70,8 +71,8 @@ function styleRun(content: PandocNode[], look: RunLook, format: "latex" | "docx"
 
 export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], numberCaptions: boolean,
   citationKey: (referenceId: string) => string = (referenceId) => referenceId, format: "latex" | "docx" = numberCaptions ? "docx" : "latex",
-  /** Use SciDoc's house style, for LaTeX when the profile has no template of its own. */
-  house = false,
+  /** The document style, for LaTeX when the profile has no template of its own. */
+  style?: DocumentStyle,
   /** Pandoc's citeproc renders the references; otherwise BibLaTeX or natbib print them from references.bib. */
   citeproc = true) {
   const document = manuscriptDocument(snapshot.document);
@@ -215,7 +216,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         }
         rule = ranges.join("");
       }
-      // The house style shades header rows; a journal's template may not load what that needs.
+      // A document style shades header rows; a journal's template may not load what that needs.
       const shade = index < header ? [raw("\\ifdefined\\scidoctableheader\\scidoctableheader\\fi ")] : [];
       return [...shade, ...content, raw(` \\tabularnewline ${rule}\n`)];
     }
@@ -338,9 +339,9 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     const marks = marksOf(author);
     return [...(index ? [node("Str", ","), node("Space")] : []), ...nameOf(author), ...(marks ? [node("Superscript", [node("Str", marks)])] : [])];
   });
-  // The house style sets its own journal-style title block at the start of the document.
-  const latexHouse = format === "latex" && house;
-  const titleBlock = latexHouse ? [
+  // A document style sets its own journal-style title block at the start of the document.
+  const latexStyle = format === "latex" ? style : undefined;
+  const titleBlock = latexStyle ? [
     ...(title ? [node("Plain", [raw("\\scidoctitle{"), ...text(title), raw("}")])] : []),
     ...(authors.length ? [rawBlock("\\begin{scidocauthors}"), node("Plain", authors.flatMap((author, index) => {
       const marks = marksOf(author);
@@ -359,18 +360,18 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     ...(abstractBlocks.length ? [rawBlock("\\begin{scidocabstract}"), ...abstractBlocks, rawBlock("\\end{scidocabstract}")] : []),
   ] : [];
   const metaString = (value: string) => node("MetaString", value);
-  const houseVariables = latexHouse ? Object.fromEntries(Object.entries(latexHouseVariables).map(([key, value]) => [key,
+  const styleVariables = latexStyle ? Object.fromEntries(Object.entries(latexStyleVariables(latexStyle)).map(([key, value]) => [key,
     typeof value === "boolean" ? node("MetaBool", value) : Array.isArray(value) ? node("MetaList", value.map(metaString)) : metaString(value)])) : {};
   const latexColors = [...highlights].map((color) => `\\definecolor{scidoc-${hex(color)}}{HTML}{${hex(color)}}`);
 
   const meta = {
-    ...houseVariables,
-    // With the house title block, title and authors only label the PDF.
-    ...(title && (latexHouse ? { "title-meta": metaString(title) } : { title: node("MetaInlines", text(title)) })),
-    ...(latexHouse && authors.length && { "author-meta": metaString(authors.map((author) => author.name).join(", ")) }),
-    ...(authors.length && !latexHouse && { author: format === "docx" ? node("MetaList", [node("MetaInlines", authorLine)])
+    ...styleVariables,
+    // With the styled title block, title and authors only label the PDF.
+    ...(title && (latexStyle ? { "title-meta": metaString(title) } : { title: node("MetaInlines", text(title)) })),
+    ...(latexStyle && authors.length && { "author-meta": metaString(authors.map((author) => author.name).join(", ")) }),
+    ...(authors.length && !latexStyle && { author: format === "docx" ? node("MetaList", [node("MetaInlines", authorLine)])
       : node("MetaList", authors.map((author) => node("MetaInlines", nameOf(author)))) }),
-    ...(abstractBlocks.length && format === "latex" && !latexHouse && { abstract: node("MetaBlocks", abstractBlocks) }),
+    ...(abstractBlocks.length && format === "latex" && !latexStyle && { abstract: node("MetaBlocks", abstractBlocks) }),
     // Author details for SciDoc's LaTeX template, which sets a journal-style title block.
     ...(format === "latex" && authors.length && {
       "scidoc-authors": node("MetaList", authors.map((author) => node("MetaMap", {
@@ -382,9 +383,9 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         node("MetaMap", { number: node("MetaString", String(number)), name: node("MetaInlines", text(name)) }))) }),
       ...(correspondence.length && { "scidoc-correspondence": node("MetaInlines", correspondence) }),
     }),
-    ...(format === "latex" && (highlights.size || latexHouse) && {
+    ...(format === "latex" && (highlights.size || latexStyle) && {
       "header-includes": node("MetaList", [node("MetaBlocks", [rawBlock([
-        ...(latexHouse ? [latexHousePreamble.trim()] : []),
+        ...(latexStyle ? [latexStylePreamble(latexStyle).trim()] : []),
         ...(highlights.size ? ["\\usepackage{xcolor}", "\\usepackage{soul}", ...latexColors] : []),
       ].join("\n"))])]),
     }),

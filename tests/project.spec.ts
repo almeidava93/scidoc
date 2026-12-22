@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
-import { newerProject } from "../shared/project.ts";
+import { newerProject, projectFormat } from "../shared/project.ts";
 
 test("Save updates the linked project file after editing", async ({ page }) => {
   await page.addInitScript(() => {
@@ -100,7 +100,7 @@ test("saves and reopens a verified project without overwriting the old workspace
     const corrupt = zipSync({ ...members, "workspace/manuscript.json": strToU8("broken") });
     expect((await api.post("/api/project?open=1", { data: Buffer.from(corrupt) })).status()).toBe(422);
     const manifest = JSON.parse(strFromU8(members["manifest.json"]));
-    const future = zipSync({ ...members, "manifest.json": strToU8(JSON.stringify({ ...manifest, version: 3 })) });
+    const future = zipSync({ ...members, "manifest.json": strToU8(JSON.stringify({ ...manifest, version: projectFormat + 1 })) });
     const refused = await api.post("/api/project?open=1", { data: Buffer.from(future) });
     expect(refused.status()).toBe(422);
     expect((await refused.json()).error).toBe(newerProject);

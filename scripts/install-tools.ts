@@ -108,16 +108,17 @@ async function installFolder(label: string, archive: FolderArchive, folder: stri
 
 /**
  * Tectonic fetches TeX packages the first time a document needs them. Exporting a sample manuscript
- * that uses every feature fetches them now, so PDF export also works offline. The sample is redone
- * when Tectonic or the house style changes.
+ * that uses every feature, in each built-in style, fetches them now, so PDF export also works offline.
+ * The sample is redone when Tectonic or the styles change.
  */
 async function warmTectonic() {
   // The first run downloads many packages, which can take longer than an export normally may.
   process.env.SCIDOC_EXPORT_TIMEOUT_MS ??= "900000";
-  const [{ exportManuscript }, houseStyle] = await Promise.all([
-    import("../server/export.ts"), readFile(new URL("../server/house-style.ts", import.meta.url)),
+  const [{ exportManuscript }, { stylePresets }, houseStyle, styles] = await Promise.all([
+    import("../server/export.ts"), import("../shared/document-style.ts"),
+    readFile(new URL("../server/house-style.ts", import.meta.url)), readFile(new URL("../shared/document-style.ts", import.meta.url)),
   ]);
-  const key = createHash("sha256").update(toolVersions.tectonic).update(houseStyle).digest("hex");
+  const key = createHash("sha256").update(toolVersions.tectonic).update(houseStyle).update(styles).digest("hex");
   const marker = join(tectonicCacheDirectory, ".scidoc-warm");
   if ((await readFile(marker, "utf8").catch(() => "")).trim() === key) {
     console.log("SciDoc: TeX packages for PDF export are installed.");
@@ -129,9 +130,12 @@ async function warmTectonic() {
     await mkdir(join(workspace, "figures"));
     await copyFile(new URL("../fixtures/export/figures/calibration.png", import.meta.url), join(workspace, "figures", "calibration.png"));
     await writeFile(join(workspace, "manuscript.json"), JSON.stringify(sampleManuscript()));
-    const staging = join(workspace, "export");
-    await mkdir(staging);
-    await exportManuscript(workspace, staging, "pdf");
+    for (const { id, style } of [{ id: "standard", style: undefined }, ...stylePresets]) {
+      await writeFile(join(workspace, "export-profile.json"), JSON.stringify({ style }));
+      const staging = join(workspace, `export-${id}`);
+      await mkdir(staging);
+      await exportManuscript(workspace, staging, "pdf");
+    }
     await mkdir(tectonicCacheDirectory, { recursive: true });
     await writeFile(marker, `${key}\n`);
   } finally {
