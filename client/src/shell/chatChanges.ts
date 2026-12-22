@@ -1,7 +1,8 @@
+import { manuscriptFields } from "../../../shared/document-fields.ts";
 import type { BlockText } from "./agentTools.ts";
 
 /**
- * What changed in the manuscript between the end of the model's last answer and the author's next message: the
+ * What changed in the manuscript between the author's last message and the next, also while the model answered: the
  * author's own edits, and the model's edits they accepted. The model is told, so it doesn't rely on what it read or
  * quoted before, and proposes edits to the text as it is now.
  */
@@ -66,6 +67,19 @@ const shown = (text: string) => {
   return `“${clip(oneLine(text.replace(/^\[appendix\] /u, "")), 400)}”`;
 };
 
+/** The plain-text fields beside the main text, such as the title and the abstract, by id. */
+export type FieldValues = Record<string, string>;
+
+/** The fields that differ from what the model last saw of them, as it is told, or "" when none do. */
+export function describeFieldChanges(before: FieldValues, after: FieldValues) {
+  return manuscriptFields.flatMap(({ id, name, kind }) => {
+    const now = after[id] ?? "";
+    if (kind !== "plain" || (before[id] ?? "") === now) return [];
+    return [`The ${name.toLowerCase()} changed since you last saw it (the author's edit, or an edit of yours they accepted). ${
+      now.trim() ? `Now: “${clip(oneLine(now), 400)}” Read it again with get_metadata before proposing edits to it.` : "It is now empty."}`];
+  }).join("\n");
+}
+
 /** The changes as the model is told them, or "" when the text is as it left it. */
 export function describeChanges(before: BlockText[], after: BlockText[]) {
   const changes = blockChanges(before, after);
@@ -81,7 +95,7 @@ export function describeChanges(before: BlockText[], after: BlockText[]) {
     lines.push(`- And ${rest.length} more change${rest.length === 1 ? "" : "s"}${named.length ? `, in ${named.slice(0, 40).join(", ")}${named.length > 40 ? " and others" : ""}` : ""}. Read the outline again.`);
   }
   return [
-    "The manuscript changed since your last answer (the author's edits, and any of your edits they accepted). Paragraph numbers are as they are now. What you read or quoted earlier may be out of date here: read these parts again before proposing edits to them.",
+    "The manuscript changed since your last answer, or while you worked on it (the author's edits, and any of your edits they accepted). Paragraph numbers are as they are now. What you read or quoted earlier may be out of date here: read these parts again before proposing edits to them.",
     ...lines,
   ].join("\n");
 }

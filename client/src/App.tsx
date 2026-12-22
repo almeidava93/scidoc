@@ -47,7 +47,7 @@ import { AISuggestions } from "./shell/aiCheck.ts";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
 import { useAIChat } from "./shell/aiChat.ts";
-import { ChatPanel } from "./shell/ChatPanel.tsx";
+import { ChatPanel, type ChatRequest } from "./shell/ChatPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
@@ -147,6 +147,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [panel, setPanel] = useState<Panel | null>(null);
+  /** What a shortcut asked of the chat, until the panel has done it. */
+  const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null);
   const [showFigure, setShowFigure] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -170,19 +172,20 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showProofingInstall, setShowProofingInstall] = useState(false);
   const [showLanguage, setShowLanguage] = useState(false);
   /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
-  const shortcuts = useRef({ cite: () => {}, chatWithAI: () => {} });
+  const shortcuts = useRef({ cite: () => {}, chatWithAI: () => {}, dictate: () => {} });
 
-  // Ctrl+Alt+C cites and Ctrl+Alt+J opens the AI chat, wherever the focus is (after using a menu, say),
-  // unless a dialog is open. AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
+  // Ctrl+Alt+C cites, Ctrl+Alt+J opens the AI chat and Ctrl+Alt+V starts or ends dictating to it, wherever the focus
+  // is (after using a menu, say), unless a dialog is open. AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.getModifierState("AltGraph")) return;
-      const action = { KeyC: shortcuts.current.cite, KeyJ: shortcuts.current.chatWithAI }[event.code];
+      const action = { KeyC: shortcuts.current.cite, KeyJ: shortcuts.current.chatWithAI, KeyV: shortcuts.current.dictate }[event.code];
       if (!action || window.document.querySelector("dialog:modal")) return;
       // Caught before the editor, whose code block also claims Ctrl+Alt+C.
       event.preventDefault();
       event.stopPropagation();
-      action();
+      // Holding the keys down does it once.
+      if (!event.repeat) action();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -803,12 +806,15 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   function openPanel(next: Panel | "references") {
     if (next === "references") { setPanel(null); setReferenceDialog("insert"); return; }
     setReferenceDialog(null);
+    // The chat opens on a new conversation; earlier ones are in its history.
+    if (next === "chat" && panel !== "chat") chat.startFresh();
     setPanel(next);
   }
 
   shortcuts.current = {
     cite: () => { setPanel(null); setReferenceDialog("insert"); },
-    chatWithAI: () => openPanel("chat"),
+    chatWithAI: () => { openPanel("chat"); setChatRequest("focus"); },
+    dictate: () => { openPanel("chat"); setChatRequest("dictate"); },
   };
 
   const slashActions = useMemo(() => ({
@@ -1045,7 +1051,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}
         onClose={() => setPanel(null)} />}
-      {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language}
+      {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
         onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
         onDictation={() => setShowDictation(true)} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
@@ -1066,7 +1072,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && <SlashMenu editor={editor} actions={slashActions} />}
       {editor && <EditorContextMenu editor={editor} openLink={() => setShowLink(true)} addComment={startComment}
         openReferences={() => openPanel("references")} onNotice={(message) => showNotice(message)}
-        askAI={() => openPanel("chat")} />}
+        askAI={() => { openPanel("chat"); setChatRequest("focus"); }} />}
       {showPalette && <CommandPalette menus={menus} onClose={() => { setShowPalette(false); }} />}
       {showRecent && <RecentProjects onClose={() => setShowRecent(false)} />}
     </div>
