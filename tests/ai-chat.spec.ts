@@ -167,6 +167,22 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
     }
     return { text: "Two papers fit.", calls: [] };
   }
+  if (latest.startsWith("Explore the literature.")) {
+    if (!results.length) return { text: "", calls: [{ name: "search_pubmed", input: { query: "drift" } }] };
+    if (results.length === 1) {
+      return { text: "", calls: [
+        { name: "suggest_references", input: { references: [
+          { id: "pmid:111", reason: "Same design.", note: "**Why:** compares with [@zylberfeld2021].\n\n- Check [[Section 2]]" },
+          { id: "pmid:222", reason: "Older.", note: "Cites [@nobody]." }] } as unknown as Record<string, string> },
+        { name: "suggest_note", input: { id: "zylberfeld2021", text: "Its drift estimate could anchor the discussion." } },
+        { name: "suggest_note", input: { id: "nobody", text: "Lost." } },
+        { name: "suggest_note", input: { id: "zylberfeld2021", text: "public", original: "Private" } }] };
+    }
+    return { text: "Here is what I found.", calls: [] };
+  }
+  if (latest.startsWith("Correct my note.")) {
+    return afterTools ? { text: "Corrected.", calls: [] } : { text: "", calls: [{ name: "suggest_note", input: { id: "zylberfeld2021", text: "Porto", original: "Lisbon" } }] };
+  }
   if (latest.startsWith("Use my notes.")) {
     return afterTools ? { text: "Used your notes.", calls: [] } : { text: "", calls: [{ name: "read_reference_notes", input: {} }, { name: "read_reference_notes", input: { query: "lisbon" } }] };
   }
@@ -833,6 +849,71 @@ test("finds papers in PubMed and suggests them for the library, which only the a
   await panel.getByRole("button", { name: /^Find evidence/u }).click();
   await expect(cards.first()).toContainText("In your library");
   await expect(cards.last()).toContainText("Ignored");
+});
+
+test("suggests reference notes, with new papers and on the library's own, which only the author adds", async ({ page, request }) => {
+  await page.route("**/api/references/pubmed?**", (route) => route.fulfill({ json: { references: ["111", "222"].map((pmid) => (
+    { id: `pmid:${pmid}`, type: "article-journal", PMID: pmid, title: `Paper ${pmid}`, author: [{ family: "Okafor" }] })) } }));
+  const mine = { ...newNote("note-private", manuscript().references[0]), document: { type: "doc", content: [{ type: "paragraph", content: [text("Private thought on Lisbon.")] }] } };
+  await writeFile(`${workspace}/reference-notes.json`, JSON.stringify({ version: 1, notes: [mine] }));
+  const saved = async () => (await (await request.get("/api/reference-notes")).json()).notes as { referenceId: string; document: object }[];
+  try {
+    const panel = await open(page, request);
+    await say(panel, "Explore the literature.");
+    const answer = panel.getByRole("listitem", { name: "AI answer" }).first();
+    await expect(answer).toContainText("Here is what I found.");
+    const told = requests[2].messages.at(-1)?.content ?? "";
+    expect(told).toContain("- [pmid:111] Suggested with its note, for the author to add or ignore.");
+    expect(told).toMatch(/\[pmid:222\] Suggested, for the author.*Its note was left out: .*nobody/u);
+    // Without permission the model learns that there is a note, not what it says, and can't change it.
+    expect(told).toContain("They already have a note on this reference; yours would go at its end.");
+    expect(told).toContain("Not suggested: there is no reference with this id in the library.");
+    expect(told).toContain("Not suggested: The author does not share their reference notes.");
+    expect(JSON.stringify(requests)).not.toContain("Private thought");
+    expect(await saved()).toHaveLength(1);
+
+    const paper = answer.getByRole("listitem", { name: "Suggested reference: Paper 111" });
+    await expect(paper).toContainText("Why: compares with (Zylberfeld, 2021).");
+    await expect(paper).toContainText("Check Section 2");
+    await paper.getByRole("button", { name: "Add with note" }).click();
+    await expect(paper).toContainText("In your library and notes");
+    const own = answer.getByRole("listitem", { name: /^Suggested note/u });
+    await expect(own).toHaveCount(1);
+    await expect(own).toContainText("Addition to your note");
+    await own.getByRole("button", { name: "Add note" }).click();
+    await expect(own).toContainText("In your notes");
+    const notes = await saved();
+    expect(notes.map(({ referenceId }) => referenceId)).toEqual(["zylberfeld2021", "pmid:111"]);
+    expect(JSON.stringify(notes[0].document)).toMatch(/Private thought on Lisbon\..*From AI, .*Its drift estimate could anchor/u);
+    expect(JSON.stringify(notes[1].document)).toMatch(/"targetId":"sec-methods"/u);
+
+    // Allowed to read them, it can change a passage; the next message says what became of the suggestions.
+    await panel.getByRole("button", { name: "More" }).click();
+    await panel.getByRole("menuitemcheckbox").click();
+    await say(panel, "Correct my note.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("Corrected.");
+    expect(requests[3].messages.at(-1)?.content).toContain("What the author did with the notes you suggested:\n- On [pmid:111]: added to their notes.\n- On [zylberfeld2021]: added to their notes.");
+    const change = panel.getByRole("listitem", { name: "AI answer" }).last().getByRole("listitem", { name: /^Suggested note/u });
+    await expect(change.locator("del")).toHaveText("Lisbon");
+    await change.getByRole("button", { name: "Accept" }).click();
+    await expect(change).toContainText("In your notes");
+    expect(JSON.stringify((await saved())[0].document)).toContain("Private thought on Porto.");
+
+    // Permission taken back, the passage it quoted from the note is no longer sent either.
+    expect(JSON.stringify(requests[4])).toContain("Lisbon");
+    await panel.getByRole("button", { name: "More" }).click();
+    await panel.getByRole("menuitemcheckbox").click();
+    await say(panel, "Thanks.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+    expect(JSON.stringify(requests[5])).not.toContain("Lisbon");
+
+    await panel.getByRole("listitem", { name: /^Suggested note/u }).last().getByRole("button", { name: "Open note" }).click();
+    await expect(page.locator(".notes-canvas")).toContainText("Private thought on Porto.");
+    await expect(page.locator(".notes-canvas")).toContainText("compares with (Zylberfeld, 2021)");
+  } finally {
+    await page.goto("about:blank");
+    await rm(`${workspace}/reference-notes.json`, { force: true });
+  }
 });
 
 test("reads the reference notes only while the author allows it", async ({ page, request }) => {

@@ -20,6 +20,8 @@ import { duplicateReference } from "./references.ts";
 import { appendixPosition, bibliographySlot, getTargets, insertAppendix } from "./structure.ts";
 import { editorKeys, manuscriptEditorExtensions as extensions } from "./editor-extensions.ts";
 import { liveNotesSignal, useReferenceNotes } from "./reference-notes.ts";
+import { newNote, type ReferenceNote } from "../../shared/reference-notes.ts";
+import { changeNote } from "./note-suggestions.ts";
 import { newerProject } from "../../shared/project.ts";
 import { type ActiveNote, NoteList, type NoteRequest, ReferenceNotesView, ViewSwitch } from "./ReferenceNotesView.tsx";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
@@ -46,7 +48,7 @@ import { AIUsageDialog } from "./shell/AIUsage.tsx";
 import { DictationDialog } from "./shell/DictationDialog.tsx";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
-import { useAIChat } from "./shell/aiChat.ts";
+import { type ChatNote, useAIChat } from "./shell/aiChat.ts";
 import { ChatPanel, type ChatRequest } from "./shell/ChatPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
@@ -83,6 +85,9 @@ function Bibliography({ editor }: { editor: Editor }) {
 }
 
 const noTargets: Target[] = [];
+
+const noteAbout = (notes: ReferenceNote[], reference: Reference) => notes.find(({ referenceId }) => referenceId === reference.id)
+  ?? notes.find((note) => duplicateReference([reference], note.reference));
 
 type Panel = "versions" | "profiles" | "comments" | "chat";
 
@@ -735,7 +740,31 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         const entry = notes.entries.get(note.id);
         return { note, reference: entry ?? note.reference, inLibrary: Boolean(entry) };
       });
+    }, on: async (reference) => {
+      await notes.flush();
+      return noteAbout(await notes.load() ?? notes.notes, reference)?.document ?? null;
     } } });
+
+  /** Puts a note the chat suggested in the reference notes. Answers whether it did. */
+  async function acceptNote(suggested: ChatNote) {
+    const saved = await notes.flush();
+    const all = saved ? await notes.load() : null;
+    if (!all) { showNotice("Could not add the note. Try again."); return false; }
+    const reference = duplicateReference(references, suggested.reference) ?? suggested.reference;
+    const current = noteAbout(all, reference);
+    const text = changeNote(current?.document ?? null, suggested);
+    if (!text) { showNotice("The passage this changes is no longer in the note."); return false; }
+    if (current) {
+      const result = await notes.save(current.id, current.revision, text);
+      if (!("note" in result)) { showNotice("Could not change the note. Try again."); return false; }
+      notes.saved(result.note);
+    } else if (!await notes.act({ action: "restore", note: { ...newNote(newCommentId(), reference), document: text } })) {
+      showNotice("Could not add the note. Try again.");
+      return false;
+    }
+    noteChanged();
+    return true;
+  }
   const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
   /** Clicking a card selects its thread and scrolls its passage into view, unless it is already in view. */
@@ -1156,6 +1185,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
         onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
         onDictation={() => setShowDictation(true)} references={references} onAddReferences={addReferences}
+        onAcceptNote={acceptNote} onOpenNote={(reference) => void openNote(duplicateReference(references, reference) ?? reference)}
         notesShared={notesShared} onNotesShared={shareNotes} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {writing && showFigure && <FigureDialog editor={writing} onClose={() => setShowFigure(false)} />}

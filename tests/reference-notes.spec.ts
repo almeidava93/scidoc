@@ -3,6 +3,7 @@ import { type APIRequestContext, expect, type Page, test } from "@playwright/tes
 import { strFromU8, unzipSync } from "fflate";
 import { newManuscript, type Reference } from "../shared/manuscript.ts";
 import { indexNotes, searchNotes } from "../client/src/note-search.ts";
+import { changeNote } from "../client/src/note-suggestions.ts";
 import { mistakes } from "../client/src/ranked-search.ts";
 import { applyNoteAction, emptyNotes, newNote, type NotesFile, notesFile } from "../shared/reference-notes.ts";
 
@@ -430,6 +431,29 @@ test("searching shows only the notes that match, best first, with the words high
   await page.getByRole("dialog", { name: "New note" }).getByRole("button", { name: /Why we rest/u }).click();
   await expect(note(page, /^Note on Costa/u)).toBeFocused();
   await expect(search).toHaveValue("");
+});
+
+test("a suggested change adds to a note or edits one passage, and leaves the rest", () => {
+  const paragraph = (...content: object[]) => ({ type: "paragraph", ...(content.length && { content }) });
+  const text = (value: string, ...marks: string[]) => ({ type: "text", text: value, ...(marks.length && { marks: marks.map((type) => ({ type })) }) });
+  const now = new Date(2026, 11, 22);
+  const added = [paragraph(text("Why it matters."))];
+  const marker = paragraph(text("From AI, 22 December 2026", "italic"));
+  expect(changeNote(null, { blocks: added }, now)?.content).toEqual([marker, ...added]);
+  // An empty note doesn't leave an empty line above.
+  expect(changeNote({ type: "doc", content: [paragraph()] }, { blocks: added }, now)?.content).toEqual([marker, ...added]);
+
+  const footnote = { type: "footnote", content: [text("Aside")] };
+  const mine = { type: "doc", content: [paragraph(text("One "), footnote, text("then a "), text("bold claim", "bold"), text(" here.")), paragraph(text("Twice, twice."))] };
+  expect(changeNote(mine, { blocks: added }, now)?.content).toMatchObject([...mine.content, marker, ...added]);
+  // The new words keep the old ones' formatting, and the footnote before them stays.
+  const edited = changeNote(mine, { original: "bold claim", blocks: [paragraph(text("careful claim"))] });
+  expect(edited?.content?.[0].content).toMatchObject([text("One "), footnote, text("then a "), text("careful claim", "bold"), text(" here.")]);
+  expect(edited?.content?.[1]).toMatchObject(mine.content[1]);
+  expect(changeNote(mine, { original: " here", blocks: [] })?.content?.[0].content?.at(-1)).toMatchObject(text("."));
+  // Not there, there twice, or across something that isn't text: nothing changes.
+  for (const original of ["missing", "wice", "One then", ""]) expect(changeNote(mine, { original, blocks: added })).toBeNull();
+  expect(changeNote(null, { original: "One", blocks: added })).toBeNull();
 });
 
 test("the search ranks by BM25 and allows for word beginnings and mistakes", () => {

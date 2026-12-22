@@ -67,7 +67,14 @@ export const agentTools: ToolDefinition[] = [
     parameters: object({ references: { type: "array", minItems: 1, maxItems: maxReferencesSuggested, items: object({
       id: text("The paper's id from search_pubmed, such as pmid:12345678."),
       reason: text("Why it belongs in this paper, in a short sentence: which claim or section it is for."),
-    }) } }) },
+      note: text("Optional, for when the author wants notes: a reference note to add with the paper, in Markdown, written as suggest_note says."),
+    }, ["id", "reason"]) } }) },
+  { name: "suggest_note", description: "Suggest a reference note on a paper in the library, or an addition to the note it has: the author's working notes on each reference, apart from the manuscript, for later use. Only when the author asks for notes, or asks you to explore the literature and keep what you find. It shows as a card the author adds or ignores. Added text goes at the end of an existing note and is marked as from AI. For a paper not in the library yet, use the note of suggest_references instead.",
+    parameters: object({
+      id: text("The reference's id, as get_references gives it in brackets."),
+      text: text("The note, in Markdown as in insert_text, without a title: the note already shows the reference. A few short paragraphs or bullets: what the paper found, why it may matter for this manuscript and where it could be used, and what to check in the full paper. Say when you only read the abstract. Write as yourself, never as the author's opinion."),
+      original: text(`Optional: to change a passage of the existing note instead of adding to it, its exact text within one paragraph, as ${notesTool} gives it; text then replaces it, in one paragraph, or removes it when empty. Only when the author lets you read their notes.`),
+    }, ["id", "text"]) },
   { name: notesTool, description: "Read the author's own notes on their references: what they thought of each paper and what it is for. The notes are private working notes, never part of the manuscript: don't quote them as findings, and check a claim against the abstract or the paper.",
     parameters: object({ query: text("Words to find in the notes and their references, best match first. Leave empty to read every note, the most recently edited first.") }, []) },
   { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",
