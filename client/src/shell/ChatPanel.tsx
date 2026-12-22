@@ -272,12 +272,14 @@ function where(editor: Editor) {
 /** What a shortcut asks of the chat: to put the cursor in the message box, or to start or end dictation. */
 export type ChatRequest = "focus" | "dictate";
 
-export function ChatPanel({ editor, chat, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation }: {
+export function ChatPanel({ editor, chat, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation, notesShared, onNotesShared }: {
   editor: Editor; chat: AIChat;
   /** The manuscript's language tag, which dictation follows unless its settings say otherwise. */
   language: string;
   request: ChatRequest | null; onRequestDone: () => void;
   onClose: () => void; onConnections: () => void; onUsage: () => void; onDictation: () => void;
+  /** Whether the model may read the reference notes of this document. */
+  notesShared: boolean; onNotesShared: (shared: boolean) => void;
 }) {
   const [view, setView] = useState<"chat" | "history">("chat");
   const [menu, setMenu] = useState(false);
@@ -643,6 +645,11 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
             <button type="button" role="menuitem" className="chat-menu-item" onClick={() => { setMenu(false); onConnections(); }}>AI connections…</button>
             <button type="button" role="menuitem" className="chat-menu-item" onClick={() => { setMenu(false); onDictation(); }}>Dictation…</button>
             <button type="button" role="menuitem" className="chat-menu-item" onClick={() => { setMenu(false); onUsage(); }}>AI usage in this document…</button>
+            <button type="button" role="menuitemcheckbox" aria-checked={notesShared} className="chat-menu-item chat-menu-check"
+              onClick={() => { setMenu(false); onNotesShared(!notesShared); }}>
+              <span>Let AI read my reference notes<small className="chat-menu-note">In this document. They are sent to the model you choose.</small></span>
+              {notesShared && <Icon name="check" size={15} />}
+            </button>
           </div>}
         </span>
         <button type="button" className="icon-button chat-icon-button" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
@@ -735,7 +742,7 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
             {estimate && <span className="chat-estimate">About {numbers.format(estimate.tokens)} tokens to send
               {chat.messages.length ? `, ${numbers.format(estimate.fresh)} of them new` : ""}
               {cost !== null ? `, about ${formatCost(cost)}` : ""}, plus what it reads.</span>}
-            {" "}AI can be wrong: check what it suggests.
+            {" "}AI can be wrong: check what it suggests.{notesShared && " It can read your reference notes."}
           </p>
         </form>
       </>}

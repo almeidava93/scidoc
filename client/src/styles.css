@@ -766,6 +766,8 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .chat-menu-wrap { position: relative; }
 .chat-menu { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; display: grid; min-width: 14rem; padding: 0.3rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px #1d2a2426; }
 .chat-menu-item { padding: 0.45rem 0.6rem; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; font: inherit; font-size: 0.875rem; }
+.chat-menu-check { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; max-width: 17rem; }
+.chat-menu-note { display: block; color: var(--muted); font-size: 0.75rem; }
 .chat-menu-item:hover, .chat-menu-item:focus-visible { background: var(--tint); }
 .chat-resize { position: absolute; inset: 0 auto 0 0; z-index: 3; width: 6px; cursor: col-resize; touch-action: none; }
 .chat-resize:hover, .chat-resize:focus-visible { background: var(--accent-soft); outline: none; box-shadow: inset 2px 0 0 var(--accent-strong); }

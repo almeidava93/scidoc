@@ -47,20 +47,31 @@ function summaryReference(pmid: string, item: z.infer<typeof record>): Reference
 
 class PubMedQueryError extends Error {}
 
-export function createPubMedSearch(fetcher = fetch) {
-  // Pace request starts across browser windows to stay below NCBI's unkeyed limit.
+export type NcbiRequest = (resource: "esearch" | "esummary" | "efetch", parameters: Record<string, string>, signal: AbortSignal) => Promise<Response>;
+
+/** Requests to PubMed, their starts paced across browser windows to stay below NCBI's unkeyed limit. */
+export function createNcbi(fetcher = fetch): NcbiRequest {
   let nextStart = 0;
-  async function request(resource: "esearch" | "esummary", parameters: Record<string, string>, signal: AbortSignal) {
+  return async (resource, parameters, signal) => {
     const url = new URL(`${resource}.fcgi`, eutils);
-    url.search = new URLSearchParams({ db: "pubmed", retmode: "json", tool: "SciDoc", ...parameters }).toString();
+    url.search = new URLSearchParams({ db: "pubmed", tool: "SciDoc", ...parameters }).toString();
     const now = Date.now();
     const start = Math.max(now, nextStart);
     nextStart = start + 350;
     if (start > now) await delay(start - now, undefined, { signal });
     const response = await fetcher(url, { signal });
     if (!response.ok) throw new Error(`PubMed HTTP ${response.status}`);
-    return response.json() as Promise<unknown>;
-  }
+    return response;
+  };
+}
+
+/** Everything that asks PubMed shares one pace. */
+export const ncbi = createNcbi();
+
+export function createPubMedSearch(fetcher?: typeof fetch) {
+  const paced = fetcher ? createNcbi(fetcher) : ncbi;
+  const request = async (resource: "esearch" | "esummary", parameters: Record<string, string>, signal: AbortSignal): Promise<unknown> =>
+    (await paced(resource, { retmode: "json", ...parameters }, signal)).json();
 
   return async (raw: string, signal = AbortSignal.timeout(12_000)): Promise<Reference[]> => {
     const query = raw.trim();

@@ -6,8 +6,8 @@ import { manuscriptExtensions, type Reference } from "./manuscript.ts";
 
 /**
  * Reference notes: short documents about one library reference each, stored beside the manuscript in
- * reference-notes.json. They are never part of the manuscript: exports, word counts, named versions and the AI
- * leave them out. A .scidoc project file includes them.
+ * reference-notes.json. They are never part of the manuscript: exports, word counts and named versions leave
+ * them out, and the AI chat reads them only when the author allows it. A .scidoc project file includes them.
  */
 
 /** What only the manuscript has: its document, with the appendix, and comment anchors. */

@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AgentMessage, maxAgentSteps, type ToolCall, type ToolImage, type ToolResult } from "../../../shared/ai-chat.ts";
+import { notesTool } from "../../../shared/agent-tools.ts";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import type { CommentAction, CommentThread, EditProposal } from "../../../shared/comments.ts";
 import type { ChatSummary } from "../../../shared/chats.ts";
@@ -19,7 +20,7 @@ import { describeInsertion, insertionNodes, type InsertContext, markdownInline, 
 import { getTargets } from "../structure.ts";
 import { formatCitations } from "../citation-format.ts";
 import type { JSONContent } from "@tiptap/core";
-import { blockTexts, type BlockText, documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
+import { blockTexts, type BlockText, documentMap, getTable, listComments, metadata, outline, paragraphRange, readAbstracts, readNotes, readParagraphs, readSection, references as readReferences, searchText, type SharedNote, viewFigure } from "./agentTools.ts";
 
 /**
  * Chat with AI: a conversation about the manuscript in a side panel. The model is not sent the manuscript: each
@@ -181,6 +182,16 @@ function withoutPictures(steps: AgentMessage[]): AgentMessage[] {
     images?.length ? { ...result, content: `${result.content}\n(You saw the image in this step; view the figure again to see it now.)` } : result) });
 }
 
+const notesPrivate = "The author does not share their reference notes. They can allow it in this chat's ⋯ menu.";
+
+/** Earlier steps without what the model read in the reference notes, for when the author no longer shares them. */
+function withoutNotes(steps: AgentMessage[]): AgentMessage[] {
+  return steps.map((message) => message.role !== "tool" ? message : { ...message, results: message.results.map((result) =>
+    result.name !== notesTool ? result
+      // A step's last result ends with how many steps are left.
+      : { ...result, content: `${notesPrivate}${/\n\n\[(?:Steps left|Answer now)[^\]]*\]$/u.exec(result.content)?.[0] ?? ""}` }) });
+}
+
 /** The conversation as the model is sent it: each question, then the answer's tool steps and its final text. */
 function historyOf(messages: ChatMessage[]): AgentMessage[] {
   return messages.flatMap((message): AgentMessage[] => message.role === "user"
@@ -277,6 +288,9 @@ function toolRunner(editor: Editor, options: {
   /** The model was given the title and abstract as they are now. */
   readFields: () => void;
   model: () => string;
+  signal: AbortSignal;
+  /** The reference notes as they are now, or null when the author doesn't share them. */
+  notes: () => Promise<SharedNote[] | null>;
   place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps" | { problem: string };
   /** Suggests a change to a plain-text field such as the title; an empty `original` fills an empty field. */
   placeField: (edit: EditProposal & { reason: string; field: string }) => number | { problem: string };
@@ -363,6 +377,18 @@ function toolRunner(editor: Editor, options: {
         const query = field(input, "query");
         options.did(query.trim() ? `Searched the references for ${quoted(clip(query.trim(), 60))}` : "Read the references");
         return text(clip(readReferences(editor, options.details().references, query, input.from), 200_000));
+      }
+      case "get_abstracts": {
+        const { count, text: abstracts } = await readAbstracts(options.details().references, input.ids, options.signal);
+        if (count) options.did(`Read ${count === 1 ? "an abstract" : `${count} abstracts`}`);
+        return text(clip(abstracts, 200_000));
+      }
+      case notesTool: {
+        const notes = await options.notes();
+        if (!notes) return text(notesPrivate);
+        const query = field(input, "query");
+        options.did(query.trim() ? `Searched your reference notes for ${quoted(clip(query.trim(), 60))}` : "Read your reference notes");
+        return text(clip(readNotes(editor, notes, query), 100_000));
       }
       case "list_comments":
         options.did("Read the comments");
@@ -465,10 +491,12 @@ export type ChatEstimate = { tokens: number; fresh: number; long: boolean };
 
 type Act = (action: CommentAction) => Promise<boolean>;
 
-export function useAIChat({ editor, threads, title, abstract, authors, citationStyle, references, language, act, onNotice, onNeedsConnection }: {
+export function useAIChat({ editor, threads, title, abstract, authors, citationStyle, references, language, notes, act, onNotice, onNeedsConnection }: {
   editor: Editor | null; threads: CommentThread[]; title: string; abstract: string;
   /** The authors as JSON text, as the editor keeps them. */
   authors: string; citationStyle: CitationStyle; references: Reference[]; language: string; act: Act;
+  /** Whether the author lets the model read their reference notes, and how to. */
+  notes: { shared: boolean; read: () => Promise<SharedNote[]> };
   onNotice: (message: string) => void; onNeedsConnection: () => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -488,6 +516,9 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   /** The manuscript's details as they are now, for an answer that is under way while they change. */
   const details = useRef({ title, abstract, authors, language, citationStyle, references });
   details.current = { title, abstract, authors, language, citationStyle, references };
+  /** The permission as it is now: the author can take it back while the model works. */
+  const sharedNotes = useRef(notes);
+  sharedNotes.current = notes;
   /** Edits placed in the text since the page opened; the others came from a chat saved earlier. */
   const placedHere = useRef(new Set<string>());
   /** Edits accepted or ignored since the page opened: their chat may not be the one open, and learns it when it is. */
@@ -593,7 +624,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       source = `${connection.name}, ${connection.model}`;
       let model = connection.model;
       answering = { id: connection.id, model, name: connection.name };
-      const tools = toolRunner(editor, { act, near: where.near, threads, connection, model: () => model,
+      const tools = toolRunner(editor, { act, near: where.near, threads, connection, model: () => model, signal: abort.signal,
+        notes: async () => sharedNotes.current.shared ? sharedNotes.current.read() : null,
         details: () => details.current,
         readFields: () => { seenFields = fieldsNow(); },
         place: (edit, near) => {
@@ -640,10 +672,12 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       let reply = "";
       let sent = "";
       for (let step = 0; ; step++) {
+        const allowed = sharedNotes.current.shared;
+        const earlier = [...history, ...steps];
         const response = await fetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ connectionId: connection.id, language, messages: [...history, ...steps],
+          body: JSON.stringify({ connectionId: connection.id, language, messages: allowed ? earlier : withoutNotes(earlier), notes: allowed,
             final: step >= maxAgentSteps - 1, plain: plainConnections.has(connection.id),
             // Only a connection without tools reads this, and only before its first tool call.
             ...(step === 0 && { manuscript: plainManuscript(editor, details.current.title, details.current.abstract) }) }),

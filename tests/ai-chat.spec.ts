@@ -1,10 +1,11 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { agentTools } from "../shared/agent-tools.ts";
 import { maxAgentSteps } from "../shared/ai-chat.ts";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
+import { newNote } from "../shared/reference-notes.ts";
 
 /**
  * A fake model behind the Anthropic API for the AI chat. With tools, asked to tighten the methods, it proposes
@@ -15,7 +16,7 @@ import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts"
 const key = "sk-ant-chat-test-0001";
 let fake: Server;
 let base = "";
-type Request = { system: string; cached: boolean; tools: boolean; messages: { role: string; content: string }[] };
+type Request = { system: string; cached: boolean; tools: boolean; offered: string[]; messages: { role: string; content: string }[] };
 /** The author's words in a message, after its context (and, for a model without tools, the manuscript). */
 const words = (content: string) => content.replace(/^(?:<(manuscript|context)>[\s\S]*?<\/\1>\n\n)+/u, "");
 const requests: Request[] = [];
@@ -151,6 +152,13 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
     return afterTools ? { text: "Searched.", calls: [] } : { text: "", calls: ["sleep elderly", "memroy", "Zylberfeld, 2021", "10.1000/naps", "zebra"].map((query) => (
       { name: "get_references", input: { query } })).concat({ name: "get_references", input: numbers({ from: 101 }) as { query: string } }) };
   }
+  if (latest.startsWith("Check the citation.")) {
+    return afterTools ? { text: "The abstract supports it.", calls: [] } : { text: "", calls: [
+      { name: "get_abstracts", input: { ids: ["zylberfeld2021", "[@stored]", "bare", "nobody"] } as unknown as Record<string, string> }] };
+  }
+  if (latest.startsWith("Use my notes.")) {
+    return afterTools ? { text: "Used your notes.", calls: [] } : { text: "", calls: [{ name: "read_reference_notes", input: {} }, { name: "read_reference_notes", input: { query: "lisbon" } }] };
+  }
   if (latest.startsWith("Fix the inland drift.")) {
     if (!results.length) return { text: "", calls: [{ name: "search_text", input: { query: "drift was larger" } }] };
     if (results.length === 1) {
@@ -240,7 +248,7 @@ test.beforeAll(async () => {
     const messages = (body.messages as { role: string; content: string | Block[] }[]).map(({ role, content }) => ({ role,
       content: typeof content === "string" ? content : content.map(flat).join(""),
       cached: typeof content !== "string" && content.some(({ cache_control }) => cache_control) }));
-    const seen: Request = { system: blocks.map(({ text }) => text).join(""), tools: Boolean(body.tools),
+    const seen: Request = { system: blocks.map(({ text }) => text).join(""), tools: Boolean(body.tools), offered: ((body.tools ?? []) as { name: string }[]).map(({ name }) => name),
       cached: blocks.some(({ cache_control }) => cache_control) && Boolean(messages.at(-1)?.cached),
       messages: messages.map(({ role, content }) => ({ role, content })) };
     // Record arrival before delaying the response. A cancelled request can finish during a later test.
@@ -556,7 +564,8 @@ test("uses tools with OpenAI through the Responses API, sending its reasoning ba
   const [first, second] = openAIRequests;
   expect(first.store).toBe(false);
   expect(first.include).toEqual(["reasoning.encrypted_content"]);
-  expect(first.tools).toHaveLength(agentTools.length);
+  // All but the one for reading the reference notes, which the author has to allow.
+  expect(first.tools).toHaveLength(agentTools.length - 1);
   expect(first.instructions).toContain("add_comment leaves a comment");
   expect(first.input).toHaveLength(1);
   expect(second.input.map(({ type, role }) => type ?? role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
@@ -731,6 +740,77 @@ test("searches the library by words, best match first", async ({ page, request }
   expect(results).toContain("0 of the 103 references match “zebra”");
   // A library longer than a list is read in parts.
   expect(results).toMatch(/The library has 103 references; numbers 101 to 103:\n- \[other97\]/u);
+});
+
+test("reads the abstracts of references, from the library or looked up", async ({ page, request }) => {
+  const asked: string[] = [];
+  await page.route("**/api/references/abstract?**", (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: { abstract: "AIM: Drift was small.", source: "PubMed" } });
+  });
+  const panel = await open(page, request, undefined, undefined, (snapshot) => {
+    Object.assign(snapshot.references[0], { PMID: "123456", DOI: "10.1000/drift" });
+    snapshot.references.push({ id: "stored", type: "book", title: "Kept", abstract: "<p>Its own abstract.</p>" }, { id: "bare", type: "book", title: "Bare" });
+  });
+  await say(panel, "Check the citation.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("The abstract supports it.");
+  await expect(answer.getByRole("list", { name: "What it did" })).toContainText("Read 4 abstracts");
+  const results = requests[1].messages[2].content;
+  expect(results).toContain("[zylberfeld2021] Zylberfeld (2021). A secret reference title\nAbstract, from PubMed: AIM: Drift was small.");
+  expect(results).toContain("[stored] no authors (n.d.). Kept\nAbstract, from the library: Its own abstract.");
+  expect(results).toContain("No abstract: the library has none, and no PMID or DOI to look it up by.");
+  expect(results).toContain("[nobody] There is no reference with this id.");
+  // Only what the library doesn't have is looked up.
+  expect(asked).toEqual(["?pmid=123456&doi=10.1000%2Fdrift"]);
+});
+
+test("reads the reference notes only while the author allows it", async ({ page, request }) => {
+  const document = { type: "doc", content: [{ type: "paragraph", content: [text("Private thought on Lisbon, see "),
+    { type: "crossReference", attrs: { targetId: "sec-methods" } }, text(" and "), { type: "citation", attrs: { items: [{ referenceId: "zylberfeld2021" }] } }] }] };
+  const note = { ...newNote("note-private", manuscript().references[0]), document };
+  await writeFile(`${workspace}/reference-notes.json`, JSON.stringify({ version: 1, notes: [note] }));
+  try {
+    const panel = await open(page, request);
+    // Off to begin with: the tool isn't offered, and a model that calls it anyway gets nothing.
+    await say(panel, "Use my notes.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Used your notes.");
+    expect(requests[0].offered).not.toContain("read_reference_notes");
+    expect(requests[0].offered).toContain("get_abstracts");
+    expect(JSON.stringify(requests)).not.toContain("Private thought");
+    expect(requests[1].messages[2].content).toMatch(/The author does not share their reference notes\..*Steps left: \d+/su);
+
+    const share = async () => {
+      await panel.getByRole("button", { name: "More" }).click();
+      await panel.getByRole("menuitemcheckbox", { name: /Let AI read my reference notes/u }).click();
+    };
+    await share();
+    await expect(panel).toContainText("It can read your reference notes.");
+    await say(panel, "Use my notes.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" })).toHaveCount(2);
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("Used your notes.");
+    expect(requests[2].offered).toContain("read_reference_notes");
+    const read = requests[3].messages.at(-1)?.content ?? "";
+    expect(read).toContain("Private thought on Lisbon, see Section 2 and [@zylberfeld2021]");
+    expect(read).toContain("1 of the 1 notes match “lisbon”");
+
+    // Taken back: what was read before is no longer sent either.
+    await share();
+    await expect(panel).not.toContainText("It can read your reference notes.");
+    await say(panel, "Thanks.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+    expect(requests[4].offered).not.toContain("read_reference_notes");
+    expect(JSON.stringify(requests[4])).not.toContain("Private thought");
+
+    // The choice is kept for this document.
+    await share();
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Manuscript" })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Alt+j");
+    await expect(panel).toContainText("It can read your reference notes.");
+  } finally {
+    await rm(`${workspace}/reference-notes.json`, { force: true });
+  }
 });
 
 test("places an edit in the paragraph the model names when its words appear twice", async ({ page, request }) => {

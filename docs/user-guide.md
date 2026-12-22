@@ -93,7 +93,7 @@ Keep notes on the references you find, before you know where they fit in the pap
 
 Removing a reference from the library keeps its note, marked **Not in the library**, and **Add back to library** restores the reference.
 
-Notes are not part of the manuscript: they are never exported, counted, or sent to AI. Named versions leave them out, and restoring a version doesn't change them. **A `.scidoc` project file does include them, so anyone you share it with can read your notes.**
+Notes are not part of the manuscript: they are never exported or counted, and the AI chat can read them only if you allow it (see **Chat with AI**). Named versions leave them out, and restoring a version doesn't change them. **A `.scidoc` project file does include them, so anyone you share it with can read your notes.**
 
 ## Check spelling and grammar
 
@@ -131,6 +131,8 @@ API keys and header values are kept in the operating system's credential store (
   - read a section by title or number, or specific paragraphs by number, and search for every place a phrase appears in the text, table cells and captions;
   - read a table as rows and columns, and look at a figure's image (models that accept images);
   - search the reference library by title, author, year, journal or abstract, best match first and allowing for typing mistakes, and see how each reference is cited and how often, which are never cited, and which cited keys are missing;
+  - read the abstracts of your references, to check whether a citation supports what the text says. If the library has no abstract, SciDoc looks it up in PubMed or by DOI, which sends them the PMID or DOI. The model never sees full papers;
+  - read your reference notes, only if you turn on **Let AI read my reference notes** in the chat's **⋯** menu. It is off until you do, for each document and on this computer. While it is on, the line under the message box says so. Turning it off also takes the notes it read out of what the chat sends from then on, though its earlier answers may still mention them;
   - propose edits to existing text, add new text (paragraphs, sections and subsections, lists, tables with captions and equations, with bold, italic and other formatting, citations from your library, cross-references and footnotes; for example a first draft in an empty manuscript), comment on passages, and reply in open comment threads.
 
   The panel shows each step as it happens, and the answer lists what it read, commented and replied. It takes at most 20 steps per answer, and is told how many it has left. If a step fails after others have run, what they did stays and the answer says it stopped early. Comments and replies are posted right away with the model as author and an **AI** badge; delete a thread you don't want. It never resolves or deletes threads. Author emails, ORCIDs and affiliations are never sent.

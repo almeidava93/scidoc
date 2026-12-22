@@ -719,8 +719,23 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
   const replies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
   const commentEdits = useCommentEdits({ editor, threads: comments.threads, act: comments.act, onNotice: showNotice });
+  // Notes are private until the author says otherwise, for this document and on this computer.
+  const sharingKey = `scidoc-ai-notes:${initial.workspaceId}`;
+  const [notesShared, setNotesShared] = useState(() => storage.getItem(sharingKey) === "yes");
+  function shareNotes(shared: boolean) {
+    if (shared) storage.setItem(sharingKey, "yes");
+    else storage.removeItem(sharingKey);
+    setNotesShared(shared);
+  }
   const chat = useAIChat({ editor, threads: comments.threads, title, abstract, authors, citationStyle, references, language, act: comments.act, onNotice: showNotice,
-    onNeedsConnection: needsAIConnection });
+    onNeedsConnection: needsAIConnection, notes: { shared: notesShared, read: async () => {
+      // What was typed a moment ago is saved first, so the model reads the notes as they are now.
+      await notes.flush();
+      return (await notes.load() ?? notes.notes).map((note) => {
+        const entry = notes.entries.get(note.id);
+        return { note, reference: entry ?? note.reference, inLibrary: Boolean(entry) };
+      });
+    } } });
   const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
   /** Clicking a card selects its thread and scrolls its passage into view, unless it is already in view. */
@@ -1140,7 +1155,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onClose={() => setPanel(null)} />}
       {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
         onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
-        onDictation={() => setShowDictation(true)} />}
+        onDictation={() => setShowDictation(true)} notesShared={notesShared} onNotesShared={shareNotes} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {writing && showFigure && <FigureDialog editor={writing} onClose={() => setShowFigure(false)} />}
       {writing && showLink && <LinkDialog editor={writing} onClose={() => setShowLink(false)} />}
