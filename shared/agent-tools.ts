@@ -23,6 +23,8 @@ const paragraph = integer("Optional: the number of the paragraph (¶) the quote 
 
 /** Most paragraphs read_paragraphs returns at once. */
 export const maxParagraphsRead = 200;
+/** Most references get_references lists at once. */
+export const maxReferencesListed = 100;
 /** Most places search_text lists. */
 export const maxSearchMatches = 50;
 
@@ -46,8 +48,11 @@ export const agentTools: ToolDefinition[] = [
     parameters: object({ table: text("The table's label or number, such as \"Table 2\" or \"2\", as in the outline.") }) },
   { name: "view_figure", description: "Look at a figure's image, with its caption, alt text and width. Only models that accept images can see it; others get the caption and alt text.",
     parameters: object({ figure: text("The figure's label or number, such as \"Figure 1\" or \"1\", as in the outline.") }) },
-  { name: "get_references", description: "The reference library: each reference's key, authors, year, title, journal and DOI, how it appears when cited in the text, and how many times it is cited. Also lists references never cited. Give a query to search instead of listing everything.",
-    parameters: object({ query: text("Words to find in the authors, title, journal, year, key or DOI. Leave empty for the whole library.") }, []) },
+  { name: "get_references", description: "The reference library: each reference's key, authors, year, title, journal and DOI, how it appears when cited in the text, and how many times it is cited. Also lists references never cited. Give a query to search instead of listing everything: it finds references with at least one of the words, best match first, so a few telling words work better than a sentence.",
+    parameters: object({
+      query: text("Words to find in the title, authors, year, journal, key and any stored abstract, such as \"smith 2024\" or \"sleep older adults memory\"; or a DOI or PMID. Leave empty for the whole library."),
+      from: integer(`Optional: the number of the first reference to show, when there are more than the ${maxReferencesListed} listed at once. 1 when left out.`),
+    }, []) },
   { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",
     parameters: object({ include_resolved: boolean("Also list resolved threads.") }, []) },
   // Acting: everything is a proposal for the author.

@@ -147,6 +147,10 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
       { name: "view_figure", input: { figure: "1" } },
     ] };
   }
+  if (latest.startsWith("Search the library.")) {
+    return afterTools ? { text: "Searched.", calls: [] } : { text: "", calls: ["sleep elderly", "memroy", "Zylberfeld, 2021", "10.1000/naps", "zebra"].map((query) => (
+      { name: "get_references", input: { query } })).concat({ name: "get_references", input: numbers({ from: 101 }) as { query: string } }) };
+  }
   if (latest.startsWith("Fix the inland drift.")) {
     if (!results.length) return { text: "", calls: [{ name: "search_text", input: { query: "drift was larger" } }] };
     if (results.length === 1) {
@@ -706,6 +710,27 @@ test("finds its way with the outline, metadata, paragraphs, search, tables, refe
   } finally {
     await rm(`${workspace}/${asset}`, { force: true });
   }
+});
+
+test("searches the library by words, best match first", async ({ page, request }) => {
+  const panel = await open(page, request, undefined, undefined, (snapshot) => {
+    snapshot.references.push(
+      { id: "naps", type: "article-journal", title: "Napping in the elderly", DOI: "10.1000/naps", author: [{ family: "Lee" }] },
+      { id: "both", type: "article-journal", title: "Sleep of elderly people", abstract: "Memory was tested.", author: [{ family: "Costa" }] },
+      ...Array.from({ length: 100 }, (_, index) => ({ id: `other${index}`, type: "book", title: `Unrelated volume ${index}` })));
+  });
+  await say(panel, "Search the library.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Searched.");
+  const results = requests[1].messages[2].content;
+  // The words needn't be side by side, and the reference with both comes first.
+  expect(results).toMatch(/2 of the 103 references match “sleep elderly”, best match first:\n- \[both\].*\n- \[naps\]/u);
+  // A typing mistake finds the word, here in an abstract the library has.
+  expect(results).toMatch(/1 of the 103 references match “memroy”, best match first:\n- \[both\]/u);
+  expect(results).toMatch(/match “Zylberfeld, 2021”, best match first:\n- \[zylberfeld2021\]/u);
+  expect(results).toMatch(/1 of the 103 references match “10\.1000\/naps”, best match first:\n- \[naps\]/u);
+  expect(results).toContain("0 of the 103 references match “zebra”");
+  // A library longer than a list is read in parts.
+  expect(results).toMatch(/The library has 103 references; numbers 101 to 103:\n- \[other97\]/u);
 });
 
 test("places an edit in the paragraph the model names when its words appear twice", async ({ page, request }) => {

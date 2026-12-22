@@ -2,7 +2,8 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { newManuscript, type Reference } from "../shared/manuscript.ts";
-import { indexNotes, mistakes, searchNotes } from "../client/src/note-search.ts";
+import { indexNotes, searchNotes } from "../client/src/note-search.ts";
+import { mistakes } from "../client/src/ranked-search.ts";
 import { applyNoteAction, emptyNotes, newNote, type NotesFile, notesFile } from "../shared/reference-notes.ts";
 
 const workspace = ".scidoc/test-workspace";

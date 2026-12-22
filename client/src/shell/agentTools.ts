@@ -1,12 +1,14 @@
 import type { Editor } from "@tiptap/core";
 import { manuscriptFields } from "../../../shared/document-fields.ts";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { maxParagraphsRead, maxSearchMatches } from "../../../shared/agent-tools.ts";
+import { maxParagraphsRead, maxReferencesListed, maxSearchMatches } from "../../../shared/agent-tools.ts";
 import { maxImageCharacters, type ToolImage } from "../../../shared/ai-chat.ts";
 import type { CommentThread } from "../../../shared/comments.ts";
 import { type CitationStyle, parseAuthors, type Reference } from "../../../shared/manuscript.ts";
 import type { Target } from "../../../shared/structure.ts";
 import { citationTexts } from "../citation-preview.ts";
+import { buildIndex, countWords, pastedIdentifier, rankedSearch } from "../ranked-search.ts";
+import { referenceInfo, searchReferences } from "../references.ts";
 import { getTargets } from "../structure.ts";
 import { sectionAround } from "./aiCheck.ts";
 import { anchorRange, type ReadableSegment, readableSegments, readableText } from "./aiReview.ts";
@@ -381,7 +383,26 @@ function authorsOf(reference: Reference) {
 
 const yearOf = (reference: Reference) => (reference.issued as { "date-parts"?: unknown[][] } | undefined)?.["date-parts"]?.[0]?.[0] ?? "n.d.";
 
-export function references(editor: Editor, library: Reference[], query: string) {
+/** The library's references that match, best first: as the author searches the notes, or by how one reads when cited. */
+function findReferences(library: Reference[], query: string, citedAs: Map<string, string>) {
+  const wanted = normal(query);
+  const labelled = library.filter(({ id }) => normal(citedAs.get(id) ?? "") === wanted);
+  if (labelled.length) return labelled;
+  const identifier = pastedIdentifier(query);
+  if (identifier) return searchReferences(library, identifier);
+  const text = (value: unknown) => typeof value === "string" ? value : "";
+  const found = rankedSearch(buildIndex(library.map((reference) => {
+    const { title, authors, year } = referenceInfo(reference);
+    const counts = countWords(`${title} ${authors}`, 2);
+    // An abstract is long and only partly about the topic: its words count less.
+    countWords(text(reference.abstract), 0.5, counts);
+    return [countWords([year, reference.id, text(reference["container-title"]), text(reference.publisher)].join(" "), 1, counts)];
+  })), query);
+  if (!found) return [];
+  return [...found.scores].sort(([a, scoreA], [b, scoreB]) => scoreB - scoreA || a - b).map(([position]) => library[position]);
+}
+
+export function references(editor: Editor, library: Reference[], query: string, first?: unknown) {
   const labels = citationTexts(editor);
   const cited = new Map<string, number>();
   const citedAs = new Map<string, string>();
@@ -406,12 +427,14 @@ export function references(editor: Editor, library: Reference[], query: string) 
     fields.push(count ? `Cited ${count === 1 ? "once" : `${count} times`}, as ${citedAs.get(reference.id) ?? "a citation"}` : "Never cited");
     return `- ${fields.join(". ")}.`;
   };
-  const matching = wanted ? library.filter((reference) => normal(describe(reference)).includes(wanted)) : library;
+  const matching = wanted ? findReferences(library, query, citedAs) : library;
   if (!library.length) return `The reference library is empty.${missing.length ? ` The text cites keys that are not in it: ${missing.join(", ")}.` : ""}`;
-  const shown = matching.slice(0, 100);
+  const start = Math.max(1, Math.min(matching.length || 1, Math.floor(Number(first) || 1)));
+  const shown = matching.slice(start - 1, start - 1 + maxReferencesListed);
+  const part = matching.length > shown.length ? `; numbers ${start} to ${start + shown.length - 1}` : "";
   const lines = [wanted
-    ? `${matching.length} of the ${library.length} references match ${quoted(query.trim())}${matching.length > shown.length ? `; the first ${shown.length}` : ""}:`
-    : `The library has ${library.length} references${library.length > shown.length ? `; the first ${shown.length}` : ""}:`, ...shown.map(describe)];
+    ? `${matching.length} of the ${library.length} references match ${quoted(query.trim())}, best match first${part}:`
+    : `The library has ${library.length} references${part}:`, ...shown.map(describe)];
   if (!wanted) {
     const uncited = library.filter(({ id }) => !cited.has(id));
     lines.push(uncited.length ? `Never cited: ${uncited.map(({ id }) => id).join(", ")}.` : "Every reference is cited at least once.");

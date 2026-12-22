@@ -362,7 +362,7 @@ function toolRunner(editor: Editor, options: {
       case "get_references": {
         const query = field(input, "query");
         options.did(query.trim() ? `Searched the references for ${quoted(clip(query.trim(), 60))}` : "Read the references");
-        return text(clip(readReferences(editor, options.details().references, query), 200_000));
+        return text(clip(readReferences(editor, options.details().references, query, input.from), 200_000));
       }
       case "list_comments":
         options.did("Read the comments");

@@ -130,7 +130,7 @@ API keys and header values are kept in the operating system's credential store (
   - find its way with the outline (sections with numbered paragraphs, figures, tables, equations), the title, abstract, authors' names and word counts, and the comment threads, resolved ones included;
   - read a section by title or number, or specific paragraphs by number, and search for every place a phrase appears in the text, table cells and captions;
   - read a table as rows and columns, and look at a figure's image (models that accept images);
-  - look up the reference library: how each reference is cited and how often, which are never cited, and which cited keys are missing;
+  - search the reference library by title, author, year, journal or abstract, best match first and allowing for typing mistakes, and see how each reference is cited and how often, which are never cited, and which cited keys are missing;
   - propose edits to existing text, add new text (paragraphs, sections and subsections, lists, tables with captions and equations, with bold, italic and other formatting, citations from your library, cross-references and footnotes; for example a first draft in an empty manuscript), comment on passages, and reply in open comment threads.
 
   The panel shows each step as it happens, and the answer lists what it read, commented and replied. It takes at most 20 steps per answer, and is told how many it has left. If a step fails after others have run, what they did stays and the answer says it stopped early. Comments and replies are posted right away with the model as author and an **AI** badge; delete a thread you don't want. It never resolves or deletes threads. Author emails, ORCIDs and affiliations are never sent.
