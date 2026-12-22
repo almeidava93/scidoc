@@ -1,32 +1,42 @@
 import { expect, test } from "@playwright/test";
+import { newManuscript } from "../shared/manuscript.ts";
+import { openMenu } from "./shell.ts";
 
 test("keeps file actions in the menu bar and lets the outline collapse", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => localStorage.removeItem("scidoc-view"));
   await page.reload();
-  const file = page.getByRole("menuitem", { name: "File", exact: true });
-  await file.click();
-  const menu = page.getByRole("menu", { name: "File" });
+  const menu = await openMenu(page, "File");
   for (const item of ["Save project", "Open project…", "Word (DOCX)", "LaTeX (ZIP)", "PDF", "Version history", "Print"]) {
     await expect(menu.getByRole("menuitem", { name: item })).toBeVisible();
   }
+  // From the keyboard: down the commands, right to the next menu.
   await expect(menu.getByRole("menuitem", { name: /^Save (Ctrl|⌘)/u })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("menu", { name: "Edit" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toBeFocused();
+  // Exporting has a button of its own.
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("menu", { name: "Export" }).getByRole("menuitem")).toHaveText(["Word (DOCX)", "LaTeX (ZIP)", "PDF"]);
+  await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Hide outline" }).click();
   await expect(page.getByRole("navigation", { name: "Manuscript outline" })).toBeHidden();
-  await page.getByRole("menuitem", { name: "View", exact: true }).click();
+  await openMenu(page, "View");
   await page.getByRole("menuitemcheckbox", { name: "Outline" }).click();
   await expect(page.getByRole("navigation", { name: "Manuscript outline" })).toBeVisible();
+  await page.getByRole("button", { name: "More tools" }).click();
   for (const name of ["Bold", "Italic", "Underline", "Strikethrough", "Link", "Quote", "Undo", "Redo"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }
 });
 
-test("shows word counts and keeps view preferences per browser", async ({ page }) => {
+test("shows word counts and keeps view preferences per browser", async ({ page, request }) => {
+  // Whatever an earlier test left would be counted too.
+  const current = await request.get("/api/manuscript");
+  expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: newManuscript() })).ok()).toBe(true);
   await page.goto("/");
   const editor = page.getByRole("textbox", { name: "Manuscript", exact: true });
   await editor.fill("One two three four.");

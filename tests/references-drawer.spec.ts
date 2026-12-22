@@ -23,24 +23,17 @@ test("every toolbar tool can be reached at any window width", async ({ page }) =
     // The toolbar never scrolls sideways: what doesn't fit is under More tools.
     await expect.poll(() => toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await expect(page.getByRole("button", { name: "References", exact: true })).toBeInViewport();
-    // The button keeps its name; its style badge goes first when room is short.
-    await expect(page.getByRole("button", { name: "References", exact: true }).getByText("References", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Comments/u })).toBeInViewport();
     const more = toolbar.getByRole("button", { name: "More tools" });
-    if (width === 1280) await expect(more).toHaveCount(0);
-    else {
-      await more.click();
-      await expect(toolbar.getByRole("group", { name: "More tools" })).toBeInViewport({ ratio: 1 });
-    }
+    await more.click();
+    await expect(toolbar.getByRole("group", { name: "More tools" })).toBeInViewport({ ratio: 1 });
     for (const name of tools) {
       const tool = toolbar.getByLabel(name, { exact: true });
       await expect(tool, `${name} at ${width}px`).toBeVisible();
       await expect(tool, `${name} at ${width}px`).toBeInViewport();
     }
-    if (width !== 1280) {
-      await page.keyboard.press("Escape");
-      await expect(toolbar.getByRole("group", { name: "More tools" })).toHaveCount(0);
-    }
+    await page.keyboard.press("Escape");
+    await expect(toolbar.getByRole("group", { name: "More tools" })).toHaveCount(0);
   }
   // A tool works from the More menu: a table goes into the manuscript.
   await page.getByRole("textbox", { name: "Manuscript" }).click();
@@ -95,9 +88,9 @@ test("the drawer keeps the library and adding references apart", async ({ page }
   await again.getByRole("button", { name: /^Edit Sampling Strategies/u }).click();
   await expect(again.getByRole("button", { name: "Insert citation" })).toHaveCount(0);
   await again.getByRole("button", { name: "Cancel" }).click();
-  // The citation style is chosen here, and shown on the References button.
+  // The citation style is chosen here, and shown in the status bar.
   await again.getByLabel("Citation style").selectOption("vancouver");
-  await expect(page.getByRole("button", { name: "References", exact: true })).toContainText("Vancouver");
+  await expect(page.locator(".status-bar")).toContainText("Vancouver");
   await expect(page.locator("[data-citation]")).toHaveText("(1)");
 });
 

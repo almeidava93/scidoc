@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { newManuscript } from "../shared/manuscript.ts";
+import { openMenu } from "./shell.ts";
 
 function manuscriptWith(paragraphs: string[], title = "Polished paper") {
   const snapshot = newManuscript();
@@ -15,8 +16,7 @@ function manuscriptWith(paragraphs: string[], title = "Polished paper") {
 }
 
 async function menu(page: Page, name: string, item: string) {
-  await page.getByRole("menuitem", { name, exact: true }).click();
-  await page.getByRole("menu", { name }).getByRole("menuitem", { name: item, exact: true }).click();
+  await (await openMenu(page, name)).getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 test.describe("on the shared test workspace", () => {
@@ -34,7 +34,7 @@ test.describe("on the shared test workspace", () => {
     const root = page.locator("html");
     const surface = () => page.evaluate(() => getComputedStyle(document.querySelector(".page") as Element).backgroundColor);
     expect(await surface()).toBe("rgb(255, 255, 255)");
-    await page.getByRole("menuitem", { name: "View", exact: true }).click();
+    await openMenu(page, "View");
     await page.getByRole("menuitemcheckbox", { name: "Dark theme" }).click();
     await expect(root).toHaveAttribute("data-theme", "dark");
     expect(await surface()).not.toBe("rgb(255, 255, 255)");
@@ -42,7 +42,7 @@ test.describe("on the shared test workspace", () => {
     await expect(root).toHaveAttribute("data-theme", "dark");
     await expect(page.getByRole("textbox", { name: "Manuscript" })).toContainText("First paragraph.");
 
-    await page.getByRole("menuitem", { name: "View", exact: true }).click();
+    await openMenu(page, "View");
     await page.getByRole("menuitemcheckbox", { name: "System theme" }).click();
     await expect(root).not.toHaveAttribute("data-theme");
     expect(await surface()).toBe("rgb(255, 255, 255)");

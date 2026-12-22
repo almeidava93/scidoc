@@ -1,15 +1,12 @@
 import { Fragment } from "react";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { targetHref } from "../../shared/structure.ts";
-import { currentSection } from "./shell/StatusBar.tsx";
+import { useReadingSection } from "./shell/readingSection.ts";
 import { getTargets, moveSection, sectionMoves } from "./structure.ts";
 
-export function Outline({ editor, disabled }: { editor: Editor; disabled: boolean }) {
-  const { targets, current } = useEditorState({
-    editor,
-    selector: ({ editor }) => ({ targets: getTargets(editor), current: currentSection(editor)?.id }),
-    equalityFn: (previous, next) => previous?.targets === next?.targets && previous?.current === next?.current,
-  });
+export function Outline({ editor, canvas, disabled }: { editor: Editor; canvas: HTMLElement | null; disabled: boolean }) {
+  const targets = useEditorState({ editor, selector: ({ editor }) => getTargets(editor), equalityFn: (previous, next) => previous === next });
+  const current = useReadingSection(editor, canvas);
   const sections = targets.filter(({ kind }) => kind === "heading");
   const moves = sectionMoves(editor.state.doc, targets);
 

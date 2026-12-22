@@ -1,6 +1,7 @@
+import { PanelClose } from "./SidePanel.tsx";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ChatSummary } from "../../../shared/chats.ts";
 import { whisperLanguage } from "../../../shared/speech.ts";
 import type { Reference } from "../../../shared/manuscript.ts";
@@ -374,8 +375,10 @@ function where(editor: Editor) {
 /** What a shortcut asks of the chat: to put the cursor in the message box, or to start or end dictation. */
 export type ChatRequest = "focus" | "dictate";
 
-export function ChatPanel({ editor, chat, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation, references, onAddReferences, onAcceptNote, onOpenNote, notesShared, onNotesShared }: {
+export function ChatPanel({ editor, chat, keptDraft, language, request, onRequestDone, onClose, onConnections, onUsage, onDictation, references, onAddReferences, onAcceptNote, onOpenNote, notesShared, onNotesShared }: {
   editor: Editor; chat: AIChat;
+  /** What is being typed, for when the panel comes back after another. */
+  keptDraft: RefObject<string>;
   /** The manuscript's language tag, which dictation follows unless its settings say otherwise. */
   language: string;
   request: ChatRequest | null; onRequestDone: () => void;
@@ -389,7 +392,8 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
 }) {
   const [view, setView] = useState<"chat" | "history">("chat");
   const [menu, setMenu] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => keptDraft.current);
+  useEffect(() => { keptDraft.current = draft; }, [draft, keptDraft]);
   /** Parts of answers quoted in the next message, each with the author's comment. */
   const [quotes, setQuotes] = useState<ChatQuote[]>([]);
   /** Text selected in an answer, and where to show the button that quotes it. */
@@ -415,9 +419,7 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
   const context = useEditorState({ editor, selector: ({ editor }) => where(editor),
     equalityFn: (a, b) => Boolean(b) && a.empty === b?.empty && a.selected === b?.selected });
 
-  // The page leaves room for the panel at its width; see .chat-open in styles.css.
   useEffect(() => {
-    document.documentElement.style.setProperty("--chat-panel-width", `${width}px`);
     localStorage.setItem(widthKey, String(width));
   }, [width]);
   useEffect(() => {
@@ -658,7 +660,8 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
     const text = selection.toString().trim();
     if (!answer || !list.current?.contains(answer) || !text) { setPicked(null); return; }
     const box = range.getBoundingClientRect();
-    const frame = panel.current.getBoundingClientRect();
+    // The button is placed in the side panel, which the chat fills below the tabs.
+    const frame = (panel.current.offsetParent ?? panel.current).getBoundingClientRect();
     const above = box.top - frame.top - 44;
     setPicked({
       text: text.slice(0, maxQuote),
@@ -758,7 +761,7 @@ export function ChatPanel({ editor, chat, language, request, onRequestDone, onCl
             </button>
           </div>}
         </span>
-        <button type="button" className="icon-button chat-icon-button" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
+        <PanelClose onClose={onClose} />
       </header>
 
       {view === "history" ? <HistoryView chat={chat} onOpen={() => setView("chat")} /> : <>

@@ -1,3 +1,4 @@
+import { PanelClose } from "./shell/SidePanel.tsx";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { type CitationItem, type CitationStyle, citationStyleSchema, type Reference } from "../../shared/manuscript.ts";
@@ -224,8 +225,8 @@ export function ReferenceLibrary({ editor, into, noted, onNote, pick = false, re
   return (
     <dialog ref={dialog} className="side-panel reference-library" aria-labelledby="reference-library-title" onClose={onClose} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.close(); } }}>
       <header className="reference-header">
-        <h2 id="reference-library-title">{target ? "Edit citation" : pick ? "New note" : "Reference library"}</h2>
-        <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+        <h2 id="reference-library-title" className={target || pick ? undefined : "visually-hidden"}>{target ? "Edit citation" : pick ? "New note" : "Reference library"}</h2>
+        <PanelClose onClose={() => dialog.current?.close()} />
       </header>
       {/* A setting for the whole manuscript, apart from finding and citing; editing one citation doesn't need it. */}
       {!target && !pick && <label className="reference-style">Citation style

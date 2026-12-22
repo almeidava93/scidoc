@@ -4,6 +4,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { newManuscript, type ManuscriptSnapshot } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
+import { openMenu } from "./shell.ts";
 
 const workspace = ".scidoc/test-workspace";
 const profile = `${workspace}/export-profile.json`;
@@ -297,7 +298,7 @@ test("saves pending edits before exporting", async ({ request, page }) => {
   }));
   await page.goto("/");
   await page.getByRole("textbox", { name: "Title", exact: true }).fill("Submission");
-  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await openMenu(page, "File");
   const download = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "LaTeX (ZIP)" }).click();
   expect((await download).suggestedFilename()).toBe("manuscript-latex.zip");

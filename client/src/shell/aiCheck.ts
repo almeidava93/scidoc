@@ -8,7 +8,7 @@ import { renderEquation } from "./equations.ts";
 import { insertionNodes } from "./insertMarkdown.ts";
 import { renderInlineMath } from "./scientific.tsx";
 import { appendixPosition } from "../structure.ts";
-import { currentSection } from "./StatusBar.tsx";
+import { currentSection } from "./readingSection.ts";
 import {
   acceptFieldSuggestion, fieldSuggestions, removeFieldSuggestions, showFieldSuggestion,
 } from "./fieldSuggestions.ts";

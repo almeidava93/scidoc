@@ -1,3 +1,4 @@
+import { PanelClose } from "./shell/SidePanel.tsx";
 import { useEffect, useRef, useState } from "react";
 import { citationStyleSchema } from "../../shared/manuscript.ts";
 import type { ProfileSet } from "../../server/workspace-files.ts";
@@ -78,7 +79,10 @@ export function Profiles({ onClose, onStyle }: {
   }
 
   return <dialog ref={dialog} className="side-panel profiles-panel" aria-labelledby="profiles-title" onClose={onClose} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.close(); } }}>
-    <h2 id="profiles-title">Journal profiles</h2>
+    <header className="dialog-header">
+      <h2 id="profiles-title" className="visually-hidden">Journal profiles</h2>
+      <PanelClose onClose={() => dialog.current?.close()} />
+    </header>
     {set && selected && <>
       <label>Export profile<select value={set.selected} onChange={(event) => setSet({ ...set, selected: event.target.value })}>
         {set.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}

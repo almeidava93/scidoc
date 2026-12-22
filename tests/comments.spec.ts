@@ -77,7 +77,7 @@ test.describe("on the shared test workspace", () => {
     await expect(thread).toContainText("Mira Chen");
     await expect(thread).toContainText("Cite the 2019 drift study here.");
     await expect(page.locator(".ProseMirror .comment-anchor")).toHaveText(sentence);
-    await expect(page.getByRole("button", { name: "Comments (1 open)" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Comments 1" })).toBeVisible();
 
     await thread.getByRole("textbox", { name: "Reply" }).fill("Added it to the references.");
     await thread.getByRole("button", { name: "Reply", exact: true }).click();

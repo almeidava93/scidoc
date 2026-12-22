@@ -33,9 +33,10 @@ import { type DocumentStyle, styleVariables } from "../../shared/document-style.
 import { projectFile, rememberProjectFile, type ProjectFileHandle } from "./project-file.ts";
 import { AuthorsField } from "./shell/AuthorsField.tsx";
 import { highlightColors, stepFontSize } from "./shell/TextFormatting.tsx";
-import { Icon } from "./shell/Icon.tsx";
+import { Icon, Logo } from "./shell/Icon.tsx";
 import { LinkDialog } from "./shell/LinkDialog.tsx";
-import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
+import { type Menu, MenuBar, MenuButton, type MenuItem, mod } from "./shell/MenuBar.tsx";
+import { type PanelName, SidePanel } from "./shell/SidePanel.tsx";
 import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
 import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
@@ -53,7 +54,7 @@ import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
 import { type ChatNote, useAIChat } from "./shell/aiChat.ts";
 import { ChatPanel, type ChatRequest } from "./shell/ChatPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
-import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
+import { blockStyle, citationStyleLabels, setBlockStyle, shortStyleLabel, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
 import { anchorSelection, liveCommentsSignal, newCommentId, removeAnchor, setAnchorState, useComments } from "./shell/comments.ts";
 import { CommentRail, CommentsPanel, NewThreadCard, type PendingThread, railFits } from "./shell/CommentsUI.tsx";
@@ -118,6 +119,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [panel, setPanel] = useState<Panel | null>(null);
+  /** What was being typed to the AI, kept while another side panel shows. */
+  const chatDraft = useRef("");
   /** What a shortcut asked of the chat, until the panel has done it. */
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null);
   const [showFigure, setShowFigure] = useState(false);
@@ -911,12 +914,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const writingIn = showingNotes ? activeNote?.id : "manuscript";
   const writingCanvas = showingNotes ? notesCanvas : canvas;
 
-  function openPanel(next: Panel | "references") {
+  /** Opens a side panel. Coming back by its tab, the chat carries on where it was. */
+  function openPanel(next: PanelName, byTab = false) {
     if (next === "comments" || next === "chat") showNotes(false);
     if (next === "references") { setPanel(null); setReferenceDialog("insert"); return; }
     setReferenceDialog(null);
     // The chat opens on a new conversation; earlier ones are in its history.
-    if (next === "chat" && panel !== "chat") chat.startFresh();
+    if (next === "chat" && panel !== "chat" && !byTab) { chat.startFresh(); chatDraft.current = ""; }
     setPanel(next);
   }
 
@@ -936,6 +940,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const run = () => writing?.chain().focus();
   const block = writing ? blockStyle(writing) : "paragraph";
   const hasAppendix = editor ? appendixPosition(editor.state.doc) >= 0 : false;
+  const exports: MenuItem[] = [
+    ...(dirty && !autosave ? [{ heading: "Save the manuscript first" }] : []),
+    { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
+    { label: "LaTeX (ZIP)", disabled: !canExport, onSelect: () => void downloadExport("latex") },
+    { label: "PDF", disabled: !canExport, onSelect: () => void downloadExport("pdf") },
+  ];
+
   const menus: Menu[] = [
     { label: "File", items: [
       { label: live ? "Save manuscript" : "Save", shortcut: `${mod}S`, disabled: !canSave, onSelect: () => void save() },
@@ -945,10 +956,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Open project…", disabled: unsaved || saving || projectBusy, onSelect: () => void chooseProject() },
       { label: "Open recent…", disabled: unsaved || saving || projectBusy, onSelect: () => setShowRecent(true) },
       { separator: true },
-      { heading: dirty && !autosave ? "Export (save first)" : "Export" },
-      { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
-      { label: "LaTeX (ZIP)", disabled: !canExport, onSelect: () => void downloadExport("latex") },
-      { label: "PDF", disabled: !canExport, onSelect: () => void downloadExport("pdf") },
+      { heading: "Export" },
+      ...exports,
       { separator: true },
       { label: "Version history", onSelect: () => openPanel("versions") },
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
@@ -1042,7 +1051,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => setShowLanguage(true) },
       { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
       { separator: true },
-      ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
+      ...(live ? [] : [{ label: "Edit together", description: "A live draft several people can write in at once", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
@@ -1068,6 +1077,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     }
   }
 
+  // A local manuscript saves itself; Save shows where someone has to choose it.
+  const needsSave = Boolean(live) || (diskOutdated && !dirty && !saving);
+  const openComments = comments.threads.filter((thread) => !thread.resolved).length;
+  const sidePanel: PanelName | null = referenceDialog ? "references" : panel;
+
   const status = conflict ? "Not saved: changed in another window"
     : saving || projectBusy ? "Saving…"
     : autosaveFailed ? "Not saved. Retrying…"
@@ -1077,9 +1091,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     : diskOutdated ? "Project file needs saving" : "All changes saved";
 
   return (
-    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}${!referenceDialog && panel === "chat" ? " chat-open" : ""}${focusMode ? " focus-mode" : ""}`}>
+    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${sidePanel ? " panel-open" : ""}${focusMode ? " focus-mode" : ""}`}>
       <header className="app-bar">
-        <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
+        <Logo />
         <div className="app-bar-main">
           <div className="app-bar-title">
             <h1><button type="button" className="document-title" title="Edit title" onClick={() => { showNotes(false); window.requestAnimationFrame(() => titleField.current?.focus()); }}>
@@ -1093,16 +1107,23 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           {focusMode && <button type="button" className="focus-exit" onClick={() => setFocusMode(false)} title={`Exit focus mode (${mod}Shift+F)`}>
             Exit focus mode</button>}
           <div className={`workspace-status${live ? " is-live" : ""}`} role="status">{workspaceStatus}</div>
-          {!live && <a className="live-link" href="?live=1" target="_blank" rel="noopener"><Icon name="live" /><span>Open live draft</span></a>}
-          <button type="button" className="save-button" disabled={!canSave} onClick={() => void save()}>
+          {!live && <a className="live-link" aria-label="Edit together" title="Edit together in a live draft" href="?live=1" target="_blank" rel="noopener"><Icon name="live" /><span>Edit together</span></a>}
+          {needsSave && <button type="button" className="secondary-button" disabled={!canSave} onClick={() => void save()}>
             {live ? "Save manuscript" : "Save"}
-          </button>
+          </button>}
+          <MenuButton label="Export" className="save-button" items={exports} />
         </div>
       </header>
-      {editor && <Toolbar key={`toolbar-${writing ? writingIn : "idle"}`} editor={writing ?? editor} idle={!writing} disabled={saving && !autosave} citationStyle={citationStyle}
+      {editor && <Toolbar key={`toolbar-${writing ? writingIn : "idle"}`} editor={writing ?? editor} idle={!writing} disabled={saving && !autosave}
         openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
-        openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
+        addComment={showingNotes ? undefined : startComment}
+        launchers={!sidePanel && <>
+          <button type="button" className="text-button" aria-haspopup="dialog" aria-label={`Comments (${openComments} open)`} onClick={() => openPanel("comments")}>
+            Comments{openComments > 0 && <span className="side-tab-count">{openComments}</span>}</button>
+          <button type="button" className="text-button" aria-haspopup="dialog" title={`References · citation style: ${citationStyleLabels[citationStyle]}`} onClick={() => openPanel("references")}>References</button>
+          <button type="button" className="text-button launch-chat" aria-label="Chat with AI" title={`Chat with AI (${mod}Alt+J)`} onClick={() => openPanel("chat")}>Chat</button>
+        </>} />}
       {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
         {conflict && <div className="notice error conflict-banner" role="alert">
           <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
@@ -1140,7 +1161,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             </button>
           </div>
           {showingNotes ? <NoteList notes={notes} found={foundNotes} active={activeNote?.id ?? null} onOpen={goToNote} />
-            : editor && <Outline editor={editor} disabled={saving} />}
+            : editor && <Outline editor={editor} canvas={canvas} disabled={saving} />}
         </aside>}
         <div className="canvas-area">
         {/* Shown where the left panel isn't: hidden, or in a narrow window. */}
@@ -1183,27 +1204,29 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         </div>}
         </OpenNote.Provider>
         </div>
+        {sidePanel && <SidePanel current={sidePanel} commentCount={openComments} onOpen={(next) => openPanel(next, true)}>
+          {editor && referenceDialog && <ReferenceLibrary key={referenceDialog === "note" ? "note" : "library"} editor={editor} into={writing} noted={notes.noted}
+            onNote={(reference) => void openNote(reference)} pick={referenceDialog === "note"} references={references} citationStyle={citationStyle}
+            onCitationStyle={(style) => updateField("citationStyle", style)} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
+            target={typeof referenceDialog === "string" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
+          {panel === "versions" && <Versions etag={etag} canSave={!unsaved && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
+          {panel === "profiles" && <Profiles onStyle={setDocumentStyle} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
+          {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
+            pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
+            newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}
+            onClose={() => setPanel(null)} />}
+          {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} keptDraft={chatDraft} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
+            onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
+            onDictation={() => setShowDictation(true)} references={references} onAddReferences={addReferences}
+            onAcceptNote={acceptNote} onOpenNote={(reference) => void openNote(duplicateReference(references, reference) ?? reference)}
+            notesShared={notesShared} onNotesShared={shareNotes} />}
+        </SidePanel>}
       </div>
-      {editor && <StatusBar editor={editor} notes={showingNotes ? notes.notes.length : null} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
+      {editor && <StatusBar editor={editor} canvas={canvas} citationStyle={shortStyleLabel(citationStyle)} notes={showingNotes ? notes.notes.length : null} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
       <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
         void openProject(event.target.files?.[0]);
         event.target.value = "";
       }} />
-      {editor && referenceDialog && <ReferenceLibrary key={referenceDialog === "note" ? "note" : "library"} editor={editor} into={writing} noted={notes.noted}
-        onNote={(reference) => void openNote(reference)} pick={referenceDialog === "note"} references={references} citationStyle={citationStyle}
-        onCitationStyle={(style) => updateField("citationStyle", style)} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
-        target={typeof referenceDialog === "string" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
-      {panel === "versions" && <Versions etag={etag} canSave={!unsaved && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
-      {panel === "profiles" && <Profiles onStyle={setDocumentStyle} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
-      {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
-        pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
-        newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}
-        onClose={() => setPanel(null)} />}
-      {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
-        onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
-        onDictation={() => setShowDictation(true)} references={references} onAddReferences={addReferences}
-        onAcceptNote={acceptNote} onOpenNote={(reference) => void openNote(duplicateReference(references, reference) ?? reference)}
-        notesShared={notesShared} onNotesShared={shareNotes} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
       {writing && showFigure && <FigureDialog editor={writing} onClose={() => setShowFigure(false)} />}
       {writing && showLink && <LinkDialog editor={writing} onClose={() => setShowLink(false)} />}
@@ -1263,7 +1286,7 @@ export function App() {
   return (
     <>
       {!ready && <header className="app-bar loading-bar">
-        <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
+        <Logo />
         <span className="brand">SciDoc</span>
         <div className="workspace-status" role="status">{status}</div>
       </header>}

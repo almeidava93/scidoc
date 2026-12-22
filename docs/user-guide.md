@@ -15,7 +15,7 @@ How to write, cite, review and export a manuscript in SciDoc. For installation s
 
 ### Saving
 
-Type `Methods` in the editor and select **Heading 1** from the text style menu in the toolbar (or press Ctrl+Alt+1). Press Enter and try **Bold** and **Bullets** on the next line. Give the manuscript a title. SciDoc saves on its own about a second and a half after you stop typing, and when you switch to another window; the header shows **Saving…** and then **All changes saved**. Ctrl+S or **Save** saves at once and also updates a linked `.scidoc` project file, which autosave leaves alone (the header shows **Project file needs saving** until you do). **Help → Keyboard shortcuts** (Ctrl+/) lists every shortcut. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace.
+Type `Methods` in the editor and select **Heading 1** from the text style menu in the toolbar (or press Ctrl+Alt+1). Press Enter and try **Bold**, and **Bullets** under **More tools** (⋯), on the next line. Give the manuscript a title. SciDoc saves on its own about a second and a half after you stop typing, and when you switch to another window; the header shows **Saving…** and then **All changes saved**. Ctrl+S or **Save** saves at once and also updates a linked `.scidoc` project file, which autosave leaves alone (the header shows **Project file needs saving** until you do). **Help → Keyboard shortcuts** (Ctrl+/) lists every shortcut. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace.
 
 SciDoc never overwrites a newer version saved from another window. If that happens, autosave stops and a notice offers **Discard my edits and reload** or **Replace it with my version**. If a save fails, for example because the workspace is unavailable, the header shows **Not saved. Retrying…** and SciDoc retries every few seconds; a recovery copy of unsaved edits is offered with **Restore draft** the next time you open SciDoc. Live drafts are shared with other editors, so they keep an explicit **Save manuscript**.
 
@@ -25,7 +25,11 @@ Ctrl+. and Ctrl+, toggle superscript and subscript (m², CO₂). Type a formula 
 
 Select text to format it from the floating menu, or to cite or link it. Type `/` at the start of a line or word to insert a heading, list, citation, equation, table, figure, or special character, using the arrow keys and Enter. Click a link to open, edit, or remove it. Ctrl+F finds text and Ctrl+H replaces it, with case and whole-word options; matches never include citations or cross-references, and **Replace all** is a single undo step.
 
-When the window is too narrow for the whole toolbar, the References button drops its style badge, then the tools that don't fit move into **More tools** (⋯) at its end, the least used first, so every tool stays a click away; **References** and **Comments** always stay on the toolbar. Equations show rendered with KaTeX; click one to edit its LaTeX. The toolbar sets font size, text colour, and highlight colour; Ctrl+Shift+H highlights in yellow, and Ctrl+Shift+> and Ctrl+Shift+< step the font size. They export to Word, LaTeX, and PDF. Pasting from Word, Google Docs, or the web keeps headings, lists, links, and bold, italic, underline, and strikethrough, and drops fonts, colours, and sizes; Ctrl+Shift+V pastes plain text.
+The toolbar holds the tools a manuscript needs most, and **More tools** (⋯) after them has the rest. In a narrow window, **Cite**, **Equation**, **Table** and **Figure** drop their names, then the tools that don't fit move into **More tools** too, so every tool stays a click away. Equations show rendered with KaTeX; click one to edit its LaTeX. **More tools** sets font size, text colour, and highlight colour; Ctrl+Shift+H highlights in yellow, and Ctrl+Shift+> and Ctrl+Shift+< step the font size. They export to Word, LaTeX, and PDF. Pasting from Word, Google Docs, or the web keeps headings, lists, links, and bold, italic, underline, and strikethrough, and drops fonts, colours, and sizes; Ctrl+Shift+V pastes plain text.
+
+### Side panels
+
+**Comments**, **References** and **Chat** at the end of the toolbar open a panel beside the page. Its tabs switch between those and **Versions** without closing it, and what you were typing to the AI waits while another panel shows. **Export** at the top right has every export format.
 
 ### Comments
 
@@ -67,7 +71,7 @@ Select a figure in the manuscript and choose **Edit figure** to change its capti
 
 ### References
 
-Open **References**. The drawer has two tabs: **Library**, with the references the manuscript already has, where you cite them, and **Add references**, with every way to bring new ones in. An empty library opens on **Add references**.
+Open **References**. The panel has two parts: **Library**, with the references the manuscript already has, where you cite them, and **Add references**, with every way to bring new ones in. An empty library opens on **Add references**.
 
 On **Add references**, use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result; it is ticked in the library, ready to cite, and you can keep adding others. You can also choose or drop a file on **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), PubMed/MEDLINE (`.nbib`), and EndNote XML (`.xml`) exports, or paste BibTeX, RIS, or CSL JSON into **Paste**: it lists what it would add and what is already in your library before **Add N references**. BibTeX pasted into **Filter library** goes to the paste box. Existing entries keep their citation keys when a duplicate is found. New references show first in the library, marked **New**.
 
@@ -182,7 +186,7 @@ On Anthropic's own API, requests to Claude Fable 5.2, Fable 5.1, Opus 5.5, Opus 
 
 ## Edit in two windows
 
-Save the manuscript, then choose **Open live draft**. Open the same live draft URL in a second browser window. The header shows the number of connected editors, and both windows share edits to the manuscript, metadata, citation style, and reference library.
+Save the manuscript, then choose **Edit together** at the top right. Open the same live draft URL in a second browser window. The header shows the number of connected editors, and both windows share edits to the manuscript, metadata, citation style, and reference library.
 
 SciDoc starts the live draft from the saved manuscript and persists collaborative changes in `live-draft.sqlite` inside the workspace. Reopen the live draft URL after restarting SciDoc to resume the draft. Choose **Save manuscript** in the live draft to update the saved snapshot and enable export. Normal editor sessions continue to open the saved snapshot. If a normal session has saved a newer snapshot, the version check protects it from an older live draft.
 

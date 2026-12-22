@@ -1,9 +1,10 @@
 import { Markdown } from "./Markdown.tsx";
+import { PanelClose } from "./SidePanel.tsx";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aiMention, byLatestResolved, type CommentAction, type CommentThread, mentionsAI, type ThreadComment } from "../../../shared/comments.ts";
-import { anchorPositions, newCommentId, rememberAuthor, samePositions, savedAuthor } from "./comments.ts";
+import { anchorPositions, newCommentId, rememberAuthor, samePositions, useSavedAuthor } from "./comments.ts";
 
 export type PendingThread = { threadId: string; quote: string };
 type Act = (action: CommentAction) => Promise<boolean>;
@@ -44,9 +45,9 @@ const when = (value: string) => new Date(value).toLocaleString(undefined, { date
 
 /** A name field shown until this browser knows who is commenting. */
 function useAuthor() {
-  const [author, setAuthor] = useState(savedAuthor);
-  const [known] = useState(() => Boolean(savedAuthor()));
-  return { author, setAuthor, known, remember: () => rememberAuthor(author) };
+  const saved = useSavedAuthor();
+  const [typed, setAuthor] = useState("");
+  return { author: saved || typed, setAuthor, known: Boolean(saved), remember: () => rememberAuthor(saved || typed) };
 }
 
 /** The "@" being typed just before the caret, while it could still become "@ai". */
@@ -184,12 +185,6 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
       {(showQuote || orphan) && <blockquote className="comment-quote">
         {orphan && <span className="comment-orphan">The commented text was deleted. </span>}{thread.quote}
       </blockquote>}
-      <div className="comment-thread-actions">
-        {thread.resolved
-          ? <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "reopen", threadId: thread.id }); }}>Reopen</button>
-          : <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "resolve", threadId: thread.id }); }}>Resolve</button>}
-        <button type="button" className="danger-button" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>
-      </div>
       {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} ai={ai} />)}
       {replying && <p role="status" className="comment-ai-replying">
         {replying} is replying…
@@ -214,6 +209,12 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
           </select>
         </label>
       </div>}
+      <div className="comment-thread-actions">
+        {thread.resolved
+          ? <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "reopen", threadId: thread.id }); }}>Reopen</button>
+          : <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "resolve", threadId: thread.id }); }}>Resolve</button>}
+        {expanded && <button type="button" className="comment-delete" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>}
+      </div>
     </section>
   );
 }
@@ -313,8 +314,8 @@ export function CommentsPanel({ editor, threads, error, pending, act, active, on
     <dialog ref={dialog} open className="side-panel comments-panel" aria-labelledby="comments-title"
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }} onClose={onClose}>
       <header className="dialog-header">
-        <h2 id="comments-title">Comments</h2>
-        <button type="button" onClick={onClose}>Close</button>
+        <h2 id="comments-title" className="visually-hidden">Comments</h2>
+        <PanelClose onClose={onClose} />
       </header>
       <fieldset className="segmented" aria-label="Show comments">
         <button type="button" aria-pressed={filter === "open"} onClick={() => setFilter("open")}>Open ({openCount})</button>

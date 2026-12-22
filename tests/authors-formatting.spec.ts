@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { newManuscript, type ManuscriptSnapshot } from "../shared/manuscript.ts";
+import { moreTools } from "./shell.ts";
 
 const workspace = ".scidoc/test-workspace";
 
@@ -252,6 +253,7 @@ test("sets font size, text colour, and highlight", async ({ page, request }) => 
   await page.keyboard.type("Readings above three percent were flagged.");
   await editor.getByText("Readings above three percent were flagged.").click({ clickCount: 3 });
 
+  await moreTools(page);
   await page.getByRole("combobox", { name: "Font size" }).selectOption("14");
   await page.getByRole("button", { name: "Text colour" }).click();
   await page.getByRole("dialog", { name: "Text colour" }).getByRole("button", { name: "Red" }).click();
@@ -276,6 +278,7 @@ test("sets font size, text colour, and highlight", async ({ page, request }) => 
   ]));
 
   // The default swatch removes the colour again.
+  await moreTools(page);
   const colourButton = page.getByRole("button", { name: "Text colour", exact: true });
   await expect(colourButton).toHaveAttribute("title", "Text colour: Red");
   await colourButton.click();

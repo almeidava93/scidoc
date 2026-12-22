@@ -5,6 +5,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { type DocumentStyle, documentStyleSchema, houseStyle, presetOf, stylePresets } from "../shared/document-style.ts";
 import { newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
+import { openMenu } from "./shell.ts";
 
 const profiles = ".scidoc/test-workspace/profiles.json";
 const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0 || Boolean(process.env.SCIDOC_TEST_EXPORTS);
@@ -31,8 +32,7 @@ async function saveStyle(request: APIRequestContext, style: unknown) {
 }
 
 async function openProfiles(page: Page) {
-  await page.getByRole("menuitem", { name: "File", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Journal profiles" }).click();
+  await (await openMenu(page, "File")).getByRole("menuitem", { name: "Journal profiles" }).click();
   return page.getByRole("dialog", { name: "Journal profiles" });
 }
 
@@ -124,4 +124,17 @@ test("marks project files that hold a style, so older builds ask for an update",
   expect(await version()).toBeLessThan(3);
   expect((await saveStyle(request, custom)).ok()).toBe(true);
   expect(await version()).toBe(3);
+});
+
+test("a styled page keeps its paper's width, and room beside an open panel is taken without scrolling", async ({ page, request }) => {
+  expect((await saveStyle(request, custom)).ok()).toBe(true);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto("/");
+  const paper = page.locator("article.page.styled");
+  // US Letter, 215.9 mm, with 3 cm margins.
+  await expect.poll(async () => Math.round((await paper.boundingBox())?.width ?? 0)).toBe(816);
+  await expect(paper).toHaveCSS("padding-left", /^113\./u);
+  await page.getByRole("button", { name: /^Comments/u }).click();
+  await expect(page.getByRole("dialog", { name: "Comments" })).toBeVisible();
+  expect(await page.locator(".canvas").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });

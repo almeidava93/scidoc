@@ -64,7 +64,7 @@ test("synchronizes two live drafts and recovers the collaborative document after
     await savedPage.goto(address);
     const [left] = await Promise.all([
       savedPage.waitForEvent("popup"),
-      savedPage.getByRole("link", { name: "Open live draft" }).click(),
+      savedPage.getByRole("link", { name: "Edit together" }).click(),
     ]);
     await savedPage.close();
     await right.goto(`${address}/?live=1`);
@@ -87,12 +87,12 @@ test("synchronizes two live drafts and recovers the collaborative document after
     ]);
     await expect(right.getByRole("heading", { name: "Calibration draft" })).toBeVisible();
     await expect(left.getByRole("textbox", { name: "Abstract", exact: true })).toHaveValue("Edited together.");
-    // The citation style is set in the references drawer, and shown on the References button.
+    // The citation style is set in the references drawer, and shown in the status bar.
     await right.getByRole("button", { name: "References", exact: true }).click();
     await right.getByRole("dialog", { name: "Reference library" }).getByRole("tab", { name: /^Library/u }).click();
     await right.getByRole("dialog", { name: "Reference library" }).getByLabel("Citation style").selectOption("vancouver");
     await right.getByRole("dialog", { name: "Reference library" }).getByRole("button", { name: "Close" }).click();
-    await expect(left.getByRole("button", { name: "References", exact: true })).toContainText("Vancouver");
+    await expect(left.locator(".status-bar")).toContainText("Vancouver");
 
     await left.getByRole("button", { name: "References", exact: true }).click();
     const library = left.getByRole("dialog", { name: "Reference library" });

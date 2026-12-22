@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { newManuscript } from "../shared/manuscript.ts";
 import { extractReportLanding, lookupIrisReport } from "../server/report.ts";
+import { save } from "./shell.ts";
 
 const direct = "https://iris.who.int/server/api/core/bitstreams/c0b312f6-4877-4d2a-aa66-769e84625226/content";
 const landing = "https://www.who.int/europe/publications/i/item/WHO-EURO-2022-6810-46576-67595";
@@ -36,7 +37,7 @@ test("adds an editable title-first report from a direct PDF URL", async ({ page,
   expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: newManuscript() })).ok()).toBe(true);
   await page.route("**/api/references/report?*", (route) => route.fulfill({ json: report }));
   await page.goto("/");
-  await page.getByRole("button", { name: "References" }).click();
+  await page.getByRole("button", { name: "References", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Reference library" });
   await dialog.getByLabel("Source").selectOption("report");
   await dialog.getByLabel("Report or PDF URL").fill(direct);
@@ -49,7 +50,7 @@ test("adds an editable title-first report from a direct PDF URL", async ({ page,
   await dialog.getByRole("button", { name: "Add report to library" }).click();
   await expect(dialog.getByText(report.title, { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   const snapshot = await (await request.get("/api/manuscript")).json();
   expect(snapshot.references).toHaveLength(1);

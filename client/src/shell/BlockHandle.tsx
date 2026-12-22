@@ -47,7 +47,11 @@ export function BlockHandle({ editor, canvas }: { editor: Editor; canvas: HTMLEl
     canvas.addEventListener("mousemove", track);
     canvas.addEventListener("mouseleave", hide);
     editor.on("update", hide);
+    // The page moves under a still pointer when a panel opens or something above the text appears.
+    const resized = new ResizeObserver(hide);
+    for (const element of [canvas, editor.view.dom, editor.view.dom.closest(".page, .note-card")]) if (element) resized.observe(element);
     return () => {
+      resized.disconnect();
       canvas.removeEventListener("mousemove", track);
       canvas.removeEventListener("mouseleave", hide);
       editor.off("update", hide);

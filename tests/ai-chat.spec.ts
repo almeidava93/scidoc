@@ -6,6 +6,7 @@ import { agentTools } from "../shared/agent-tools.ts";
 import { maxAgentSteps } from "../shared/ai-chat.ts";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
 import { newNote } from "../shared/reference-notes.ts";
+import { openMenu } from "./shell.ts";
 
 /**
  * A fake model behind the Anthropic API for the AI chat. With tools, asked to tighten the methods, it proposes
@@ -667,7 +668,7 @@ test("asks for a connection when there is none", async ({ page, request }) => {
   const current = await request.get("/api/manuscript");
   expect((await request.put("/api/manuscript", { headers: { "If-Match": current.headers().etag }, data: manuscript() })).ok()).toBe(true);
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitemcheckbox", { name: "Chat with AI" }).click();
   const panel = page.getByRole("dialog", { name: "Chat with AI" });
   await expect(panel.getByRole("button", { name: "Add an AI connection" })).toBeVisible();
@@ -1018,7 +1019,7 @@ test("starts a new chat from a suggestion, sends the selection with it, and is t
   const panel = await open(page, request);
   // The AI menu holds the chat and its settings, nothing else.
   await panel.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await expect(page.getByRole("menu").getByRole("menuitemcheckbox")).toHaveText([/^Chat with AI/u]);
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^AI connections/u, /^Dictation/u, /^AI usage in this document/u]);
   await page.keyboard.press("Escape");
@@ -1108,6 +1109,8 @@ test("proposes changes to the title and abstract, shown under them, to accept or
 });
 
 test("the model sees the title and abstract as they are now, changed during its answer or between messages", async ({ page, request }) => {
+  // Tall enough that the suggestions under the abstract fit in view.
+  await page.setViewportSize({ width: 1280, height: 1000 });
   const panel = await open(page, request);
   const title = page.getByRole("textbox", { name: "Title" });
   const abstract = page.getByRole("textbox", { name: "Abstract" });
@@ -1189,7 +1192,7 @@ test("the shortcut puts the cursor in the message box, with the chat closed, ope
   await expect(box).toBeFocused();
   // From the menu too.
   await panel.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitemcheckbox", { name: "Chat with AI" }).click();
   await expect(box).toBeFocused();
 });
@@ -1250,7 +1253,7 @@ test("the model under the box follows the default connection, and switches conne
   const { id: ollama } = await local.json() as { id: string };
 
   // Made the default in AI connections, the chat follows at once.
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitem", { name: "AI connections…" }).click();
   const dialog = page.getByRole("dialog", { name: "AI connections" });
   await dialog.getByRole("listitem").filter({ hasText: "Ollama" }).getByRole("button", { name: "Make default" }).click();
@@ -1413,7 +1416,7 @@ test("resizes the chat panel by dragging its edge or with the keyboard, and keep
   await page.mouse.up();
   await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(Math.round(before + 200));
   // The page keeps clear of the wider panel.
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--chat-panel-width"))).toBe(`${Math.round(before + 200)}px`);
+  expect(await page.evaluate(() => (document.querySelector(".canvas")?.getBoundingClientRect().right ?? Number.NaN) <= (document.querySelector(".chat-panel")?.getBoundingClientRect().left ?? 0))).toBe(true);
 
   await handle.focus();
   await page.keyboard.press("ArrowRight");

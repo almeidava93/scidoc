@@ -3,7 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { Fragment, type Mark, type MarkType, type Node as DocumentNode, Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Doc } from "yjs";
 import type { CommentAction, CommentThread, CommentsFile } from "../../../shared/comments.ts";
 import { liveDraft } from "../../../shared/live-draft.ts";
@@ -29,8 +29,19 @@ export function savedAuthor() {
   return storage.getItem(authorKey) ?? "";
 }
 
+const authorListeners = new Set<() => void>();
+
 export function rememberAuthor(name: string) {
   storage.setItem(authorKey, name.trim());
+  for (const listener of authorListeners) listener();
+}
+
+/** The name comments are signed with, shared by every comment box, so it is asked for once. */
+export function useSavedAuthor() {
+  return useSyncExternalStore((listener) => {
+    authorListeners.add(listener);
+    return () => authorListeners.delete(listener);
+  }, savedAuthor);
 }
 
 export function samePositions(a: Map<string, number> | null, b: Map<string, number> | null) {

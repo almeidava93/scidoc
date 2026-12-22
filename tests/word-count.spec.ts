@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { currentSchemaVersion, type ManuscriptSnapshot } from "../shared/manuscript.ts";
+import { openMenu } from "./shell.ts";
 
 const text = (value: string) => ({ type: "text", text: value });
 const para = (...content: object[]) => ({ type: "paragraph", content });
@@ -62,7 +63,7 @@ test("counts the main text apart from the abstract, headings, tables, footnotes 
   await page.keyboard.press("ControlOrMeta+Shift+C");
   await expect(row("Main text")).toHaveText("9 words");
   await page.keyboard.press("Escape");
-  await page.getByRole("menuitem", { name: "Tools", exact: true }).click();
+  await openMenu(page, "Tools");
   await page.getByRole("menuitem", { name: /^Word count/u }).click();
   await expect(dialog).toBeVisible();
 });
