@@ -10,6 +10,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { applyCommentAction, byLatestResolved, emptyComments } from "../shared/comments.ts";
 import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
+import { stackCards } from "../client/src/shell/margin.ts";
 import { toolCommand } from "../server/tools.ts";
 
 const workspace = ".scidoc/test-workspace";
@@ -62,6 +63,7 @@ test.describe("on the shared test workspace", () => {
   });
 
   test("comments on text, replies, resolves, reopens, and deletes a thread", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1100, height: 720 });
     await page.goto("/");
     await selectSentence(page);
     await page.keyboard.press("ControlOrMeta+Alt+m");
@@ -144,7 +146,7 @@ test.describe("on the shared test workspace", () => {
     await page.goto("/");
     await selectSentence(page);
     await page.keyboard.press("ControlOrMeta+Alt+m");
-    const rail = page.getByRole("complementary", { name: "Comments" });
+    const rail = page.getByRole("complementary", { name: "Margin" });
     await expect(rail.getByRole("region", { name: "New comment" })).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Comments" })).toHaveCount(0);
     // Typing right away goes into the comment, not the manuscript.
@@ -225,6 +227,8 @@ test("syncs comments between live drafts and keeps them through versions and pro
     for (const [context, name] of [[first, "Mira Chen"], [second, "Rafael Silva"]] as const) {
       await context.addInitScript((author) => localStorage.setItem("scidoc-comment-author", author), name);
       const page = await context.newPage();
+      // Too narrow for the margin, so the threads open in the panel.
+      await page.setViewportSize({ width: 1100, height: 720 });
       await page.goto(`${address}/?live=1`);
       await expect(page.getByRole("textbox", { name: "Manuscript" })).toHaveText(sentence);
       pages.push(page);
@@ -294,4 +298,12 @@ test("syncs comments between live drafts and keeps them through versions and pro
     }
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   }
+});
+
+test("the margin's cards keep level with their text, and the one being read comes first", () => {
+  const cards = [{ id: "a", top: 100, height: 80 }, { id: "b", top: 120, height: 200 }, { id: "c", top: 600, height: 50 }];
+  expect([...stackCards(cards, null).values()]).toEqual([100, 198, 600]);
+  // Reading the second moves the first up out of its way, when there is room above.
+  expect([...stackCards(cards, "b").values()]).toEqual([22, 120, 600]);
+  expect([...stackCards(cards, "b", 60).values()]).toEqual([100, 198, 600]);
 });

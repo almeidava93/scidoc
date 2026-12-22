@@ -1,26 +1,37 @@
 import { expect, test } from "@playwright/test";
+import { openMenu } from "./shell.ts";
 
-test("keeps file actions in the menu bar and lets the outline collapse", async ({ page }) => {
+test("keeps file actions in the main menu and lets the outline collapse", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => localStorage.removeItem("scidoc-view"));
   await page.reload();
-  const file = page.getByRole("menuitem", { name: "File", exact: true });
-  await file.click();
-  const menu = page.getByRole("menu", { name: "File" });
+  const menu = await openMenu(page, "File");
   for (const item of ["Save project", "Open project…", "Word (DOCX)", "LaTeX (ZIP)", "PDF", "Version history", "Print"]) {
     await expect(menu.getByRole("menuitem", { name: item })).toBeVisible();
   }
-  await expect(menu.getByRole("menuitem", { name: /^Save (Ctrl|⌘)/u })).toBeFocused();
+  // From the keyboard: down the menus' names, right into the commands, left back to the names.
   await page.keyboard.press("ArrowRight");
+  await expect(menu.getByRole("menuitem", { name: /^Save (Ctrl|⌘)/u })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menu", { name: "Edit" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Main menu" })).toBeFocused();
+  await page.keyboard.press("F10");
+  await expect(page.getByRole("menu", { name: "File" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Exporting has a button of its own.
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("menu", { name: "Export" }).getByRole("menuitem")).toHaveText(["Word (DOCX)", "LaTeX (ZIP)", "PDF"]);
+  await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Hide outline" }).click();
   await expect(page.getByRole("navigation", { name: "Manuscript outline" })).toBeHidden();
-  await page.getByRole("menuitem", { name: "View", exact: true }).click();
+  await openMenu(page, "View");
   await page.getByRole("menuitemcheckbox", { name: "Outline" }).click();
   await expect(page.getByRole("navigation", { name: "Manuscript outline" })).toBeVisible();
+  await page.getByRole("button", { name: "More tools" }).click();
   for (const name of ["Bold", "Italic", "Underline", "Strikethrough", "Link", "Quote", "Undo", "Redo"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }

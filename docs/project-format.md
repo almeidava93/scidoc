@@ -34,7 +34,7 @@ The archive contains only files referenced by the saved manuscript, a reference 
 3. **Save project** offers `paper.scidoc` through the browser's file picker where a durable file handle is available. SciDoc remembers the handle for the active workspace and later **Save** actions update the same file after permission is granted. Opening a `.scidoc` file through the browser's open picker also binds its handle to the imported workspace. Other browsers download a new `.scidoc` file on each save; the UI tells the user to replace the earlier copy.
 4. A failed package or write leaves the working workspace intact. The app reports whether the disk copy was updated.
 
-The manuscript's **Save** control updates the local working workspace and any linked `.scidoc` file. **Save project** creates a file when none is linked, or updates the linked file. The UI reports disk write failures separately from local manuscript saves.
+**File → Save** (Ctrl+S) updates the local working workspace and any linked `.scidoc` file. **Save project** creates a file when none is linked, or updates the linked file. The UI reports disk write failures separately from local manuscript saves.
 
 ```mermaid
 stateDiagram-v2

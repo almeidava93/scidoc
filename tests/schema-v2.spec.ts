@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
+import { moreTools, openMenu } from "./shell.ts";
 
 const workspace = ".scidoc/test-workspace";
 const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0;
@@ -74,7 +75,7 @@ test("writes superscript, subscript, inline math, and footnotes", async ({ page,
   await dialog.getByRole("button", { name: "Apply" }).click();
   await expect(math).toHaveAttribute("data-inline-math", "y_i");
 
-  await page.getByRole("menuitem", { name: "Tools", exact: true }).click();
+  await openMenu(page, "Tools");
   await page.getByRole("menuitem", { name: "Document language…" }).click();
   await page.getByRole("dialog", { name: "Document language" }).getByRole("button", { name: /Portuguese \(Brazil\)/u }).click();
   await expect(page.locator("article.page")).toHaveAttribute("lang", "pt-BR");
@@ -140,6 +141,7 @@ test("keeps footnote text inside the note when it is inserted in one piece", asy
   const editor = page.getByRole("textbox", { name: "Manuscript" });
   await editor.fill("Results");
   await editor.press("End");
+  await moreTools(page);
   await page.getByRole("button", { name: "Footnote", exact: true }).click();
   await expect(editor.locator(".footnote")).toHaveText("Footnote text");
   // Autocorrect, dictation, and some keyboards replace the selected placeholder in a single input.
@@ -150,6 +152,7 @@ test("keeps footnote text inside the note when it is inserted in one piece", asy
   await expect(editor.locator(".footnote")).toHaveCount(0);
   await expect(editor.locator("p")).toHaveText("Results");
 
+  await moreTools(page);
   await page.getByRole("button", { name: "Footnote", exact: true }).click();
   await page.keyboard.insertText("Paired samples.");
   await page.keyboard.press("Escape");

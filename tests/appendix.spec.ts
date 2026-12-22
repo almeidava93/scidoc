@@ -6,6 +6,7 @@ import { currentSchemaVersion, type ManuscriptSnapshot } from "../shared/manuscr
 import { bibliographyBeforeAppendix } from "../server/export.ts";
 import { latexBibliographyMarker } from "../server/pandoc.ts";
 import { toolCommand } from "../server/tools.ts";
+import { openMenu, save as saveNow } from "./shell.ts";
 
 const workspace = ".scidoc/test-workspace";
 const pandocAvailable = spawnSync(toolCommand("pandoc"), ["--version"]).status === 0;
@@ -70,7 +71,7 @@ test("starts an appendix with lettered sections and numbers", async ({ page, req
 
   // Insert → Appendix starts it after the paragraph holding the cursor, with a first appendix heading to type in.
   await editor.getByText("See the body.").click();
-  await page.getByRole("menuitem", { name: "Insert", exact: true }).click();
+  await openMenu(page, "Insert");
   await page.getByRole("menuitem", { name: "Appendix" }).click();
   await page.keyboard.insertText("Sensitivity analysis");
   await expect(editor.getByRole("heading", { name: "A Sensitivity analysis" })).toBeVisible();
@@ -87,8 +88,8 @@ test("starts an appendix with lettered sections and numbers", async ({ page, req
   await expect(outline.locator("button[aria-label='Move Sensitivity analysis up']")).toBeDisabled();
 
   // One appendix per manuscript: Insert → Appendix selects the existing one.
-  await expect(page.getByRole("menuitem", { name: "Insert", exact: true })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Insert", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Main menu" })).toBeVisible();
+  await openMenu(page, "Insert");
   await expect(page.getByRole("menuitem", { name: "Appendix" })).toHaveAccessibleDescription("Already in this manuscript: go to it");
   await page.getByRole("menuitem", { name: "Appendix" }).click();
   await expect(editor.locator(".appendix-break")).toHaveClass(/ProseMirror-selectednode/u);
@@ -99,7 +100,7 @@ test("starts an appendix with lettered sections and numbers", async ({ page, req
   await expect(title).toHaveValue("Appendix");
   await title.fill("Supplementary material");
   await title.press("Enter");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveNow(page);
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   const saved = await (await request.get("/api/manuscript")).json();
   expect(saved.document.content.map((block: { type: string }) => block.type))

@@ -64,7 +64,7 @@ test("synchronizes two live drafts and recovers the collaborative document after
     await savedPage.goto(address);
     const [left] = await Promise.all([
       savedPage.waitForEvent("popup"),
-      savedPage.getByRole("link", { name: "Open live draft" }).click(),
+      savedPage.getByRole("link", { name: "Edit together" }).click(),
     ]);
     await savedPage.close();
     await right.goto(`${address}/?live=1`);

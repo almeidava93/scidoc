@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
+import { save } from "./shell.ts";
 
 test("uploads a figure, displays it, and restores its asset with a named version", async ({ page, request }) => {
   const original = await request.get("/api/manuscript");
@@ -23,7 +24,7 @@ test("uploads a figure, displays it, and restores its asset with a named version
   expect(source).toMatch(/^\/api\/figures\?path=/u);
   const asset = new URL(source ?? "", "http://localhost").searchParams.get("path") ?? "";
   expect((await request.get(source ?? "")).headers()["content-type"]).toBe("image/png");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await expect(page.locator(".paper figure img")).toBeVisible();
@@ -80,7 +81,7 @@ test("replaces a selected figure without changing its target and reports asset p
     await dialog.getByLabel("Caption").fill("Replacement caption");
     await dialog.getByRole("button", { name: "Save figure" }).click();
     await expect(page.getByRole("img", { name: "Replacement" })).toBeVisible();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await save(page);
     await expect(page.getByText("All changes saved")).toBeVisible();
     const saved = await (await request.get("/api/manuscript")).json();
     expect(saved.document.content[0].attrs.id).toBe("figure-target");

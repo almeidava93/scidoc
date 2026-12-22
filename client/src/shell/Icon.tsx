@@ -69,10 +69,20 @@ const paths = {
   textColor: <path d="M7 15 12 4l5 11M8.8 11h6.4" />,
   highlight: <path d="m9 15 7.5-7.5a2 2 0 0 0-3-3L6 12l-1 4zM5 16l-1 2h4" />,
   fontSize: <path d="M3 7V5h10v2M8 5v14M6 19h4M14 12v-1h7v1M17.5 11v8M16 19h3" />,
-  logo: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h4" /></>,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
 
 export type IconName = keyof typeof paths;
+
+/** SciDoc's mark: a citation's brackets around the cursor. */
+export function Logo({ size = 26 }: { size?: number }) {
+  return (
+    <svg className="app-logo" width={size} height={size} viewBox="0 0 32 32" fill="none" strokeWidth={3.4} aria-hidden="true" focusable="false">
+      <path d="M11 5H5v22h6M21 5h6v22h-6" stroke="var(--accent)" />
+      <path d="M16 10v12" stroke="var(--text)" />
+    </svg>
+  );
+}
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (

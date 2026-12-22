@@ -33,9 +33,10 @@ import { type DocumentStyle, styleVariables } from "../../shared/document-style.
 import { projectFile, rememberProjectFile, type ProjectFileHandle } from "./project-file.ts";
 import { AuthorsField } from "./shell/AuthorsField.tsx";
 import { highlightColors, stepFontSize } from "./shell/TextFormatting.tsx";
-import { Icon } from "./shell/Icon.tsx";
+import { Icon, Logo } from "./shell/Icon.tsx";
 import { LinkDialog } from "./shell/LinkDialog.tsx";
-import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
+import { MarginFilters, MarginRail, pageBesideMargin, useMarginFits } from "./shell/MarginRail.tsx";
+import { MainMenu, type Menu, MenuButton, type MenuItem, mod } from "./shell/MenuBar.tsx";
 import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
 import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
@@ -56,7 +57,7 @@ import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
 import { anchorSelection, liveCommentsSignal, newCommentId, removeAnchor, setAnchorState, useComments } from "./shell/comments.ts";
-import { CommentRail, CommentsPanel, NewThreadCard, type PendingThread, railFits } from "./shell/CommentsUI.tsx";
+import { CommentsPanel, NewThreadCard, type PendingThread } from "./shell/CommentsUI.tsx";
 import { type CommentThread, mentionsAI } from "../../shared/comments.ts";
 import { FindBar } from "./shell/FindBar.tsx";
 import { SlashMenu } from "./shell/SlashMenu.tsx";
@@ -242,6 +243,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     onUpdate: markDirty,
     editorProps: {
       handleKeyDown: editorKeys(() => setShowLink(true)),
+      // The line being written stays clear of the dock.
+      scrollThreshold: { top: 0, right: 0, bottom: 90, left: 0 },
+      scrollMargin: { top: 5, right: 5, bottom: 110, left: 5 },
       attributes: {
         "aria-label": "Manuscript",
         "aria-multiline": "true",
@@ -795,6 +799,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     anchor.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
   }, [editor, canvas]);
 
+  const besideMargin = pageBesideMargin(view.pageless, documentStyle);
+  const marginFits = useMarginFits(canvas, besideMargin * view.zoom / 100) && !focusMode;
+  const commentsBeside = marginFits && view.margin.comments;
+  const editCitation = useCallback((target: CitationTarget) => { setPanel(null); setReferenceDialog(target); }, []);
   const startComment = useCallback(() => {
     if (!editor || pendingThread) return;
     const anchor = anchorSelection(editor);
@@ -802,8 +810,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setCommentNotice("");
     setPendingThread(anchor);
     setActiveThread(anchor.threadId);
-    if (!canvas || !railFits(canvas)) { setReferenceDialog(null); setPanel("comments"); }
-  }, [editor, pendingThread, canvas]);
+    if (!commentsBeside) { setReferenceDialog(null); setPanel("comments"); }
+  }, [editor, pendingThread, commentsBeside]);
 
   function cancelComment() {
     if (editor && pendingThread) removeAnchor(editor, pendingThread.threadId);
@@ -936,6 +944,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const run = () => writing?.chain().focus();
   const block = writing ? blockStyle(writing) : "paragraph";
   const hasAppendix = editor ? appendixPosition(editor.state.doc) >= 0 : false;
+  const exports: MenuItem[] = [
+    ...(dirty && !autosave ? [{ heading: "Save the manuscript first" }] : []),
+    { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
+    { label: "LaTeX (ZIP)", disabled: !canExport, onSelect: () => void downloadExport("latex") },
+    { label: "PDF", disabled: !canExport, onSelect: () => void downloadExport("pdf") },
+  ];
+
   const menus: Menu[] = [
     { label: "File", items: [
       { label: live ? "Save manuscript" : "Save", shortcut: `${mod}S`, disabled: !canSave, onSelect: () => void save() },
@@ -945,10 +960,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Open project…", disabled: unsaved || saving || projectBusy, onSelect: () => void chooseProject() },
       { label: "Open recent…", disabled: unsaved || saving || projectBusy, onSelect: () => setShowRecent(true) },
       { separator: true },
-      { heading: dirty && !autosave ? "Export (save first)" : "Export" },
-      { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
-      { label: "LaTeX (ZIP)", disabled: !canExport, onSelect: () => void downloadExport("latex") },
-      { label: "PDF", disabled: !canExport, onSelect: () => void downloadExport("pdf") },
+      { heading: "Export" },
+      ...exports,
       { separator: true },
       { label: "Version history", onSelect: () => openPanel("versions") },
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
@@ -1042,7 +1055,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onSelect: () => setShowLanguage(true) },
       { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
       { separator: true },
-      ...(live ? [] : [{ label: "Open live draft", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
+      ...(live ? [] : [{ label: "Edit together", description: "A live draft several people can write in at once", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
       { label: "Journal profiles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
@@ -1068,6 +1081,10 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     }
   }
 
+  // The comments panel lists every thread, so they leave the margin while it is open.
+  const margin = useMemo(() => ({ ...view.margin, comments: view.margin.comments && panel !== "comments" }), [view.margin, panel]);
+  // A local manuscript saves itself; Save shows where someone has to choose it.
+  const needsSave = Boolean(live) || (diskOutdated && !dirty && !saving);
   const status = conflict ? "Not saved: changed in another window"
     : saving || projectBusy ? "Saving…"
     : autosaveFailed ? "Not saved. Retrying…"
@@ -1077,32 +1094,30 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     : diskOutdated ? "Project file needs saving" : "All changes saved";
 
   return (
-    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}${!referenceDialog && panel === "chat" ? " chat-open" : ""}${focusMode ? " focus-mode" : ""}`}>
+    <div className={`app-shell${view.pageless ? " pageless" : ""}${view.outline ? "" : " outline-hidden"}${referenceDialog || panel ? " panel-open" : ""}${!referenceDialog && panel === "chat" ? " chat-open" : ""}${focusMode ? " focus-mode" : ""}${marginFits ? " margin-open" : ""}`}>
       <header className="app-bar">
-        <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
-        <div className="app-bar-main">
+        <MainMenu menus={menus} />
+        <Logo />
           <div className="app-bar-title">
             <h1><button type="button" className="document-title" title="Edit title" onClick={() => { showNotes(false); window.requestAnimationFrame(() => titleField.current?.focus()); }}>
               {title || "Untitled manuscript"}</button></h1>
             <span className={`draft-status${dirty ? " is-dirty" : ""}${conflict || autosaveFailed ? " is-error" : ""}`} aria-live="polite">{status}</span>
             {recoveryStatus && <span className="recovery-indicator" role="status">{recoveryStatus}</span>}
           </div>
-          <MenuBar menus={menus} />
-        </div>
+        <button type="button" className="command-search" aria-label="Search commands" aria-haspopup="dialog" title={`Search commands (${mod}Shift+P)`} onClick={() => setShowPalette(true)}>
+          <Icon name="search" size={16} /><span>Search commands</span>
+        </button>
         <div className="app-bar-actions">
           {focusMode && <button type="button" className="focus-exit" onClick={() => setFocusMode(false)} title={`Exit focus mode (${mod}Shift+F)`}>
             Exit focus mode</button>}
           <div className={`workspace-status${live ? " is-live" : ""}`} role="status">{workspaceStatus}</div>
-          {!live && <a className="live-link" href="?live=1" target="_blank" rel="noopener"><Icon name="live" /><span>Open live draft</span></a>}
-          <button type="button" className="save-button" disabled={!canSave} onClick={() => void save()}>
+          {!live && <a className="live-link" aria-label="Edit together" title="Edit together in a live draft" href="?live=1" target="_blank" rel="noopener"><Icon name="live" /><span>Edit together</span></a>}
+          {needsSave && <button type="button" className="secondary-button" disabled={!canSave} onClick={() => void save()}>
             {live ? "Save manuscript" : "Save"}
-          </button>
+          </button>}
+          <MenuButton label="Export" className="save-button" items={exports} />
         </div>
       </header>
-      {editor && <Toolbar key={`toolbar-${writing ? writingIn : "idle"}`} editor={writing ?? editor} idle={!writing} disabled={saving && !autosave} citationStyle={citationStyle}
-        openReferences={() => openPanel("references")}
-        openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
-        openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
       {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
         {conflict && <div className="notice error conflict-banner" role="alert">
           <span>Another window saved a newer version of this manuscript, so your recent edits here are not saved.</span>
@@ -1140,16 +1155,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             </button>
           </div>
           {showingNotes ? <NoteList notes={notes} found={foundNotes} active={activeNote?.id ?? null} onOpen={goToNote} />
-            : editor && <Outline editor={editor} disabled={saving} />}
+            : editor && <Outline editor={editor} canvas={canvas} disabled={saving} />}
+          {editor && <StatusBar editor={editor} notes={showingNotes ? notes.notes.length : null} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
         </aside>}
         <div className="canvas-area">
         {/* Shown where the left panel isn't: hidden, or in a narrow window. */}
         <div className="view-switch-corner"><ViewSwitch notes={showingNotes} count={notes.notes.length} onChange={showNotes} /></div>
         <OpenNote.Provider value={noteLinks}>
-        <main className={`canvas${showingNotes ? " view-hidden" : ""}`} aria-label="Manuscript editor" ref={setCanvas}>
+        <main className={`canvas${showingNotes ? " view-hidden" : ""}`} aria-label="Manuscript editor" ref={setCanvas} style={{ "--zoom": view.zoom / 100, "--page-beside": `${besideMargin}px` } as CSSProperties}>
           {editor && findMode && !showingNotes && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
-          <article className={`page${documentStyle ? " styled" : ""}`} lang={language}
-            style={{ "--zoom": view.zoom / 100, ...(documentStyle && styleVariables(documentStyle)) } as CSSProperties}>
+          <article className={`page${documentStyle ? " styled" : ""}`} lang={language} style={documentStyle && styleVariables(documentStyle) as CSSProperties}>
             <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
               <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title} data-document-field="title"
                 onChange={(event) => updateField("title", event.target.value)}
@@ -1160,31 +1175,36 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
                 data-document-field="abstract" onChange={(event) => updateField("abstract", event.target.value)} /></label>
               <FieldSuggestions editor={editor} field="abstract" name="Abstract" />
             </fieldset>
-            <CitationEdit.Provider value={(target) => { setPanel(null); setReferenceDialog(target); }}>
+            <CitationEdit.Provider value={editCitation}>
               <EditorContent className="paper" editor={editor} />
             </CitationEdit.Provider>
             {editor && <Bibliography editor={editor} />}
           </article>
           {editor && canvas && <BlockHandle editor={editor} canvas={canvas} />}
           {editor && canvas && <TableHandles editor={editor} canvas={canvas} />}
-          {editor && canvas && panel !== "comments" && <CommentRail editor={editor} canvas={canvas} threads={comments.threads}
+          {editor && canvas && <MarginRail editor={editor} canvas={canvas} fits={marginFits} shown={margin} threads={comments.threads}
             pending={pendingThread} active={activeThread} act={comments.act} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
+            references={references} citationStyle={citationStyle} onEditCitation={editCitation}
+            filters={<MarginFilters editor={editor} threads={comments.threads} shown={view.margin} onChange={(margin) => updateView({ margin })} />}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />} />}
         </main>
         {notesOpened && <ReferenceNotesView visible={showingNotes} notes={notes} settings={noteSettings} citations={citations} active={activeNote?.id ?? null}
           request={noteRequest} zoom={view.zoom} searchBox={noteSearch} onFound={setFoundNotes} canAdd={liveReady} setCanvas={setNotesCanvas} onActive={activeNoteChanged} onChanged={noteChanged}
           onNew={addReferenceNote} onUpdateReference={updateReference} onAddReference={(reference) => addReferences([reference])}
           onOpenTarget={openTarget} openLink={() => setShowLink(true)}
-          onEditCitation={(target) => { setPanel(null); setReferenceDialog(target); }} />}
+          onEditCitation={editCitation} />}
         {activeNote && noteEditor && notesCanvas && showingNotes && <div className="note-overlays">
           {findMode && <FindBar key={activeNote.id} editor={activeNote.editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
           {createPortal(<BlockHandle key={`handle-${activeNote.id}`} editor={activeNote.editor} canvas={notesCanvas} />, notesCanvas)}
           {createPortal(<TableHandles key={`table-${activeNote.id}`} editor={activeNote.editor} canvas={notesCanvas} />, notesCanvas)}
         </div>}
         </OpenNote.Provider>
+        {editor && <Toolbar key={`toolbar-${writing ? writingIn : "idle"}`} editor={writing ?? editor} idle={!writing} disabled={saving && !autosave} citationStyle={citationStyle}
+        openReferences={() => openPanel("references")}
+        openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
+        openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} openChat={() => openPanel("chat")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
         </div>
       </div>
-      {editor && <StatusBar editor={editor} notes={showingNotes ? notes.notes.length : null} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
       <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
         void openProject(event.target.files?.[0]);
         event.target.value = "";
@@ -1263,7 +1283,7 @@ export function App() {
   return (
     <>
       {!ready && <header className="app-bar loading-bar">
-        <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
+        <Logo />
         <span className="brand">SciDoc</span>
         <div className="workspace-status" role="status">{status}</div>
       </header>}

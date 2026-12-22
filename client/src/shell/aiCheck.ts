@@ -14,7 +14,7 @@ import {
 } from "./fieldSuggestions.ts";
 
 /**
- * AI suggestions: the edits and additions the AI chat, and AI comments, propose. Changes to text show with a purple
+ * AI suggestions: the edits and additions the AI chat, and AI comments, propose. Changes to text show with a plum
  * dotted underline, additions as a preview where they would go; the author accepts or ignores each, in the text or
  * where it was proposed. Suggestions belong to this editor only: they are never saved, shared with collaborators,
  * or exported.

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { newManuscript } from "../shared/manuscript.ts";
+import { save } from "./shell.ts";
 
 test("imports EndNote XML with styled fields and filters duplicates", async ({ page, request }) => {
   const current = await request.get("/api/manuscript");
@@ -26,7 +27,7 @@ test("imports EndNote XML with styled fields and filters duplicates", async ({ p
   await expect(dialog.getByText("Imported 0 references.")).toBeVisible();
   await expect(dialog.getByRole("checkbox")).toHaveCount(2);
   await dialog.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   // Save and autosave both persist asynchronously. Read back the completed import.
   await expect.poll(async () => (await (await request.get("/api/manuscript")).json()).references).toMatchObject([
     { type: "article-journal", title: "Calibrating measurements", "container-title": "Example Journal",

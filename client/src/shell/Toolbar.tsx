@@ -46,19 +46,20 @@ export function ToolButton({ icon, label, shortcut, active, disabled, onClick }:
 }
 
 /**
- * Which of the toolbar's groups fit beside its pinned controls. When room runs short, the References button first
+ * Which of the dock's groups fit beside its pinned controls, in the width of the area it floats over. When room runs short, the References button first
  * drops its style badge, keeping its name; then groups go into the More menu, the least used first (`order`).
  * Each width is measured while it is on the toolbar and kept, so the fit follows the window.
  */
-function useFitting(ids: string[], order: string[]) {
+function useFitting(ids: string[], order: string[], always: string[]) {
   const bar = useRef<HTMLFieldSetElement>(null);
   const widths = useRef(new Map<string, number>());
-  const [fit, setFit] = useState<{ hidden: string[]; compact: boolean }>({ hidden: [], compact: false });
-  const key = `${ids.join(" ")}|${order.join(" ")}`;
+  const [fit, setFit] = useState<{ hidden: string[]; compact: boolean }>({ hidden: always, compact: false });
+  const key = `${ids.join(" ")}|${order.join(" ")}|${always.join(" ")}`;
 
   useLayoutEffect(() => {
     const element = bar.current;
-    if (!element) return;
+    const area = element?.parentElement;
+    if (!element || !area) return;
     const measure = () => {
       for (const group of element.querySelectorAll<HTMLElement>(".toolbar-groups > [data-group]")) {
         widths.current.set(group.dataset.group ?? "", group.getBoundingClientRect().width);
@@ -67,10 +68,10 @@ function useFitting(ids: string[], order: string[]) {
       if (label && getComputedStyle(label).display !== "none") widths.current.set("label", label.getBoundingClientRect().width + 6);
       const style = getComputedStyle(element);
       const pinned = element.querySelector<HTMLElement>(".toolbar-pinned")?.getBoundingClientRect().width ?? 0;
-      const [list, drop] = key.split("|").map((part) => part.split(" "));
+      const [list, drop, kept] = key.split("|").map((part) => part.split(" "));
       const width = (id: string) => widths.current.get(id) ?? 0;
       // The room with the References button in full: its badge is measured once, while it shows.
-      let room = element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight) - 8
+      let room = area.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight) - 24 - 40
         - pinned - (fit.compact ? width("label") : 0);
       let used = list.reduce((sum, id) => sum + width(id), 0);
       let compact = false;
@@ -78,31 +79,31 @@ function useFitting(ids: string[], order: string[]) {
         compact = true;
         room += width("label");
       }
-      const hidden: string[] = [];
-      // The More button takes room too, once it is needed.
+      const hidden = [...kept];
+      // The More button, always there, is counted in the room.
       for (const id of drop) {
-        if (used <= room - (hidden.length ? 40 : 0)) break;
+        if (used <= room) break;
         hidden.push(id);
         used -= width(id);
       }
-      if (used > room - (hidden.length ? 40 : 0)) compact = true;
+      if (used > room) compact = true;
       setFit((current) => current.compact === compact && current.hidden.join() === hidden.join() ? current : { hidden, compact });
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    observer.observe(area);
     return () => observer.disconnect();
   });
 
   return { bar, ...fit };
 }
 
-/** The toolbar's groups that don't fit, under a button at its end. */
+/** The tools used less often, and those that don't fit, above a button at the dock's end. */
 function MoreTools({ disabled, children }: { disabled: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
-  // Under the button, but kept inside the window: on a phone the button is at the toolbar's left edge.
+  // Over the button, but kept inside the window.
   useLayoutEffect(() => {
     const element = panel.current;
     const button = area.current;
@@ -114,7 +115,11 @@ function MoreTools({ disabled, children }: { disabled: boolean; children: ReactN
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const away = (event: PointerEvent) => { if (!area.current?.contains(event.target as Node)) setOpen(false); };
+    const away = (event: PointerEvent) => {
+      // The colour menus open from here but sit outside it in the page.
+      const target = event.target as Element;
+      if (!area.current?.contains(target) && !target.closest(".color-menu")) setOpen(false);
+    };
     const close = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !area.current?.contains(document.activeElement)) return;
       event.stopPropagation();
@@ -139,14 +144,17 @@ function MoreTools({ disabled, children }: { disabled: boolean; children: ReactN
   );
 }
 
-/** The order groups go into the More menu as the window narrows: font and colour first, undo last. */
-const overflowOrder = ["text", "links", "lists", "insert", "marks", "style", "history"];
+/** The order groups go into the More menu as the window narrows. */
+const overflowOrder = ["insert", "emphasis", "style", "history"];
+/** Tools kept in the More menu at any width: the dock holds what a manuscript needs most. */
+const moreTools = ["marks", "text", "links", "lists", "details"];
 
-export function Toolbar({ editor, disabled, idle = false, citationStyle, openReferences, openFigure, openLink, openComments, commentCount }: {
+/** The dock: a small bar floating over the foot of the page, with the writing tools. */
+export function Toolbar({ editor, disabled, idle = false, citationStyle, openReferences, openFigure, openLink, openComments, openChat, commentCount }: {
   editor: Editor; disabled: boolean;
   /** Nothing to format: the notes are showing and none has the cursor. The pinned buttons still work. */
   idle?: boolean; citationStyle: CitationStyle;
-  openReferences: () => void; openFigure: () => void; openLink: () => void; openComments: () => void; commentCount: number;
+  openReferences: () => void; openFigure: () => void; openLink: () => void; openComments: () => void; openChat: () => void; commentCount: number;
 }) {
   const state = useEditorState({
     editor,
@@ -190,9 +198,16 @@ export function Toolbar({ editor, disabled, idle = false, citationStyle, openRef
             <option value="codeBlock">Code block</option>
           </select>
     </> },
-    { id: "marks", content: <>
+    { id: "emphasis", content: <>
           <ToolButton icon="bold" label="Bold" shortcut={`${mod}B`} active={state.bold} onClick={() => run().toggleBold().run()} />
           <ToolButton icon="italic" label="Italic" shortcut={`${mod}I`} active={state.italic} onClick={() => run().toggleItalic().run()} />
+    </> },
+    { id: "insert", content: <>
+          <ToolButton icon="equation" label="Equation" onClick={() => run().insertContent({ type: "equation" }).run()} />
+          <ToolButton icon="table" label="Table" onClick={() => run().insertTable({ rows: 2, cols: 2 }).run()} />
+          <ToolButton icon="figure" label={state.figureSelected ? "Edit figure" : "Figure"} onClick={openFigure} />
+    </> },
+    { id: "marks", content: <>
           <ToolButton icon="underline" label="Underline" shortcut={`${mod}U`} active={state.underline} onClick={() => run().toggleUnderline().run()} />
           <ToolButton icon="strike" label="Strikethrough" shortcut={`${mod}Shift+S`} active={state.strike} onClick={() => run().toggleStrike().run()} />
           <ToolButton icon="code" label="Inline code" shortcut={`${mod}E`} active={state.code} onClick={() => run().toggleCode().run()} />
@@ -213,12 +228,9 @@ export function Toolbar({ editor, disabled, idle = false, citationStyle, openRef
           <ToolButton icon="outdent" label="Decrease indent" shortcut="Shift+Tab" disabled={!state.canOutdent} onClick={() => run().liftListItem("listItem").run()} />
           <ToolButton icon="indent" label="Increase indent" shortcut="Tab" disabled={!state.canIndent} onClick={() => run().sinkListItem("listItem").run()} />
     </> },
-    { id: "insert", content: <>
-          <ToolButton icon="equation" label="Equation" onClick={() => run().insertContent({ type: "equation" }).run()} />
+    { id: "details", content: <>
           <ToolButton icon="sigma" label="Inline math" onClick={() => editInlineMath()} />
           <ToolButton icon="footnote" label="Footnote" shortcut={`${mod}Alt+F`} disabled={!state.canFootnote} onClick={() => insertFootnote(editor)} />
-          <ToolButton icon="table" label="Table" onClick={() => run().insertTable({ rows: 2, cols: 2 }).run()} />
-          <ToolButton icon="figure" label={state.figureSelected ? "Edit figure" : "Figure"} onClick={openFigure} />
           {/* A list behind an icon: the select keeps the keyboard and the platform's own picker. */}
           <span className="icon-select" title={state.targets.length ? "Cross-reference"
             : "Cross-reference: the manuscript has no headings, figures, tables or equations to refer to yet"}>
@@ -237,13 +249,13 @@ export function Toolbar({ editor, disabled, idle = false, citationStyle, openRef
           </span>
     </> },
   ];
-  const { bar, hidden, compact } = useFitting(groups.map(({ id }) => id), overflowOrder);
+  const { bar, hidden, compact } = useFitting(groups.map(({ id }) => id).filter((id) => !moreTools.includes(id)), overflowOrder, moreTools);
   const group = ({ id, content }: (typeof groups)[number]) => <div key={id} className="toolbar-group" data-group={id}>{content}</div>;
 
   return (
+    <div className="dock">
     <fieldset ref={bar} className={`toolbar${compact ? " toolbar-compact" : ""}`} aria-label="Manuscript formatting" disabled={disabled}>
       <fieldset className="toolbar-groups" disabled={idle}>{groups.filter(({ id }) => !hidden.includes(id)).map(group)}</fieldset>
-      {hidden.length > 0 && <MoreTools disabled={idle}>{groups.filter(({ id }) => hidden.includes(id)).map(group)}</MoreTools>}
       <div className="toolbar-group toolbar-pinned">
         <button type="button" className="text-button" aria-haspopup="dialog" aria-label="References" onClick={openReferences}
           title={`References · citation style: ${citationStyleLabels[citationStyle]}`}>
@@ -251,9 +263,14 @@ export function Toolbar({ editor, disabled, idle = false, citationStyle, openRef
         </button>
         <button type="button" className="text-button" aria-haspopup="dialog" onClick={openComments}
           aria-label={`Comments (${commentCount} open)`} title="Comments">
-          <Icon name="comment" /><span>{commentCount || ""}</span>
+          <Icon name="comment" />{commentCount > 0 && <span>{commentCount}</span>}
+        </button>
+        <button type="button" className="text-button ask-ai" aria-label="Chat with AI" title={`Chat with AI (${mod}Alt+J)`} onClick={openChat}>
+          <Icon name="sparkle" /><span>Ask</span>
         </button>
       </div>
+      <MoreTools disabled={idle}>{groups.filter(({ id }) => hidden.includes(id)).map(group)}</MoreTools>
     </fieldset>
+    </div>
   );
 }

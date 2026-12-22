@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { newManuscript } from "../shared/manuscript.ts";
+import { moreTools, save } from "./shell.ts";
 
 test.beforeEach(async ({ request }) => {
   const response = await request.get("/api/manuscript");
@@ -30,6 +31,7 @@ test("opens the workspace and formats a manuscript", async ({ page }) => {
   await expect(editor.locator("strong")).toHaveText("Calibration results");
   await expect(page.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
 
+  await moreTools(page);
   await page.getByRole("button", { name: "Bullets" }).click();
   await expect(editor.getByRole("listitem")).toHaveText("Calibration results");
 
@@ -59,6 +61,7 @@ test("inserts a link to the selected manuscript target", async ({ page }) => {
   await editor.press("End");
   await editor.press("Enter");
   await page.keyboard.insertText("See ");
+  await moreTools(page);
   await page.getByLabel("Insert cross-reference").selectOption({ label: "Section 1 · Methods" });
   const link = editor.getByRole("link", { name: "Section 1", exact: true });
   await expect(link).toHaveAttribute("href", `#${await heading.getAttribute("id")}`);
@@ -177,7 +180,7 @@ test("round-trips the scientific manuscript and rejects a stale save", async ({ 
   await expect(editor.getByRole("link", { name: "Table 1", exact: true })).toHaveAttribute("href", "#scidoc-target-tbl-summary");
   await expect(editor.getByRole("textbox", { name: "Table 1 caption" })).toHaveValue("Summary of the calibration readings.");
 
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(outline.getByRole("link", { name: "2.1 Calibration" })).toBeVisible();
@@ -243,7 +246,7 @@ test("formats citations and rebuilds the bibliography in document order", async 
 
   await style.selectOption("nature");
   await page.getByRole("dialog", { name: "Reference library" }).getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "References", exact: true })).toContainText("Nature");
@@ -277,7 +280,7 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await expect(citation).toHaveText("(Chen, 2021, pp. 21–23; Silva, 2023, Section 2)");
   await expect(editor).toHaveText("Calibration followed earlier work (Chen, 2021, pp. 21–23; Silva, 2023, Section 2)");
 
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await citation.getByRole("button").hover();
@@ -311,7 +314,7 @@ test("imports a BibTeX library and saves a citation group with locators", async 
   await citation.getByRole("button").hover();
   await details.getByRole("button", { name: "Remove citation", exact: true }).click();
   await expect(citation).toHaveCount(0);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   const afterRemoval = await (await request.get("/api/manuscript")).json();
   expect(afterRemoval.references).toHaveLength(2);
@@ -384,7 +387,7 @@ test("imports RIS, CSL JSON, and PubMed files into one library", async ({ page, 
   await expect(library.getByRole("checkbox", { name: /Calibration from a PubMed export/ })).toBeVisible();
 
   await library.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   const saved = await (await request.get("/api/manuscript")).json();
   expect(saved.references).toMatchObject([
@@ -424,7 +427,7 @@ test("searches PubMed and adds a result that can be cited", async ({ page }) => 
   await library.getByRole("checkbox", { name: /Growth of copper oxide/ }).check();
   await library.getByRole("button", { name: "Insert citation" }).click();
   await expect(page.locator("[data-citation]")).toHaveText("(Growth of Copper Oxide Nanowires, 2019)");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
   await page.locator("[data-citation]").getByRole("button").hover();
@@ -482,7 +485,7 @@ test("adds a DOI lookup to the library and cites it", async ({ page, request }) 
   await expect(dialog.getByRole("checkbox", { name: /A DOI lookup result/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Insert citation" }).click();
   await expect(page.locator("[data-citation]")).toHaveText("(A DOI Lookup Result, n.d.)");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   expect((await (await request.get("/api/manuscript")).json()).references).toMatchObject([{ DOI: "10.1000/example" }]);
 });
@@ -515,7 +518,7 @@ test("adds, cites, and reloads a webpage without duplicating it", async ({ page,
   await expect(library.getByText("This webpage is already in the library.")).toBeVisible();
   await library.getByRole("tab", { name: /^Library/u }).click();
   await library.getByRole("button", { name: "Insert citation" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("All changes saved")).toBeVisible();
   const saved = await (await request.get("/api/manuscript")).json();
   expect(saved.references).toMatchObject([{

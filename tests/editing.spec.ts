@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { newManuscript } from "../shared/manuscript.ts";
 import { toolCommand } from "../server/tools.ts";
+import { openMenu } from "./shell.ts";
 
 test.beforeEach(async ({ request }) => {
   const response = await request.get("/api/manuscript");
@@ -162,7 +163,7 @@ test("renders equations and shows their LaTeX while editing", async ({ page }) =
 test("inserts special characters and cleans pasted Word markup", async ({ page }) => {
   const editor = await openEditor(page, "Temperature 20");
   await editor.press("End");
-  await page.getByRole("menuitem", { name: "Insert" }).click();
+  await openMenu(page, "Insert");
   await page.getByRole("menuitem", { name: "Special character…" }).click();
   const dialog = page.getByRole("dialog", { name: "Special characters" });
   await dialog.getByLabel("Search characters").fill("celsius");

@@ -4,6 +4,7 @@ import { createServer, get, type IncomingHttpHeaders, type Server } from "node:h
 import { WebSocketServer } from "ws";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { openMenu } from "./shell.ts";
 
 /**
  * Dictation in the AI chat. Chromium's fake microphone stands in for a real one, and a fake server speaks just enough
@@ -384,7 +385,7 @@ test("explains a microphone the page may not use", async ({ page, request }) => 
 test("chooses a connection and its speech model in the dictation settings", async ({ page, request }) => {
   await addOpenAI(request);
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitem", { name: "Dictation…" }).click();
   const dialog = page.getByRole("dialog", { name: "Dictation" });
   const item = dialog.getByRole("listitem", { name: "OpenAI" });
@@ -425,7 +426,7 @@ test("a page that drops a model file halfway does not stop SciDoc's server", asy
 
 test("downloads a speech model from Hugging Face, checks it, serves only its files, and removes it", async ({ page, request }) => {
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitem", { name: "Dictation…" }).click();
   const dialog = page.getByRole("dialog", { name: "Dictation" });
   await expect(dialog.getByRole("listitem", { name: "Whisper Base" })).toContainText("about 140 MB");
@@ -462,7 +463,7 @@ test("downloads a speech model from Hugging Face, checks it, serves only its fil
 
 test("refuses a model whose files do not match their checksums, or that is not a speech model", async ({ page, request }) => {
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitem", { name: "Dictation…" }).click();
   const dialog = page.getByRole("dialog", { name: "Dictation" });
   const add = dialog.getByLabel("Add another model from Hugging Face");

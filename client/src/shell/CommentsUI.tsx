@@ -1,9 +1,9 @@
 import { Markdown } from "./Markdown.tsx";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { aiMention, byLatestResolved, type CommentAction, type CommentThread, mentionsAI, type ThreadComment } from "../../../shared/comments.ts";
-import { anchorPositions, newCommentId, rememberAuthor, samePositions, savedAuthor } from "./comments.ts";
+import { anchorPositions, newCommentId, rememberAuthor, samePositions, useSavedAuthor } from "./comments.ts";
 
 export type PendingThread = { threadId: string; quote: string };
 type Act = (action: CommentAction) => Promise<boolean>;
@@ -44,9 +44,9 @@ const when = (value: string) => new Date(value).toLocaleString(undefined, { date
 
 /** A name field shown until this browser knows who is commenting. */
 function useAuthor() {
-  const [author, setAuthor] = useState(savedAuthor);
-  const [known] = useState(() => Boolean(savedAuthor()));
-  return { author, setAuthor, known, remember: () => rememberAuthor(author) };
+  const saved = useSavedAuthor();
+  const [typed, setAuthor] = useState("");
+  return { author: saved || typed, setAuthor, known: Boolean(saved), remember: () => rememberAuthor(saved || typed) };
 }
 
 /** The "@" being typed just before the caret, while it could still become "@ai". */
@@ -170,26 +170,19 @@ function CommentEntry({ thread, comment, ai }: { thread: CommentThread; comment:
   );
 }
 
-export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate, onDelete, cardRef, style, ai }: {
+export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate, onDelete, ai }: {
   thread: CommentThread; act: Act; active: boolean; orphan?: boolean; showQuote?: boolean;
-  onActivate: () => void; onDelete: () => void; cardRef?: (element: HTMLElement | null) => void; style?: React.CSSProperties;
-  ai?: AIReplies;
+  onActivate: () => void; onDelete: () => void; ai?: AIReplies;
 }) {
   const replying = ai?.replying[thread.id];
   const expanded = active || showQuote;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the card's buttons are the keyboard path; clicking anywhere also selects it.
-    <section ref={cardRef} style={style} aria-label={`Comment thread on "${thread.quote}"`}
+    <section aria-label={`Comment thread on "${thread.quote}"`}
       className={`comment-card${active ? " active" : ""}${thread.resolved ? " resolved" : ""}${thread.ai ? " ai-thread" : ""}`} onClick={onActivate}>
       {(showQuote || orphan) && <blockquote className="comment-quote">
         {orphan && <span className="comment-orphan">The commented text was deleted. </span>}{thread.quote}
       </blockquote>}
-      <div className="comment-thread-actions">
-        {thread.resolved
-          ? <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "reopen", threadId: thread.id }); }}>Reopen</button>
-          : <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "resolve", threadId: thread.id }); }}>Resolve</button>}
-        <button type="button" className="danger-button" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>
-      </div>
       {thread.comments.map((comment) => <CommentEntry key={comment.id} thread={thread} comment={comment} ai={ai} />)}
       {replying && <p role="status" className="comment-ai-replying">
         {replying} is replying…
@@ -214,82 +207,13 @@ export function ThreadCard({ thread, act, active, orphan, showQuote, onActivate,
           </select>
         </label>
       </div>}
+      <div className="comment-thread-actions">
+        {thread.resolved
+          ? <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "reopen", threadId: thread.id }); }}>Reopen</button>
+          : <button type="button" onClick={(event) => { event.stopPropagation(); void act({ action: "resolve", threadId: thread.id }); }}>Resolve</button>}
+        {expanded && <button type="button" className="comment-delete" onClick={(event) => { event.stopPropagation(); onDelete(); }}>Delete thread</button>}
+      </div>
     </section>
-  );
-}
-
-/** Thread cards in the right margin, each beside its text and pushed down when they would overlap. */
-export function CommentRail({ editor, canvas, threads, pending, active, act, onActivate, onDelete, newThread, ai }: {
-  editor: Editor; canvas: HTMLElement; threads: CommentThread[]; pending: PendingThread | null; active: string | null; act: Act;
-  onActivate: (id: string) => void; onDelete: (thread: CommentThread) => void; newThread: ReactNode; ai?: AIReplies;
-}) {
-  const positions = useEditorState({ editor, selector: ({ editor }) => anchorPositions(editor.state.doc),
-    equalityFn: samePositions });
-  const cards = useRef(new Map<string, HTMLElement>());
-  const [layout, setLayout] = useState<{ left: number; tops: Record<string, number>; fits: boolean }>({ left: 0, tops: {}, fits: false });
-  const [tick, setTick] = useState(0);
-  // Cards grow when a reply arrives, which moves the cards below them.
-  const resizes = useRef<ResizeObserver | null>(null);
-  const keepCard = (id: string, element: HTMLElement | null) => {
-    const previous = cards.current.get(id);
-    if (previous && previous !== element) resizes.current?.unobserve(previous);
-    if (element) { cards.current.set(id, element); resizes.current?.observe(element); } else cards.current.delete(id);
-  };
-  const shown = threads.filter((thread) => !thread.resolved && positions.has(thread.id));
-
-  useEffect(() => {
-    const bump = () => setTick((value) => value + 1);
-    const observer = new ResizeObserver(bump);
-    const page = canvas.querySelector(".page");
-    if (page) observer.observe(page);
-    observer.observe(canvas);
-    for (const card of cards.current.values()) observer.observe(card);
-    resizes.current = observer;
-    editor.on("update", bump);
-    return () => { observer.disconnect(); resizes.current = null; editor.off("update", bump); };
-  }, [editor, canvas]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-measures after edits and resizes.
-  useLayoutEffect(() => {
-    const page = canvas.querySelector(".page");
-    if (!page || editor.isDestroyed) return;
-    const box = canvas.getBoundingClientRect();
-    const left = page.getBoundingClientRect().right - box.left + canvas.scrollLeft + 16;
-    const items = [...shown.map(({ id }) => id), ...(pending ? [pending.threadId] : [])]
-      .map((id) => {
-        const pos = positions.get(id);
-        if (pos === undefined) return null;
-        const top = editor.view.coordsAtPos(Math.min(pos + 1, editor.state.doc.content.size)).top - box.top + canvas.scrollTop - 4;
-        return { id, top };
-      })
-      .filter((item): item is { id: string; top: number } => item !== null)
-      .sort((a, b) => a.top - b.top);
-    const tops: Record<string, number> = {};
-    let bottom = 0;
-    for (const { id, top } of items) {
-      const placed = Math.max(top, bottom + 8);
-      tops[id] = placed;
-      bottom = placed + (cards.current.get(id)?.offsetHeight ?? 96);
-    }
-    const fits = railFits(canvas);
-    setLayout((previous) => previous.left === left && previous.fits === fits && JSON.stringify(previous.tops) === JSON.stringify(tops)
-      ? previous : { left, tops, fits });
-  }, [canvas, editor, positions, shown, pending, active, tick]);
-
-  return (
-    // Without room beside the page the rail is hidden rather than overflowing; threads stay in the panel.
-    <aside className="comment-rail" aria-label="Comments" hidden={!layout.fits} style={{ left: layout.left }}>
-      {pending && <div className="comment-slot" style={{ top: layout.tops[pending.threadId] ?? 0 }}
-        ref={(element) => keepCard(pending.threadId, element)}>
-        {newThread}
-      </div>}
-      {shown.map((thread) => (
-        <ThreadCard key={thread.id} thread={thread} act={act} active={active === thread.id} ai={ai}
-          style={{ top: layout.tops[thread.id] ?? 0 }}
-          cardRef={(element) => keepCard(thread.id, element)}
-          onActivate={() => onActivate(thread.id)} onDelete={() => onDelete(thread)} />
-      ))}
-    </aside>
   );
 }
 
@@ -331,11 +255,4 @@ export function CommentsPanel({ editor, threads, error, pending, act, active, on
       ))}
     </dialog>
   );
-}
-
-/** Whether the margin beside the page is wide enough for comment cards; otherwise threads open in the panel. */
-export function railFits(canvas: HTMLElement) {
-  const page = canvas.querySelector(".page");
-  if (!page) return false;
-  return canvas.getBoundingClientRect().right - page.getBoundingClientRect().right >= 17 * 16 + 32;
 }

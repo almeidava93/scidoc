@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { newManuscript, type ManuscriptSnapshot } from "../shared/manuscript.ts";
+import { openMenu } from "./shell.ts";
 
 const text = (value: string) => ({ type: "text", text: value });
 
@@ -60,7 +61,7 @@ test.afterEach(async ({ request }) => {
 
 /** Tools → Document language…: searches for the language and picks the first match with Enter. */
 async function chooseLanguage(page: Page, name: string) {
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await openMenu(page, "Tools");
   await page.getByRole("menuitem", { name: "Document language…" }).click();
   const dialog = page.getByRole("dialog", { name: "Document language" });
   // Parts of the first and last words, in any case, narrow the list to one language.
@@ -118,14 +119,14 @@ test("checks other languages with LanguageTool, or leaves them to the browser, a
   if (languageTool) {
     // LanguageTool checks Portuguese too, so SciDoc's checker stays on instead of the browser's.
     await expect(editor).toHaveAttribute("spellcheck", "false");
-    await page.getByRole("menuitem", { name: "Tools" }).click();
+    await openMenu(page, "Tools");
     await expect(page.getByRole("menuitemcheckbox", { name: "Check spelling and grammar", exact: true })).toBeChecked();
     await page.keyboard.press("Escape");
   } else {
     // Harper checks English only, so the browser's spellcheck takes over.
     await expect(spelling(page)).toHaveCount(0);
     await expect(editor).toHaveAttribute("spellcheck", "true");
-    await page.getByRole("menuitem", { name: "Tools" }).click();
+    await openMenu(page, "Tools");
     await expect(page.getByRole("menuitemcheckbox", { name: "Check spelling and grammar", exact: true }))
       .toHaveAccessibleDescription("Not available for this language");
     await page.keyboard.press("Escape");
@@ -134,7 +135,7 @@ test("checks other languages with LanguageTool, or leaves them to the browser, a
   await chooseLanguage(page, "English (United Kingdom)");
   await expect(spelling(page)).toHaveText(["recieved", "mispeled"]);
 
-  await page.getByRole("menuitem", { name: "Tools" }).click();
+  await openMenu(page, "Tools");
   await page.getByRole("menuitemcheckbox", { name: "Check spelling and grammar", exact: true }).click();
   await expect(spelling(page)).toHaveCount(0);
   await expect(grammar(page)).toHaveCount(0);
