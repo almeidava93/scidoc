@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { citationStyleSchema } from "../../shared/manuscript.ts";
 import type { ProfileSet } from "../../server/workspace-files.ts";
+import type { DocumentStyle } from "../../shared/document-style.ts";
+import { StyleFields } from "./StyleFields.tsx";
 
 type FileField = "wordReference" | "latexTemplate" | "cslFile";
 const files: { field: FileField; label: string; accept: string }[] = [
@@ -9,7 +11,11 @@ const files: { field: FileField; label: string; accept: string }[] = [
   { field: "cslFile", label: "CSL style", accept: ".csl" },
 ];
 
-export function Profiles({ onClose }: { onClose: () => void }) {
+export function Profiles({ onClose, onStyle }: {
+  onClose: () => void;
+  /** Shows a style in the editor while it is being chosen. */
+  onStyle: (style: DocumentStyle | undefined) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [set, setSet] = useState<ProfileSet>();
   const [etag, setEtag] = useState("");
@@ -26,6 +32,10 @@ export function Profiles({ onClose }: { onClose: () => void }) {
       setSet(await response.json());
     }).catch((reason) => setError(reason.message));
   }, []);
+
+  const loaded = Boolean(set);
+  const style = selected?.settings.style;
+  useEffect(() => { if (loaded) onStyle(style); }, [loaded, style, onStyle]);
 
   function create() {
     if (!set || !newName.trim()) return;
@@ -75,6 +85,9 @@ export function Profiles({ onClose }: { onClose: () => void }) {
       </select></label>
       <label>Profile name<input value={selected.name} onChange={(event) => setSet({ ...set, profiles: set.profiles.map((profile) =>
         profile.id === selected.id ? { ...profile, name: event.target.value } : profile) })} /></label>
+      <StyleFields style={style} onChange={(next) => setSet({ ...set, profiles: set.profiles.map((profile) =>
+        profile.id === selected.id ? { ...profile, settings: { ...profile.settings, style: next } } : profile) })}
+        wordTemplate={Boolean(selected.settings.wordReference)} latexTemplate={Boolean(selected.settings.latexTemplate)} />
       <label>Export citation style<select value={selected.settings.citationStyle ?? ""} onChange={(event) => setSet({ ...set, profiles: set.profiles.map((profile) =>
         profile.id === selected.id ? { ...profile, settings: { ...profile.settings,
           citationStyle: event.target.value ? citationStyleSchema.parse(event.target.value) : undefined } } : profile) })}>

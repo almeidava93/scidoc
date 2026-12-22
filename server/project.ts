@@ -10,7 +10,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
 import { currentSchemaVersion, manuscriptDocument, newManuscript, readManuscript } from "../shared/manuscript.ts";
 import { loadManuscript, serialize } from "./manuscript.ts";
-import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
+import { loadExportProfile, loadProfiles, profileFile, profileFileFields, profileFileTypes, workspaceFigure } from "./workspace-files.ts";
 import { commentsName, loadComments } from "./comments.ts";
 import { newerProject, projectFormat } from "../shared/project.ts";
 import { noteFigures } from "../shared/reference-notes.ts";
@@ -61,10 +61,10 @@ async function packageProject(workspace: string) {
   if (await stat(profilePath).catch(() => null)) {
     const set = await loadProfiles(workspace);
     for (const profile of set.profiles) {
-      for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
-        const path = profile.settings[field as keyof typeof profile.settings];
+      for (const field of profileFileFields) {
+        const path = profile.settings[field];
         if (!path) continue;
-        const local = await profileFile(workspace, path, extensions);
+        const local = await profileFile(workspace, path, profileFileTypes[field]);
         const logical = relative(root, await realpath(local)).split(sep).join("/");
         if (!validPath(logical) || logical.startsWith("../") || logical === "..") throw new Error("Move journal profile files into the workspace before packaging.");
         const archivePath = `workspace/${logical}`;
@@ -76,13 +76,13 @@ async function packageProject(workspace: string) {
     const legacy = await readFile(join(workspace, "export-profile.json")).catch(() => null);
     if (legacy) {
       const profile = await loadExportProfile(workspace);
-      for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
-        const source = profile[field as keyof typeof profile];
+      for (const field of profileFileFields) {
+        const source = profile[field];
         if (!source) continue;
-        const local = await profileFile(workspace, source, extensions);
+        const local = await profileFile(workspace, source, profileFileTypes[field]);
         const destination = `profile-assets/legacy-${field}${extname(local).toLowerCase()}`;
         await add(`workspace/${destination}`, await readFile(local));
-        profile[field as keyof typeof profile] = destination as never;
+        profile[field] = destination;
       }
       await add("workspace/export-profile.json", strToU8(`${JSON.stringify(profile, null, 2)}\n`));
     }
@@ -115,8 +115,10 @@ async function packageProject(workspace: string) {
   }
   const entries = [...files].map(([path, data]) => ({ path, size: data.length, sha256: digest(data) }))
     .sort((a, b) => a.path.localeCompare(b.path));
-  // Builds from before reference notes read only version 1, so a project without notes still opens in them.
-  const version = hasNotes ? 2 : 1;
+  // Older builds refuse what they can't read, so a project is marked with the oldest version that holds it:
+  // 2 for reference notes, 3 for a document style.
+  const { profiles } = await loadProfiles(workspace);
+  const version = profiles.some((profile) => profile.settings.style) ? 3 : hasNotes ? 2 : 1;
   const archive = Object.fromEntries([["manifest.json", strToU8(`${JSON.stringify({ format: "scidoc-project", version, entries }, null, 2)}\n`)], ...files]);
   return zipSync(archive, { level: 6 });
 }
@@ -180,10 +182,10 @@ async function unpackProject(data: Buffer, destination: string) {
     expected.add("workspace/profiles.json");
     const set = await loadProfiles(destination);
     for (const profile of set.profiles) {
-      for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
-        const path = profile.settings[field as keyof typeof profile.settings];
+      for (const field of profileFileFields) {
+        const path = profile.settings[field];
         if (path) {
-          const local = await profileFile(destination, path, extensions, true);
+          const local = await profileFile(destination, path, profileFileTypes[field], true);
           expected.add(`workspace/${relative(root, await realpath(local)).split(sep).join("/")}`);
         }
       }
@@ -191,10 +193,10 @@ async function unpackProject(data: Buffer, destination: string) {
   } else if (listed.has("workspace/export-profile.json")) {
     expected.add("workspace/export-profile.json");
     const profile = await loadExportProfile(destination);
-    for (const [field, extensions] of Object.entries({ wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] })) {
-      const path = profile[field as keyof typeof profile];
+    for (const field of profileFileFields) {
+      const path = profile[field];
       if (path) {
-        const local = await profileFile(destination, path, extensions, true);
+        const local = await profileFile(destination, path, profileFileTypes[field], true);
         expected.add(`workspace/${relative(root, await realpath(local)).split(sep).join("/")}`);
       }
     }

@@ -641,6 +641,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 }
 .side-panel h2 { margin: 0 0 0.75rem; font: 650 1.1rem/1.3 Inter, "Segoe UI", system-ui, sans-serif; }
 .profiles-panel label { display: grid; gap: 0.3rem; margin-block: 0.75rem; color: var(--muted); font-size: 0.875rem; }
+.style-fields { margin: 1rem 0; padding: 0.25rem 0.85rem 0.85rem; border: 1px solid var(--border); border-radius: 8px; }
+.style-fields legend { padding-inline: 0.35rem; font-weight: 600; font-size: 0.9rem; }
+.style-fields p { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.style-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; align-items: end; }
+.style-grid label { margin: 0; }
+.style-grid input[type="color"] { height: 2.1rem; padding: 0.2rem; background: var(--surface); cursor: pointer; }
 .profiles-panel :where(input:not([type="file"]), select) { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font: inherit; }
 
 /* Modal dialogs */
@@ -1712,3 +1718,56 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   .notes-tools { top: -0.5rem; }
   .note-card { padding: 1rem 1.25rem; }
 }
+
+/*
+ * Document style: the selected profile's fonts, sizes, colours, and page, set as --doc-* variables on the page
+ * (see shared/document-style.ts). Sizes follow the exports in server/house-style.ts.
+ */
+.page.styled {
+  --doc-heading-view: var(--doc-heading);
+  --doc-subheading-view: var(--doc-subheading);
+  --doc-link-view: var(--doc-link);
+  --doc-table-header-view: var(--doc-table-header);
+  --page-width: var(--doc-paper-width);
+  min-height: var(--doc-paper-height);
+}
+@media screen {
+  /* Keep document colours readable on the dark page. */
+  :root:where([data-theme="dark"]) .page.styled {
+    --doc-heading-view: color-mix(in srgb, var(--doc-heading) 35%, white);
+    --doc-subheading-view: color-mix(in srgb, var(--doc-subheading) 20%, white);
+    --doc-link-view: color-mix(in srgb, var(--doc-link) 35%, white);
+    --doc-table-header-view: color-mix(in srgb, var(--doc-table-header) 12%, var(--surface));
+  }
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .page.styled {
+    --doc-heading-view: color-mix(in srgb, var(--doc-heading) 35%, white);
+    --doc-subheading-view: color-mix(in srgb, var(--doc-subheading) 20%, white);
+    --doc-link-view: color-mix(in srgb, var(--doc-link) 35%, white);
+    --doc-table-header-view: color-mix(in srgb, var(--doc-table-header) 12%, var(--surface));
+  }
+}
+/* The page's margins, except in narrow windows, which keep their own. */
+@media screen {
+  .pageless .page.styled { width: min(100%, calc(var(--doc-paper-width) - 2 * var(--doc-margin))); min-height: 0; }
+}
+@media screen and (min-width: 821px) {
+  .app-shell:not(.pageless) .page.styled { padding: var(--doc-margin); }
+}
+.styled .title-field textarea { color: var(--doc-subheading-view); font: 700 calc(var(--doc-size) + 9pt)/1.2 var(--doc-heading-font); letter-spacing: 0; }
+.styled .abstract-field textarea { font: calc(var(--doc-size) - 1pt)/var(--doc-line) var(--doc-body-font); }
+.styled .abstract-field > span { color: var(--doc-heading-view); font-family: var(--doc-heading-font); }
+.styled .paper .tiptap { font: var(--doc-size)/var(--doc-line) var(--doc-body-font); }
+.styled .paper .tiptap :is(h1, h2, h3), .styled .paper .appendix-title { font-family: var(--doc-heading-font); letter-spacing: 0; }
+.styled .paper .tiptap h1, .styled .paper .appendix-title { color: var(--doc-heading-view); font-size: calc(var(--doc-size) + 2pt); }
+.styled .paper .tiptap :is(h2, h3) { color: var(--doc-subheading-view); font-size: var(--doc-size); }
+.styled .paper .tiptap h3 { font-style: italic; }
+.styled .paper .section-number { color: inherit; }
+.styled .paper figure figcaption, .styled .paper .target-number { font-size: calc(var(--doc-size) - 2pt); }
+.styled .paper .target-number { font-family: var(--doc-heading-font); }
+.styled .paper table { font-size: calc(var(--doc-size) - 1pt); line-height: 1.35; }
+.styled .paper th { background: var(--doc-table-header-view); }
+.styled :is(.paper .tiptap a, .paper [data-citation], .paper [data-cross-reference]) { color: var(--doc-link-view); }
+.styled .bibliography { font: calc(var(--doc-size) - 1pt)/var(--doc-line) var(--doc-body-font); }
+.styled .bibliography h2 { color: var(--doc-heading-view); font: 700 calc(var(--doc-size) + 2pt)/1.3 var(--doc-heading-font); }
