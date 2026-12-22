@@ -263,6 +263,35 @@ test("the library starts and opens notes, and removing a reference keeps its not
   await expect(orphan).not.toContainText("Not in the library");
 });
 
+test("a note's menu opens at its button, at any zoom and near the bottom of the window", async ({ page }) => {
+  await seed(notesOn([[sleep, "One"], [naps, "Two"]]));
+  await page.goto("/");
+  await openNotes(page);
+  const button = page.getByRole("button", { name: /^Actions for the note on/u }).last();
+  const menu = page.getByRole("menu", { name: /^Note on/u });
+  const gaps = async () => {
+    await button.click();
+    const [from, box] = [await button.boundingBox(), await menu.boundingBox()];
+    if (!from || !box) throw new Error("The menu is not shown.");
+    return { right: Math.abs(box.x + box.width - from.x - from.width), below: box.y - from.y - from.height, above: from.y - box.y - box.height };
+  };
+  const near = async (side: "below" | "above") => {
+    const gap = await gaps();
+    expect(gap.right).toBeLessThan(2);
+    expect(gap[side]).toBeGreaterThanOrEqual(0);
+    expect(gap[side]).toBeLessThan(8);
+  };
+  await near("below");
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  for (let step = 0; step < 3; step++) await page.getByRole("button", { name: "Zoom in" }).click();
+  await near("below");
+  await page.keyboard.press("Escape");
+  const place = await button.boundingBox();
+  await page.setViewportSize({ width: 1280, height: Math.round((place?.y ?? 0) + (place?.height ?? 0) + 50) });
+  await near("above");
+});
+
 test("a deleted note can be put back", async ({ page }) => {
   await seed(notesOn([[sleep, "Do not lose this"], [naps, "Another"]]));
   await page.goto("/");

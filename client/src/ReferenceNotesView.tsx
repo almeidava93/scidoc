@@ -1,6 +1,7 @@
 import { DOMSerializer } from "@tiptap/pm/model";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { type CSSProperties, type MouseEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { CitationStyle, Reference } from "../../shared/manuscript.ts";
 import { noteDocument, noteSchema, type ReferenceNote } from "../../shared/reference-notes.ts";
 import type { Target } from "../../shared/structure.ts";
@@ -230,7 +231,7 @@ function NoteCard({ note, notes, settings, cited, hidden, active, request, canva
   const card = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<DOMRect | null>(null);
   const editor = useRef<Editor | null>(null);
   const actions = useRef<HTMLButtonElement>(null);
   const entry = notes.entries.get(note.id);
@@ -275,10 +276,7 @@ function NoteCard({ note, notes, settings, cited, hidden, active, request, canva
           <div className="note-heading">
             <h2 className="note-title">{title}</h2>
             <button ref={actions} type="button" className="icon-button" aria-label={`Actions for the note on ${label}`} title="Actions" aria-haspopup="menu"
-              aria-expanded={menu !== null} onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                setMenu({ x: box.right - 190, y: box.bottom + 4 });
-              }}><Icon name="more" /></button>
+              aria-expanded={menu !== null} onClick={(event) => setMenu(event.currentTarget.getBoundingClientRect())}><Icon name="more" /></button>
           </div>
           <p className="note-byline">
             {[names.length > 6 ? `${names.slice(0, 6).join(", ")}, et al.` : authors, year, source].filter(Boolean).join(" · ")}
@@ -295,11 +293,12 @@ function NoteCard({ note, notes, settings, cited, hidden, active, request, canva
         {near ? <NoteBody note={note} notes={notes} settings={settings} label={label} focus={focus} onReady={ready} onChanged={onChanged} openLink={openLink} />
           : <NotePreview note={note} />}
       </CitationEdit.Provider>
-      {menu && <PopupMenu label={`Note on ${label}`} x={menu.x} y={menu.y} onClose={() => setMenu(null)} restoreFocus={() => actions.current?.focus()}
+      {/* Outside the notes, whose zoom would move it. */}
+      {menu && createPortal(<PopupMenu className="context-menu" label={`Note on ${label}`} button={menu} x={menu.left} y={menu.bottom + 4} onClose={() => setMenu(null)} restoreFocus={() => actions.current?.focus()}
         items={[
           { label: "Edit reference", disabled: !entry, onSelect: () => setEditing(true) },
           { label: "Delete note", onSelect: () => onDelete(note) },
-        ]} />}
+        ]} />, document.body)}
     </article>
   );
 }
