@@ -1,12 +1,16 @@
-import type { Editor } from "@tiptap/core";
+import type { Editor, JSONContent } from "@tiptap/core";
 import { manuscriptFields } from "../../../shared/document-fields.ts";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { maxParagraphsRead, maxSearchMatches } from "../../../shared/agent-tools.ts";
+import { maxAbstractsRead, maxParagraphsRead, maxReferencesListed, maxSearchMatches } from "../../../shared/agent-tools.ts";
 import { maxImageCharacters, type ToolImage } from "../../../shared/ai-chat.ts";
 import type { CommentThread } from "../../../shared/comments.ts";
 import { type CitationStyle, parseAuthors, type Reference } from "../../../shared/manuscript.ts";
 import type { Target } from "../../../shared/structure.ts";
 import { citationTexts } from "../citation-preview.ts";
+import { buildIndex, countWords, pastedIdentifier, rankedSearch } from "../ranked-search.ts";
+import type { ReferenceNote } from "../../../shared/reference-notes.ts";
+import { indexNotes, searchNotes } from "../note-search.ts";
+import { duplicateReference, referenceInfo, searchReferences, storedDoi, storedPmid } from "../references.ts";
 import { getTargets } from "../structure.ts";
 import { sectionAround } from "./aiCheck.ts";
 import { anchorRange, type ReadableSegment, readableSegments, readableText } from "./aiReview.ts";
@@ -381,7 +385,123 @@ function authorsOf(reference: Reference) {
 
 const yearOf = (reference: Reference) => (reference.issued as { "date-parts"?: unknown[][] } | undefined)?.["date-parts"]?.[0]?.[0] ?? "n.d.";
 
-export function references(editor: Editor, library: Reference[], query: string) {
+/** An abstract the library has with the reference, without markup some sources leave in it. */
+function storedAbstract(reference: Reference) {
+  return typeof reference.abstract === "string" ? reference.abstract.replace(/<[^>]*>/gu, " ").replace(/\s+/gu, " ").trim() : "";
+}
+
+/** The abstracts of references, by id: the library's own, or looked up in PubMed or by DOI. */
+export async function readAbstracts(library: Reference[], found: Map<string, Reference>, ids: unknown, signal: AbortSignal) {
+  const wanted = [...new Set((Array.isArray(ids) ? ids : [ids]).filter((id) => typeof id === "string").map((id) => id.trim().replace(/^\[?@?|\]$/gu, "")))]
+    .filter(Boolean).slice(0, maxAbstractsRead);
+  const read = await Promise.all(wanted.map(async (id) => {
+    const pubmed = /^pmid:\s*([1-9]\d{0,11})$/iu.exec(id)?.[1];
+    // A paper search_pubmed found needn't be in the library.
+    const reference = library.find((entry) => entry.id === id) ?? found.get(id)
+      ?? (pubmed ? { id, type: "article-journal", title: "A paper in PubMed", PMID: pubmed } : undefined);
+    if (!reference) return `[${id}] There is no reference with this id. Take ids from get_references or search_pubmed.`;
+    const heading = `[${id}] ${authorsOf(reference)} (${yearOf(reference)}). ${String(reference.title ?? "(untitled)")}`;
+    const stored = storedAbstract(reference);
+    if (stored) return `${heading}\nAbstract, from the library: ${stored}`;
+    const pmid = storedPmid(reference);
+    const doi = storedDoi(reference);
+    if (!pmid && !doi) return `${heading}\nNo abstract: the library has none, and no PMID or DOI to look it up by.`;
+    try {
+      const response = await fetch(`/api/references/abstract?${new URLSearchParams({ ...(pmid && { pmid }), ...(doi && { doi }) })}`, { signal });
+      const answer = await response.json() as { abstract?: string | null; source?: string; error?: string };
+      if (!response.ok) return `${heading}\nNo abstract: ${answer.error ?? "it could not be looked up."}`;
+      return answer.abstract ? `${heading}\nAbstract, from ${answer.source}: ${answer.abstract}` : `${heading}\nNo abstract was found for it in PubMed or by its DOI.`;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return `${heading}\nNo abstract: it could not be looked up.`;
+    }
+  }));
+  return { count: wanted.length, text: read.join("\n\n") || "Give the ids of the references whose abstracts you want, as get_references gives them." };
+}
+
+/** Papers in PubMed for a search, or for one PMID. */
+export async function pubmedReferences(query: string, signal: AbortSignal): Promise<Reference[] | { problem: string }> {
+  try {
+    const response = await fetch(`/api/references/pubmed?${new URLSearchParams({ q: query })}`, { signal });
+    const answer = await response.json() as { references?: Reference[]; error?: string };
+    return response.ok && answer.references ? answer.references : { problem: answer.error ?? "PubMed could not be searched." };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return { problem: "PubMed could not be reached." };
+  }
+}
+
+/** What a PubMed search found, as the model reads it. */
+export function describePapers(papers: Reference[], library: Reference[], query: string) {
+  if (!papers.length) return `PubMed has no papers for ${quoted(query)}. Try fewer or other words.`;
+  return [`${papers.length} papers in PubMed for ${quoted(query)}, the most relevant first:`, ...papers.map((paper) => {
+    const known = duplicateReference(library, paper);
+    return `- [${paper.id}] ${authorsOf(paper)} (${yearOf(paper)}). ${String(paper.title ?? "(untitled)")}${paper["container-title"] ? ` In: ${String(paper["container-title"])}.` : ""}${known ? ` Already in the library as [${known.id}].` : ""}`;
+  })].join("\n");
+}
+
+export type SharedNote = { note: ReferenceNote; reference: Reference; inLibrary: boolean };
+
+/** A note's text for the model, with citations by id and cross-references by their labels in the manuscript. */
+function noteAsText(document: JSONContent, targets: Target[]) {
+  const label = (id: unknown) => targets.find((target) => target.id === id)?.label ?? "a place no longer in the manuscript";
+  const inline = (node: JSONContent): string => {
+    if (node.type === "text") return node.text ?? "";
+    if (node.type === "citation") return `[${((node.attrs?.items ?? []) as { referenceId: string }[]).map(({ referenceId }) => `@${referenceId}`).join("; ")}]`;
+    if (node.type === "crossReference") return label(node.attrs?.targetId);
+    if (node.type === "inlineMath") return `$${node.attrs?.latex ?? ""}$`;
+    if (node.type === "footnote") return ` (footnote: ${(node.content ?? []).map(inline).join("")})`;
+    if (node.type === "hardBreak") return "\n";
+    return (node.content ?? []).map(inline).join("");
+  };
+  const block = (node: JSONContent): string => {
+    const children = node.content ?? [];
+    switch (node.type) {
+      case "heading": return `${"#".repeat(Number(node.attrs?.level) || 1)} ${children.map(inline).join("")}`;
+      case "equation": return `$$${children.map(inline).join("")}$$`;
+      case "figure": return `[Figure: ${node.attrs?.data?.caption || "no caption"}]`;
+      case "table": return [`[Table: ${node.attrs?.caption || "no caption"}]`, ...children.map(block)].join("\n");
+      case "tableRow": return `| ${children.map((cell) => (cell.content ?? []).map(block).join(" ")).join(" | ")} |`;
+      case "listItem": return `- ${children.map(block).join("\n  ")}`;
+      case "paragraph": case "codeBlock": return children.map(inline).join("");
+      default: return children.map(block).filter(Boolean).join("\n");
+    }
+  };
+  return block(document).trim();
+}
+
+/** The author's reference notes, all or those that match, for when the author lets the model read them. */
+export function readNotes(editor: Editor, shared: SharedNote[], query: string) {
+  if (!shared.length) return "The author has no reference notes.";
+  const found = searchNotes(indexNotes(shared), query);
+  const byId = new Map(shared.map((entry) => [entry.note.id, entry]));
+  const listed = found ? found.ids.flatMap((id) => byId.get(id) ?? [])
+    : [...shared].sort((a, b) => b.note.updatedAt.localeCompare(a.note.updatedAt));
+  const targets = getTargets(editor);
+  return [found ? `${listed.length} of the ${shared.length} notes match ${quoted(query.trim())}, best match first:` : `The author's ${shared.length} notes, the most recently edited first:`,
+    ...listed.map(({ note, reference, inLibrary }) => `[${reference.id}] ${authorsOf(reference)} (${yearOf(reference)}). ${String(reference.title ?? "(untitled)")}${inLibrary ? "" : " (no longer in the library)"}\nNote, edited ${note.updatedAt.slice(0, 10)}: ${noteAsText(note.document, targets) || "(empty)"}`)].join("\n\n");
+}
+
+/** The library's references that match, best first: as the author searches the notes, or by how one reads when cited. */
+function findReferences(library: Reference[], query: string, citedAs: Map<string, string>) {
+  const wanted = normal(query);
+  const labelled = library.filter(({ id }) => normal(citedAs.get(id) ?? "") === wanted);
+  if (labelled.length) return labelled;
+  const identifier = pastedIdentifier(query);
+  if (identifier) return searchReferences(library, identifier);
+  const text = (value: unknown) => typeof value === "string" ? value : "";
+  const found = rankedSearch(buildIndex(library.map((reference) => {
+    const { title, authors, year } = referenceInfo(reference);
+    const counts = countWords(`${title} ${authors}`, 2);
+    // An abstract is long and only partly about the topic: its words count less.
+    countWords(storedAbstract(reference), 0.5, counts);
+    return [countWords([year, reference.id, text(reference["container-title"]), text(reference.publisher)].join(" "), 1, counts)];
+  })), query);
+  if (!found) return [];
+  return [...found.scores].sort(([a, scoreA], [b, scoreB]) => scoreB - scoreA || a - b).map(([position]) => library[position]);
+}
+
+export function references(editor: Editor, library: Reference[], query: string, first?: unknown) {
   const labels = citationTexts(editor);
   const cited = new Map<string, number>();
   const citedAs = new Map<string, string>();
@@ -406,12 +526,14 @@ export function references(editor: Editor, library: Reference[], query: string) 
     fields.push(count ? `Cited ${count === 1 ? "once" : `${count} times`}, as ${citedAs.get(reference.id) ?? "a citation"}` : "Never cited");
     return `- ${fields.join(". ")}.`;
   };
-  const matching = wanted ? library.filter((reference) => normal(describe(reference)).includes(wanted)) : library;
+  const matching = wanted ? findReferences(library, query, citedAs) : library;
   if (!library.length) return `The reference library is empty.${missing.length ? ` The text cites keys that are not in it: ${missing.join(", ")}.` : ""}`;
-  const shown = matching.slice(0, 100);
+  const start = Math.max(1, Math.min(matching.length || 1, Math.floor(Number(first) || 1)));
+  const shown = matching.slice(start - 1, start - 1 + maxReferencesListed);
+  const part = matching.length > shown.length ? `; numbers ${start} to ${start + shown.length - 1}` : "";
   const lines = [wanted
-    ? `${matching.length} of the ${library.length} references match ${quoted(query.trim())}${matching.length > shown.length ? `; the first ${shown.length}` : ""}:`
-    : `The library has ${library.length} references${library.length > shown.length ? `; the first ${shown.length}` : ""}:`, ...shown.map(describe)];
+    ? `${matching.length} of the ${library.length} references match ${quoted(query.trim())}, best match first${part}:`
+    : `The library has ${library.length} references${part}:`, ...shown.map(describe)];
   if (!wanted) {
     const uncited = library.filter(({ id }) => !cited.has(id));
     lines.push(uncited.length ? `Never cited: ${uncited.map(({ id }) => id).join(", ")}.` : "Every reference is cited at least once.");

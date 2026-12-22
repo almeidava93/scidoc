@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { Reference } from "../shared/manuscript.ts";
 import { type PreprintServer, preprintServers, type PublishedVersion } from "../shared/preprints.ts";
+import { decodeXml } from "./xml.ts";
 
 /**
  * Preprint search: arXiv through its own API, bioRxiv and medRxiv through Europe PMC, which indexes both and links
@@ -36,14 +37,9 @@ export function rxivDoi(text: string) {
   return doi?.[1];
 }
 
-const entity = (text: string) => text
-  .replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, "\"").replace(/&apos;/gu, "'")
-  .replace(/&#(\d+);/gu, (_, code: string) => String.fromCodePoint(Number(code)))
-  .replace(/&#x([\da-f]+);/giu, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
-  .replace(/&amp;/gu, "&");
 const tag = (xml: string, name: string) => {
   const found = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "u").exec(xml)?.[1];
-  return found === undefined ? undefined : entity(found).replace(/\s+/gu, " ").trim();
+  return found === undefined ? undefined : decodeXml(found).replace(/\s+/gu, " ").trim();
 };
 
 /** A name as arXiv gives it, "Ana B. Silva", as CSL family and given names. */
@@ -76,7 +72,7 @@ export function arxivEntries(xml: string): Preprint[] {
       publisher: "arXiv",
       number: `arXiv:${id}`,
       title,
-      author: [...entry.matchAll(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/gu)].map(([, name]) => personName(entity(name))),
+      author: [...entry.matchAll(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/gu)].map(([, name]) => personName(decodeXml(name))),
       issued: dateParts(tag(entry, "published")),
       URL: `https://arxiv.org/abs/${id}`,
       DOI: `10.48550/arXiv.${id}`,

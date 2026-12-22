@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AgentMessage, maxAgentSteps, type ToolCall, type ToolImage, type ToolResult } from "../../../shared/ai-chat.ts";
+import { maxReferencesSuggested, notesTool } from "../../../shared/agent-tools.ts";
 import type { UsageEntry } from "../../../shared/ai-usage.ts";
 import type { CommentAction, CommentThread, EditProposal } from "../../../shared/comments.ts";
 import type { ChatSummary } from "../../../shared/chats.ts";
@@ -19,7 +20,9 @@ import { describeInsertion, insertionNodes, type InsertContext, markdownInline, 
 import { getTargets } from "../structure.ts";
 import { formatCitations } from "../citation-format.ts";
 import type { JSONContent } from "@tiptap/core";
-import { blockTexts, type BlockText, documentMap, getTable, listComments, metadata, outline, paragraphRange, readParagraphs, readSection, references as readReferences, searchText, viewFigure } from "./agentTools.ts";
+import { changeNote, type NoteChange } from "../note-suggestions.ts";
+import { duplicateReference } from "../references.ts";
+import { blockTexts, type BlockText, describePapers, documentMap, getTable, listComments, metadata, outline, paragraphRange, pubmedReferences, readAbstracts, readNotes, readParagraphs, readSection, references as readReferences, searchText, type SharedNote, viewFigure } from "./agentTools.ts";
 
 /**
  * Chat with AI: a conversation about the manuscript in a side panel. The model is not sent the manuscript: each
@@ -45,6 +48,18 @@ export type ChatEdit = EditProposal & {
   /** For an edit to a field beside the main text, such as the title: its id (see shared/document-fields.ts). */
   field?: string;
 };
+/** A paper the chat suggested for the library, and what the model was last told became of it. */
+export type ChatReference = { reference: Reference; reason: string; ignored?: true; reported: "waiting" | "added" | "ignored" };
+/**
+ * A reference note the chat suggested: text to add to the reference's note, starting it if there is none, or with
+ * `original` a change to a passage of it. With `paper`, it is for a paper suggested in the same answer.
+ */
+export type ChatNote = NoteChange & {
+  id: string; reference: Reference; status: ChatEditStatus; reported: ChatEditStatus;
+  /** The note as the card shows it: Markdown, with citations and cross-references as they read. */
+  shown: string;
+  paper?: true; existing?: true;
+};
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -57,6 +72,10 @@ export type ChatMessage = {
   dropped?: number;
   /** For an answer: the tools it called and their results, kept as they were so later turns repeat them exactly. */
   steps?: AgentMessage[];
+  /** Papers from PubMed it suggested for the library. */
+  references?: ChatReference[];
+  /** Reference notes it suggested. */
+  notes?: ChatNote[];
   /** What it did beyond answering, such as "Commented on “…”". */
   actions?: string[];
   /** For an answer: who wrote it, and what it used. */
@@ -100,9 +119,9 @@ type Seen = { blocks: BlockText[]; fields: FieldValues };
  * in the manuscript since. `seen` is the main text as the message before described it, and the title and abstract as
  * the model last saw them; null when not known.
  */
-function contextFor(editor: Editor, fields: FieldValues, answers: ChatMessage[], seen: Seen | null) {
+function contextFor(editor: Editor, fields: FieldValues, answers: ChatMessage[], seen: Seen | null, library: Reference[]) {
   const where = whereAuthorIs(editor);
-  const outcomes = editOutcomes(answers, liveEdits(editor));
+  const outcomes = [editOutcomes(answers, liveEdits(editor)), referenceOutcomes(answers, library), noteOutcomes(answers)].filter(Boolean).join("\n");
   const changes = !answers.length ? ""
     : seen ? [describeFieldChanges(seen.fields, fields), describeChanges(seen.blocks, blockTexts(editor))].filter(Boolean).join("\n")
     : "This chat was reopened, so what changed in the manuscript since your last answer is not known. Read the parts you work on again before proposing edits to them.";
@@ -149,12 +168,39 @@ function editOutcomes(answers: ChatMessage[], live: Set<string>) {
   return lines.length ? `What the author did with your edits:\n${lines.join("\n")}` : "";
 }
 
+/** Which of the notes the model suggested the author added or ignored since it was last told. */
+function noteOutcomes(answers: ChatMessage[]) {
+  const lines = answers.flatMap(({ notes }) => notes ?? []).filter(({ status, reported }) => status !== reported)
+    .map(({ reference, status }) => `- On [${reference.id}]: ${status === "accepted" ? "added to their notes" : "ignored"}.`);
+  return lines.length ? `What the author did with the notes you suggested:\n${lines.join("\n")}` : "";
+}
+
+/** What became of a suggested paper: in the library, however it got there, or ignored. */
+export function referenceStatus({ reference, ignored }: ChatReference, library: Reference[]): ChatReference["reported"] {
+  return duplicateReference(library, reference) ? "added" : ignored ? "ignored" : "waiting";
+}
+
+/** What became of the papers the model suggested since it was last told, with the ids to cite them by. */
+function referenceOutcomes(answers: ChatMessage[], library: Reference[]) {
+  const lines = answers.flatMap(({ references }) => references ?? []).flatMap((suggested) => {
+    const status = referenceStatus(suggested, library);
+    if (status === suggested.reported) return [];
+    const what = `- [${suggested.reference.id}] “${clip(String(suggested.reference.title ?? ""), 120)}”`;
+    if (status === "added") return [`${what}: in the library now. Cite it as [@${duplicateReference(library, suggested.reference)?.id}].`];
+    return [`${what}: ${status === "ignored" ? "ignored" : "no longer in the library"}.`];
+  });
+  return lines.length ? `What the author did with the references you suggested:\n${lines.join("\n")}` : "";
+}
+
 /** A proposed edit that dropped out of the text, and the model hasn't been told yet. */
 const dropped = (edit: ChatEdit, live: Set<string>) => edit.status === "proposed" && !edit.gone && !live.has(edit.id);
 
 /** The conversation's edits once the model has been told what became of them. */
-function reportedEdits(messages: ChatMessage[], live: Set<string>) {
-  return messages.map((message) => message.edits
+function reportedEdits(messages: ChatMessage[], live: Set<string>, library: Reference[]) {
+  return messages.map((message) => message.notes ? { ...message, notes: message.notes.map((note) => ({ ...note, reported: note.status })) } : message)
+    .map((message) => message.references
+    ? { ...message, references: message.references.map((suggested) => ({ ...suggested, reported: referenceStatus(suggested, library) })) } : message)
+    .map((message) => message.edits
     ? { ...message, edits: message.edits.map((edit): ChatEdit => ({ ...edit, reported: edit.status, ...(dropped(edit, live) && { gone: true as const }) })) }
     : message);
 }
@@ -179,6 +225,19 @@ function question(block: string, content: string, selection: string | null) {
 function withoutPictures(steps: AgentMessage[]): AgentMessage[] {
   return steps.map((message) => message.role !== "tool" ? message : { ...message, results: message.results.map(({ images, ...result }) =>
     images?.length ? { ...result, content: `${result.content}\n(You saw the image in this step; view the figure again to see it now.)` } : result) });
+}
+
+const notesPrivate = "The author does not share their reference notes. They can allow it in this chat's ⋯ menu.";
+
+/** Earlier steps without what the model read in the reference notes, for when the author no longer shares them. */
+function withoutNotes(steps: AgentMessage[]): AgentMessage[] {
+  // A change to a note quotes it.
+  const unquoted = (call: ToolCall) => call.name === "suggest_note" && call.input.original ? { ...call, input: { ...call.input, original: "(private)" } } : call;
+  return steps.map((message) => message.role === "assistant" && message.toolCalls ? { ...message, toolCalls: message.toolCalls.map(unquoted) }
+    : message.role !== "tool" ? message : { ...message, results: message.results.map((result) =>
+    result.name !== notesTool ? result
+      // A step's last result ends with how many steps are left.
+      : { ...result, content: `${notesPrivate}${/\n\n\[(?:Steps left|Answer now)[^\]]*\]$/u.exec(result.content)?.[0] ?? ""}` }) });
 }
 
 /** The conversation as the model is sent it: each question, then the answer's tool steps and its final text. */
@@ -277,14 +336,53 @@ function toolRunner(editor: Editor, options: {
   /** The model was given the title and abstract as they are now. */
   readFields: () => void;
   model: () => string;
+  signal: AbortSignal;
+  /** The reference notes as they are now, or null when the author doesn't share them. */
+  notes: () => Promise<SharedNote[] | null>;
   place: (edit: EditProposal & { reason: string }, near: { from: number; to: number } | null) => number | "missing" | "overlaps" | { problem: string };
   /** Suggests a change to a plain-text field such as the title; an empty `original` fills an empty field. */
   placeField: (edit: EditProposal & { reason: string; field: string }) => number | { problem: string };
   /** Adds new text as a suggestion after the top-level block holding `after`, at the start (0) or at the end (null). */
   insert: (addition: { text: string; reason: string; blocks: JSONContent[]; labels: Record<string, string>; citations: string[] },
     after: number | null) => number;
+  /** Suggests a paper for the library, for the author to add or ignore. */
+  suggestReference: (reference: Reference, reason: string) => void;
+  /** The text of the author's note on a reference, or null: to place a suggestion, never shown to the model. */
+  noteOn: (reference: Reference) => Promise<JSONContent | null>;
+  notesShared: () => boolean;
+  suggestNote: (note: Omit<ChatNote, "id" | "status" | "reported">) => void;
   did: (action: string) => void;
 }) {
+  /** Papers found in PubMed during this answer, by id. */
+  const papers = new Map<string, Reference>();
+  const suggested = new Set<string>();
+  const noted = new Set<string>();
+  /** Suggests a note, or says why it can't. */
+  async function suggestNote(reference: Reference, markdown: string, original: string | undefined, paper: boolean) {
+    const library = options.details().references;
+    const context: InsertContext = {
+      references: new Set(library.map(({ id: referenceId }) => referenceId)),
+      targets: new Map(getTargets(editor).map((target) => [target.label.toLowerCase(), target.id])),
+    };
+    const { blocks, problems } = original && !markdown ? { blocks: [], problems: [] } : markdownInsertion(markdown, context);
+    if (problems.length) return { problem: problems.join(" ") };
+    if (original === undefined && !blocks.length) return { problem: "give the text of the note." };
+    if (original !== undefined && (blocks.length > 1 || (blocks[0] && blocks[0].type !== "paragraph"))) return { problem: "a change to a passage must stay within one paragraph." };
+    if (original === undefined && noted.has(reference.id)) return { problem: "you already suggested a note on it in this answer." };
+    if (original !== undefined && !options.notesShared()) return { problem: notesPrivate };
+    const current = await options.noteOn(reference);
+    const change: NoteChange = { blocks, ...(original !== undefined && { original }) };
+    if (!changeNote(current, change)) {
+      return { problem: original === undefined ? "that text could not be turned into a note. Simplify its structure and try again."
+        : current ? "that text is not in the note exactly once, within one paragraph and without citations in it. Read the note and quote it exactly." : "there is no note on it yet. Leave original out to start one." };
+    }
+    const cited = previewCitations(editor, blocks, library, options.details().citationStyle);
+    let citation = 0;
+    const shown = markdown.replace(/\[@[^\]]+\]/gu, (written) => cited[citation++] ?? written).replace(/\[\[([^\]]+)\]\]/gu, "$1");
+    noted.add(reference.id);
+    options.suggestNote({ ...change, reference, shown, ...(paper && { paper: true as const }), ...(current && { existing: true as const }) });
+    return { existing: Boolean(current) };
+  }
   let missed = 0;
   const author = () => ({ name: options.connection.name, model: options.model() });
   const text = (content: string): Outcome => ({ content });
@@ -362,7 +460,69 @@ function toolRunner(editor: Editor, options: {
       case "get_references": {
         const query = field(input, "query");
         options.did(query.trim() ? `Searched the references for ${quoted(clip(query.trim(), 60))}` : "Read the references");
-        return text(clip(readReferences(editor, options.details().references, query), 200_000));
+        return text(clip(readReferences(editor, options.details().references, query, input.from), 200_000));
+      }
+      case "get_abstracts": {
+        const { count, text: abstracts } = await readAbstracts(options.details().references, papers, input.ids, options.signal);
+        if (count) options.did(`Read ${count === 1 ? "an abstract" : `${count} abstracts`}`);
+        return text(clip(abstracts, 200_000));
+      }
+      case "search_pubmed": {
+        const query = field(input, "query").trim().slice(0, 500);
+        if (!query) return text("Give the words to search PubMed for.");
+        options.did(`Searched PubMed for ${quoted(clip(query, 100))}`);
+        const found = await pubmedReferences(query, options.signal);
+        if ("problem" in found) return text(`The search failed: ${found.problem}`);
+        for (const paper of found) papers.set(paper.id, paper);
+        return text(clip(describePapers(found, options.details().references, query), 200_000));
+      }
+      case "suggest_references": {
+        const wanted = (Array.isArray(input.references) ? input.references : []).slice(0, maxReferencesSuggested) as { id?: unknown; reason?: unknown; note?: unknown }[];
+        const lines: string[] = [];
+        for (const entry of wanted) {
+          const paperId = String(entry?.id ?? "").trim().replace(/^\[?@?|\]$/gu, "").toLowerCase();
+          const pmid = /^(?:pmid:\s*)?([1-9]\d{0,11})$/u.exec(paperId)?.[1];
+          if (!pmid) { lines.push(`- [${clip(paperId, 60)}] Not suggested: give an id from search_pubmed, such as pmid:12345678.`); continue; }
+          let paper = papers.get(`pmid:${pmid}`);
+          // Its details always come from PubMed, never from the model.
+          if (!paper) {
+            const found = await pubmedReferences(`pmid:${pmid}`, options.signal);
+            if ("problem" in found) { lines.push(`- [pmid:${pmid}] Not suggested: ${found.problem}`); continue; }
+            paper = found.find(({ PMID }) => PMID === pmid);
+          }
+          if (!paper) { lines.push(`- [pmid:${pmid}] Not suggested: PubMed has no such paper.`); continue; }
+          const known = duplicateReference(options.details().references, paper);
+          if (known) { lines.push(`- [pmid:${pmid}] Not suggested: it is already in the library. Cite it as [@${known.id}].${entry.note ? " For a note on it, use suggest_note." : ""}`); continue; }
+          if (suggested.has(paper.id)) { lines.push(`- [pmid:${pmid}] Already suggested in this answer.`); continue; }
+          suggested.add(paper.id);
+          options.suggestReference(paper, typeof entry.reason === "string" ? entry.reason.trim().slice(0, 500) : "");
+          const markdown = typeof entry.note === "string" ? entry.note.trim().slice(0, 10_000) : "";
+          const note = markdown ? await suggestNote(paper, markdown, undefined, true) : null;
+          lines.push(`- [pmid:${pmid}] Suggested${note && !("problem" in note) ? " with its note" : ""}, for the author to add or ignore. It cannot be cited until they add it.${note && "problem" in note ? ` Its note was left out: ${note.problem} Give it again with suggest_note.` : ""}`);
+        }
+        if (suggested.size) options.did(`Suggested ${suggested.size === 1 ? "a reference" : "references"}`);
+        return text(lines.join("\n") || "Give the papers to suggest, with their ids from search_pubmed.");
+      }
+      case "suggest_note": {
+        const referenceId = field(input, "id").trim().replace(/^\[?@?|\]$/gu, "");
+        const known = options.details().references.find((entry) => entry.id === referenceId);
+        // A paper suggested in this answer, whose note was left out.
+        const paper = suggested.has(referenceId.toLowerCase()) ? papers.get(referenceId.toLowerCase()) : undefined;
+        const reference = known ?? paper;
+        if (!reference) return text("Not suggested: there is no reference with this id in the library. For a paper that is not in it yet, use suggest_references with a note.");
+        const original = field(input, "original").trim() || undefined;
+        const result = await suggestNote(reference, field(input, "text").trim().slice(0, 10_000), original, !known);
+        if ("problem" in result) return text(`Not suggested: ${result.problem}`);
+        options.did("Suggested a note");
+        return text(original ? "Suggested the change, for the author to accept or ignore."
+          : `Suggested the note, for the author to add or ignore.${result.existing ? " They already have a note on this reference; yours would go at its end." : ""}`);
+      }
+      case notesTool: {
+        const notes = await options.notes();
+        if (!notes) return text(notesPrivate);
+        const query = field(input, "query");
+        options.did(query.trim() ? `Searched your reference notes for ${quoted(clip(query.trim(), 60))}` : "Read your reference notes");
+        return text(clip(readNotes(editor, notes, query), 100_000));
       }
       case "list_comments":
         options.did("Read the comments");
@@ -465,10 +625,12 @@ export type ChatEstimate = { tokens: number; fresh: number; long: boolean };
 
 type Act = (action: CommentAction) => Promise<boolean>;
 
-export function useAIChat({ editor, threads, title, abstract, authors, citationStyle, references, language, act, onNotice, onNeedsConnection }: {
+export function useAIChat({ editor, threads, title, abstract, authors, citationStyle, references, language, notes, act, onNotice, onNeedsConnection }: {
   editor: Editor | null; threads: CommentThread[]; title: string; abstract: string;
   /** The authors as JSON text, as the editor keeps them. */
   authors: string; citationStyle: CitationStyle; references: Reference[]; language: string; act: Act;
+  /** Whether the author lets the model read their reference notes, and how to. */
+  notes: { shared: boolean; read: () => Promise<SharedNote[]>; on: (reference: Reference) => Promise<JSONContent | null> };
   onNotice: (message: string) => void; onNeedsConnection: () => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -488,10 +650,17 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
   /** The manuscript's details as they are now, for an answer that is under way while they change. */
   const details = useRef({ title, abstract, authors, language, citationStyle, references });
   details.current = { title, abstract, authors, language, citationStyle, references };
+  /** The permission as it is now: the author can take it back while the model works. */
+  const sharedNotes = useRef(notes);
+  sharedNotes.current = notes;
   /** Edits placed in the text since the page opened; the others came from a chat saved earlier. */
   const placedHere = useRef(new Set<string>());
   /** Edits accepted or ignored since the page opened: their chat may not be the one open, and learns it when it is. */
   const decided = useRef(new Map<string, ChatEditStatus>());
+  /** The same for suggested notes, which can also be decided while an answer is being written. */
+  const decidedNotes = useRef(new Map<string, ChatEditStatus>());
+  const withDecidedNotes = useCallback((list: ChatMessage[]) => list.map((message) => message.notes?.some(({ id: noteId, status }) => (decidedNotes.current.get(noteId) ?? status) !== status)
+    ? { ...message, notes: message.notes.map((note) => ({ ...note, status: decidedNotes.current.get(note.id) ?? note.status })) } : message), []);
   /** Saves the conversation now, when its last change is still waiting to be. */
   const saveNow = useRef<(() => void) | null>(null);
 
@@ -534,12 +703,12 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
    */
   const estimate = useCallback((draft: string): ChatEstimate | null => {
     if (!editor) return null;
-    const block = contextFor(editor, { title, abstract }, messages.filter(({ role }) => role === "assistant"), seen.current);
+    const block = contextFor(editor, { title, abstract }, messages.filter(({ role }) => role === "assistant"), seen.current, references);
     const before = JSON.stringify(historyOf(messages)).length;
     const fresh = Math.ceil((block.length + draft.length) / 4) + promptTokens;
     const tokens = Math.ceil(before / 4) + fresh;
     return { tokens, fresh, long: tokens > longContextTokens };
-  }, [editor, messages, title, abstract]);
+  }, [editor, messages, title, abstract, references]);
 
   const send = useCallback(async (text: string) => {
     const content = text.trim();
@@ -549,6 +718,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     setError("");
     // Edits still in the text now: those that dropped out are reported in this message, once.
     const live = liveEdits(editor);
+    const library = details.current.references;
     const fieldsNow = (): FieldValues => ({ title: details.current.title, abstract: details.current.abstract });
     // What the model last saw of the title and abstract: now, then each time it reads them. A change it has not
     // read by the end of its answer is reported with the next message.
@@ -556,7 +726,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     // The main text as this message describes it. An edit made during the answer is reported with the next message,
     // even if the model happened to read it: which parts it read, and when, is not tracked.
     const seenBlocks = blockTexts(editor);
-    const block = contextFor(editor, seenFields, messages.filter(({ role }) => role === "assistant"), seen.current);
+    const block = contextFor(editor, seenFields, messages.filter(({ role }) => role === "assistant"), seen.current, library);
     const where = whereAuthorIs(editor);
     const ask: ChatMessage = { id: id("m"), role: "user", content, sent: question(block, content, where.selection) };
     const conversation = [...messages, ask];
@@ -570,6 +740,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     // What this turn did, kept to undo its suggestions if it fails or is stopped.
     const placed: AISuggestion[] = [];
     const edits: ChatEdit[] = [];
+    const suggestions: ChatReference[] = [];
+    const noteSuggestions: ChatNote[] = [];
     const actions: string[] = [];
     const usages: UsageEntry[] = [];
     let dropped = 0;
@@ -593,7 +765,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       source = `${connection.name}, ${connection.model}`;
       let model = connection.model;
       answering = { id: connection.id, model, name: connection.name };
-      const tools = toolRunner(editor, { act, near: where.near, threads, connection, model: () => model,
+      const tools = toolRunner(editor, { act, near: where.near, threads, connection, model: () => model, signal: abort.signal,
+        notes: async () => sharedNotes.current.shared ? sharedNotes.current.read() : null,
         details: () => details.current,
         readFields: () => { seenFields = fieldsNow(); },
         place: (edit, near) => {
@@ -634,16 +807,22 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
             preview: { blocks: addition.blocks, labels: addition.labels, citations: addition.citations } });
           return edits.length;
         },
+        suggestReference: (reference, reason) => { suggestions.push({ reference, reason, reported: "waiting" }); },
+        noteOn: (reference) => sharedNotes.current.on(reference),
+        notesShared: () => sharedNotes.current.shared,
+        suggestNote: (note) => { noteSuggestions.push({ ...note, id: id("n"), status: "proposed", reported: "proposed" }); },
         did: (action) => { actions.push(action); setActivity(action); } });
 
       const history = historyOf(conversation);
       let reply = "";
       let sent = "";
       for (let step = 0; ; step++) {
+        const allowed = sharedNotes.current.shared;
+        const earlier = [...history, ...steps];
         const response = await fetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ connectionId: connection.id, language, messages: [...history, ...steps],
+          body: JSON.stringify({ connectionId: connection.id, language, messages: allowed ? earlier : withoutNotes(earlier), notes: allowed,
             final: step >= maxAgentSteps - 1, plain: plainConnections.has(connection.id),
             // Only a connection without tools reads this, and only before its first tool call.
             ...(step === 0 && { manuscript: plainManuscript(editor, details.current.title, details.current.abstract) }) }),
@@ -690,8 +869,8 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       }
       dropped += tools.missed();
       seen.current = { blocks: seenBlocks, fields: seenFields };
-      setMessages([...reportedEdits(conversation, live), {
-        id: id("m"), role: "assistant", content: reply, sent, steps: withoutPictures(steps), edits, dropped, actions, source,
+      setMessages([...withDecidedNotes(reportedEdits(conversation, live, library)), {
+        id: id("m"), role: "assistant", content: reply, sent, steps: withoutPictures(steps), edits, dropped, actions, source, ...(suggestions.length && { references: suggestions }), ...(noteSuggestions.length && { notes: noteSuggestions }),
         usage: usages.length ? describeUsage(usageSummary(usages)) : undefined,
         connection: { id: connection.id, model, name: connection.name },
       }]);
@@ -703,10 +882,10 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
         const message = failure instanceof Error ? failure.message : "The AI chat failed.";
         const content = `I stopped before finishing: ${message}${actions.length ? " What I did before that stays." : ""}`;
         seen.current = { blocks: seenBlocks, fields: seenFields };
-        setMessages([...reportedEdits(conversation, live), {
+        setMessages([...withDecidedNotes(reportedEdits(conversation, live, library)), {
           id: id("m"), role: "assistant", content,
           sent: sentAnswer(`[This answer stopped early because of an error: ${message}${actions.length ? ` Before that, you did this: ${actions.join("; ")}.` : ""}]`, edits, 0),
-          steps: withoutPictures(steps), edits, dropped: 0, actions, source,
+          steps: withoutPictures(steps), edits, dropped: 0, actions, source, ...(suggestions.length && { references: suggestions }), ...(noteSuggestions.length && { notes: noteSuggestions }),
           usage: usages.length ? describeUsage(usageSummary(usages)) : undefined,
           connection: answering,
         }]);
@@ -720,7 +899,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
         const ids = new Set(edits.map(({ id: editId }) => editId));
         removeAISuggestions(editor, ({ chatEditId }) => Boolean(chatEditId && ids.has(chatEditId)));
       }
-      setMessages(messages);
+      setMessages(withDecidedNotes(messages));
       const posted = actions.filter((action) => /^(Commented|Replied)/u.test(action)).length;
       const kept = posted ? ` The ${posted === 1 ? "comment or reply it posted stays" : `${posted} comments and replies it posted stay`}.` : "";
       if (abort.signal.aborted) {
@@ -735,7 +914,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       setBusy(null);
       setActivity(null);
     }
-  }, [editor, messages, chatId, threads, language, act, onNotice, onNeedsConnection]);
+  }, [editor, messages, chatId, threads, language, act, onNotice, onNeedsConnection, withDecidedNotes]);
 
   const stop = useCallback(() => controller.current?.abort(), []);
 
@@ -781,10 +960,10 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
       const stored = saved.messages as ChatMessage[];
       // What the author did with its edits while another chat was open.
       const missed = ({ id: editId, status }: ChatEdit) => (decided.current.get(editId) ?? status) !== status;
-      const loaded = stored.map((message) => message.edits?.some(missed)
-        ? { ...message, edits: message.edits.map((edit) => ({ ...edit, status: decided.current.get(edit.id) ?? edit.status })) } : message);
+      const loaded = withDecidedNotes(stored.map((message) => message.edits?.some(missed)
+        ? { ...message, edits: message.edits.map((edit) => ({ ...edit, status: decided.current.get(edit.id) ?? edit.status })) } : message));
       // Unchanged, it needs no saving.
-      opened.current = stored.some(({ edits }) => edits?.some(missed)) ? [] : loaded;
+      opened.current = loaded.some((message, index) => message !== stored[index]) ? [] : loaded;
       seen.current = null;
       created.current = saved.created;
       setChatId(saved.id);
@@ -793,7 +972,7 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     } catch (failure) {
       onNotice(failure instanceof Error ? failure.message : "That chat could not be opened.");
     }
-  }, [chatId, removeWaiting, onNotice]);
+  }, [chatId, removeWaiting, onNotice, withDecidedNotes]);
 
   const deleteChat = useCallback(async (chatToDelete: string) => {
     try {
@@ -851,11 +1030,23 @@ export function useAIChat({ editor, threads, title, abstract, authors, citationS
     return created;
   }, [editor, act, onNotice]);
 
+  /** Leaves suggested papers out of the library. Not while an answer is being written, which would undo it. */
+  const ignoreReference = useCallback((message: ChatMessage, referenceId: string) => {
+    if (controller.current) return;
+    setMessages((list) => list.map((other) => other.id !== message.id ? other : { ...other,
+      references: other.references?.map((entry) => entry.reference.id === referenceId ? { ...entry, ignored: true as const } : entry) }));
+  }, []);
+
+  const decideNote = useCallback((noteId: string, status: "accepted" | "ignored") => {
+    decidedNotes.current.set(noteId, status);
+    setMessages(withDecidedNotes);
+  }, [withDecidedNotes]);
+
   /** Whether an edit was placed in the text since the page opened, rather than in a chat saved earlier. */
   const wasPlaced = useCallback((editId: string) => placedHere.current.has(editId), []);
 
   return { messages, busy, activity, error, estimate, send, stop, newChat, startFresh, chatId, chats, refreshChats, openChat, deleteChat, waiting, acceptAll, ignoreAll,
-    addAsComment, wasPlaced };
+    addAsComment, wasPlaced, ignoreReference, decideNote };
 }
 
 export type AIChat = ReturnType<typeof useAIChat>;

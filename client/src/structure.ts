@@ -23,6 +23,13 @@ export function bibliographySlot(view: EditorView) {
   return slot;
 }
 
+function crossReferenceLabel(node: DocumentNode, pos: number, target: Target | undefined) {
+  return Decoration.node(pos, pos + node.nodeSize, {}, {
+    label: target?.label ?? `Missing reference (${node.attrs.targetId})`,
+    href: target && targetHref(target.id),
+  });
+}
+
 function structure(doc: DocumentNode) {
   const targets = collectTargets(doc);
   const decorations: Decoration[] = [];
@@ -49,11 +56,7 @@ function structure(doc: DocumentNode) {
   }
   doc.descendants((node, pos) => {
     if (node.type.name !== "crossReference") return;
-    const target = targets.get(node.attrs.targetId);
-    decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, {
-      label: target?.label ?? `Missing reference (${node.attrs.targetId})`,
-      href: target && targetHref(target.id),
-    }));
+    decorations.push(crossReferenceLabel(node, pos, targets.get(node.attrs.targetId)));
   });
   return { targets: [...targets.values()], decorations: DecorationSet.create(doc, decorations) };
 }
@@ -75,6 +78,43 @@ export const ManuscriptStructure = Extension.create({
     })];
   },
 });
+
+type NoteState = { targets: Target[]; decorations: DecorationSet };
+
+function noteReferences(doc: DocumentNode, targets: Target[]): NoteState {
+  const byId = new Map(targets.map((target) => [target.id, target]));
+  const decorations: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "crossReference") decorations.push(crossReferenceLabel(node, pos, byId.get(node.attrs.targetId)));
+  });
+  return { targets, decorations: DecorationSet.create(doc, decorations) };
+}
+
+/**
+ * A reference note's cross-references point at the manuscript, whose targets setNoteTargets gives it. The note's own
+ * headings, figures, tables and equations have no numbers, so its tables can't be mistaken for the manuscript's.
+ */
+export const NoteStructure = Extension.create({
+  name: "noteStructure",
+  addProseMirrorPlugins() {
+    // The manuscript's key, so getTargets answers with what the note can refer to.
+    return [new Plugin<NoteState>({
+      key: structureKey,
+      state: {
+        init: (_, state) => noteReferences(state.doc, []),
+        apply(transaction, previous) {
+          const targets: Target[] | undefined = transaction.getMeta(structureKey);
+          return targets || transaction.docChanged ? noteReferences(transaction.doc, targets ?? previous.targets) : previous;
+        },
+      },
+      props: { decorations: (state) => structureKey.getState(state)?.decorations },
+    })];
+  },
+});
+
+export function setNoteTargets(editor: Editor, targets: Target[]) {
+  editor.view.dispatch(editor.state.tr.setMeta(structureKey, targets).setMeta("addToHistory", false));
+}
 
 export function getTargets(editor: Editor) {
   return structureKey.getState(editor.state)?.targets ?? [];

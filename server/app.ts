@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { once } from "node:events";
 import { manuscriptRoute } from "./manuscript.ts";
+import { abstractRoute } from "./abstracts.ts";
 import { pubmedRoute } from "./pubmed.ts";
 import { preprintRoute } from "./preprints.ts";
 import { doiRoute } from "./doi.ts";
@@ -19,6 +20,7 @@ import { projectRoute } from "./project.ts";
 import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
 import { chatsRoute } from "./chats.ts";
+import { notesRoute } from "./reference-notes.ts";
 import { aiRoute } from "./ai/route.ts";
 import { attachLiveDictation } from "./ai/speech-live.ts";
 import { proofingRoute, stopLanguageTool } from "./languagetool.ts";
@@ -70,6 +72,7 @@ export async function startServer(options: {
     }, defaultWorkspace);
     const handleRecovery = recoveryRoute(() => workspacePath, origin, enqueue);
     const handleComments = commentsRoute(() => workspacePath, origin, enqueue);
+    const handleNotes = notesRoute(() => workspacePath, origin, enqueue);
     const handleChats = chatsRoute(() => workspacePath, origin, enqueue);
     const handleProofing = proofingRoute(origin);
     const handleAI = aiRoute(origin, () => workspacePath, enqueue);
@@ -118,6 +121,10 @@ export async function startServer(options: {
         void handleComments(request, response);
         return;
       }
+      if (url && url.pathname === "/api/reference-notes") {
+        void handleNotes(request, response);
+        return;
+      }
       if (url && (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/"))) {
         void handleChats(request, response, url.pathname);
         return;
@@ -144,6 +151,10 @@ export async function startServer(options: {
       }
       if (url && url.pathname === "/api/references/preprints") {
         void preprintRoute(request, response, url.searchParams.get("q") ?? "", url.searchParams.get("servers") ?? "");
+        return;
+      }
+      if (url && url.pathname === "/api/references/abstract") {
+        void abstractRoute(request, response, url.searchParams);
         return;
       }
       if (url && url.pathname === "/api/references/pubmed") {

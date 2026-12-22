@@ -8,10 +8,13 @@ import { dirname, extname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
-import { manuscriptDocument, newManuscript, readManuscript } from "../shared/manuscript.ts";
+import { currentSchemaVersion, manuscriptDocument, newManuscript, readManuscript } from "../shared/manuscript.ts";
 import { loadManuscript, serialize } from "./manuscript.ts";
 import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
 import { commentsName, loadComments } from "./comments.ts";
+import { newerProject, projectFormat } from "../shared/project.ts";
+import { noteFigures } from "../shared/reference-notes.ts";
+import { loadNotes, notesName } from "./reference-notes.ts";
 import { loadUsage, usageName } from "./ai/usage.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
@@ -19,7 +22,7 @@ const command = promisify(execFile);
 const maximum = 80 * 1024 * 1024;
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const manifestSchema = z.strictObject({
-  format: z.literal("scidoc-project"), version: z.literal(1),
+  format: z.literal("scidoc-project"), version: z.number().int().min(1).max(projectFormat),
   entries: z.array(z.strictObject({ path: z.string(), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/u) })),
 });
 
@@ -47,6 +50,9 @@ async function packageProject(workspace: string) {
   manuscriptDocument(snapshot.document).descendants((node) => {
     if (node.type.name === "figure") figures.add(node.attrs.data.asset);
   });
+  // Reference notes travel with the project, with the figures they show.
+  const notes = await loadNotes(workspace);
+  for (const figure of noteFigures(notes.file)) figures.add(figure);
   for (const figure of figures) {
     const { local, logical } = await workspaceFigure(root, figure);
     await add(`workspace/${logical}`, await readFile(local));
@@ -83,6 +89,8 @@ async function packageProject(workspace: string) {
   }
   const comments = await loadComments(workspace);
   if (comments.exists) await add(`workspace/${commentsName}`, strToU8(comments.body));
+  const hasNotes = notes.file.notes.length > 0;
+  if (hasNotes) await add(`workspace/${notesName}`, strToU8(notes.body));
   // The AI request log travels with the document, so its costs stay with it.
   const usage = await loadUsage(workspace);
   if (usage.exists) await add(`workspace/${usageName}`, strToU8(usage.body));
@@ -107,7 +115,9 @@ async function packageProject(workspace: string) {
   }
   const entries = [...files].map(([path, data]) => ({ path, size: data.length, sha256: digest(data) }))
     .sort((a, b) => a.path.localeCompare(b.path));
-  const archive = Object.fromEntries([["manifest.json", strToU8(`${JSON.stringify({ format: "scidoc-project", version: 1, entries }, null, 2)}\n`)], ...files]);
+  // Builds from before reference notes read only version 1, so a project without notes still opens in them.
+  const version = hasNotes ? 2 : 1;
+  const archive = Object.fromEntries([["manifest.json", strToU8(`${JSON.stringify({ format: "scidoc-project", version, entries }, null, 2)}\n`)], ...files]);
   return zipSync(archive, { level: 6 });
 }
 
@@ -129,7 +139,7 @@ async function unpackProject(data: Buffer, destination: string) {
   const manifestBytes = contents["manifest.json"];
   if (!manifestBytes) throw new Error("The project manifest is missing.");
   const manifestValue = JSON.parse(strFromU8(manifestBytes));
-  if (manifestValue.version !== 1) throw new Error("This SciDoc project version is not supported.");
+  if (manifestValue.version > projectFormat) throw new Error(newerProject);
   const manifest = manifestSchema.parse(manifestValue);
   const listed = new Set<string>();
   for (const entry of manifest.entries) {
@@ -141,7 +151,9 @@ async function unpackProject(data: Buffer, destination: string) {
     listed.add(entry.path);
   }
   if (Object.keys(contents).length !== listed.size + 1 || !listed.has("workspace/manuscript.json")) throw new Error("The project archive has missing or unexpected files.");
-  const snapshot = readManuscript(JSON.parse(strFromU8(contents["workspace/manuscript.json"])));
+  const manuscript = JSON.parse(strFromU8(contents["workspace/manuscript.json"]));
+  if (manuscript?.schemaVersion > currentSchemaVersion) throw new Error(newerProject);
+  const snapshot = readManuscript(manuscript);
   await mkdir(destination, { recursive: true });
   for (const path of listed) {
     if (!path.startsWith("workspace/")) continue;
@@ -156,6 +168,10 @@ async function unpackProject(data: Buffer, destination: string) {
   manuscriptDocument(snapshot.document).descendants((node) => {
     if (node.type.name === "figure") referenced.add(node.attrs.data.asset);
   });
+  if (listed.has(`workspace/${notesName}`)) {
+    expected.add(`workspace/${notesName}`);
+    for (const figure of noteFigures((await loadNotes(destination)).file)) referenced.add(figure);
+  }
   for (const path of referenced) {
     const { logical } = await workspaceFigure(root, path);
     expected.add(`workspace/${logical}`);

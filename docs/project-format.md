@@ -10,6 +10,7 @@ paper.scidoc
 ├── workspace/
 │   ├── manuscript.json
 │   ├── comments.json                   (when the manuscript has comments)
+│   ├── reference-notes.json            (when there are reference notes)
 │   ├── figures/...
 │   ├── profiles.json                   (when named profiles exist)
 │   ├── export-profile.json             (legacy profile, when present)
@@ -18,11 +19,13 @@ paper.scidoc
     └── versions.bundle                (when named versions exist)
 ```
 
-`manifest.json` has `format: "scidoc-project"`, `version: 1`, and an entry for every other member with its relative path, uncompressed byte size, and SHA-256 digest. Entries are sorted by path so exports are reproducible apart from ZIP metadata. `manuscript.json` remains the versioned SciDoc snapshot. Figure paths inside it stay relative to `workspace/`. Bibliographic records and citation groups are already part of that snapshot. The Git bundle contains the `refs/heads/versions` history and is checked with `git bundle verify` before import. It is not the source of the current saved manuscript; the snapshot is.
+`manifest.json` has `format: "scidoc-project"`, a `version`, and an entry for every other member with its relative path, uncompressed byte size, and SHA-256 digest. Entries are sorted by path so exports are reproducible apart from ZIP metadata. `manuscript.json` remains the versioned SciDoc snapshot. Figure paths inside it stay relative to `workspace/`. Bibliographic records and citation groups are already part of that snapshot. The Git bundle contains the `refs/heads/versions` history and is checked with `git bundle verify` before import. It is not the source of the current saved manuscript; the snapshot is.
 
 `comments.json` holds comment threads (`version: 1`, then `threads`, each with an `id`, the `quote` it was started on, `createdAt`, `resolved`, and `comments` with `id`, `author`, `body`, `createdAt`, and an optional `editedAt`). The commented text is marked in `manuscript.json` with a `comment` mark whose `threadId` names the thread. Comments are checked on import like the manuscript, are included in named versions so a restore brings back the discussion with the text, and are never exported.
 
-The archive contains only files referenced by the saved manuscript or any named profile, plus the profile index, comments, and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
+`reference-notes.json` holds the reference notes (`version: 1`, then `notes`, each with an `id`, the `referenceId` of the library entry it is about, `createdAt`, `updatedAt`, a `revision` that counts changes to its text, the `document`, and `reference`, a copy of the entry's details for when the library no longer has it). A note's document uses the manuscript's nodes and marks, except the appendix and comments, and its cross-references name targets in the manuscript. A reference has at most one note. Unlike comments, notes are not part of named versions, and restoring a version leaves them unchanged. They are never exported. A project that contains this file has manifest version 2; one with no notes leaves the file out.
+
+The archive contains only files referenced by the saved manuscript, a reference note, or any named profile, plus the profile index, comments, reference notes, and named Git history. It excludes `live-draft.sqlite`, temporary files, caches, and a working Git index. An unsaved live draft is never silently packaged as if it were the saved manuscript.
 
 ## Save to disk
 
@@ -54,7 +57,7 @@ For version 1, an unknown future archive version is refused with a clear message
 
 ### Manuscript schema versions
 
-The archive format and the manuscript schema are versioned separately: the manifest's `version` stays 1, and `workspace/manuscript.json` carries its own `schemaVersion`.
+The archive format and the manuscript schema are versioned separately: the manifest has its `version`, and `workspace/manuscript.json` carries its own `schemaVersion`. Manifest version 2 marks a project with reference notes. A project without them is still written as version 1, so builds from before reference notes can open it; those builds refuse version 2 as not supported. When either version is newer than the build knows, SciDoc says that the project needs an update and offers it.
 
 - **Schema version 2** adds superscript and subscript marks, inline math (`inlineMath` with a `latex` attribute), footnotes (`footnote` with inline content), an optional figure `width` percentage, and `metadata.language` (a BCP 47 tag such as `en-US`).
 - **Migration.** Version 2 only adds content, so a version 1 manuscript is migrated on read by setting `metadata.language` to `en-US` and `schemaVersion` to 2. The same function (`migrateManuscript` in `shared/manuscript.ts`) runs for the saved workspace, opened projects, named versions, and recovery copies. Migrations run one version at a time, so a version 1 file is upgraded to the current version the next time it is saved.

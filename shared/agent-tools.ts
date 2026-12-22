@@ -23,6 +23,14 @@ const paragraph = integer("Optional: the number of the paragraph (¶) the quote 
 
 /** Most paragraphs read_paragraphs returns at once. */
 export const maxParagraphsRead = 200;
+/** Most references get_references lists at once. */
+export const maxReferencesListed = 100;
+/** Most abstracts get_abstracts reads at once. */
+export const maxAbstractsRead = 10;
+/** Most references suggest_references proposes at once. */
+export const maxReferencesSuggested = 10;
+/** Reads the reference notes: only offered when the author allows it. */
+export const notesTool = "read_reference_notes";
 /** Most places search_text lists. */
 export const maxSearchMatches = 50;
 
@@ -46,8 +54,29 @@ export const agentTools: ToolDefinition[] = [
     parameters: object({ table: text("The table's label or number, such as \"Table 2\" or \"2\", as in the outline.") }) },
   { name: "view_figure", description: "Look at a figure's image, with its caption, alt text and width. Only models that accept images can see it; others get the caption and alt text.",
     parameters: object({ figure: text("The figure's label or number, such as \"Figure 1\" or \"1\", as in the outline.") }) },
-  { name: "get_references", description: "The reference library: each reference's key, authors, year, title, journal and DOI, how it appears when cited in the text, and how many times it is cited. Also lists references never cited. Give a query to search instead of listing everything.",
-    parameters: object({ query: text("Words to find in the authors, title, journal, year, key or DOI. Leave empty for the whole library.") }, []) },
+  { name: "get_references", description: "The reference library: each reference's key, authors, year, title, journal and DOI, how it appears when cited in the text, and how many times it is cited. Also lists references never cited. Give a query to search instead of listing everything: it finds references with at least one of the words, best match first, so a few telling words work better than a sentence.",
+    parameters: object({
+      query: text("Words to find in the title, authors, year, journal, key and any stored abstract, such as \"smith 2024\" or \"sleep older adults memory\"; or a DOI or PMID. Leave empty for the whole library."),
+      from: integer(`Optional: the number of the first reference to show, when there are more than the ${maxReferencesListed} listed at once. 1 when left out.`),
+    }, []) },
+  { name: "get_abstracts", description: `Read the abstracts of references in the library, or of papers search_pubmed found, looked up in PubMed or by DOI when the library has none. Use it to check whether a reference supports what the text says of it. An abstract is a summary: when it does not settle a claim, say that the full paper must be checked. At most ${maxAbstractsRead} at once.`,
+    parameters: object({ ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: maxAbstractsRead, description: "The ids, as get_references and search_pubmed give them in brackets, such as pmid:12345678." } }) },
+  { name: "search_pubmed", description: "Search PubMed for papers, such as to find evidence for a claim that has no citation. Gives the ten most relevant with authors, year, title and journal, and says which are already in the library. PubMed covers medicine and the life sciences, not every field. The query goes to PubMed, so use topic words, never sentences from the manuscript or its unpublished results.",
+    parameters: object({ query: text("Topic words, with PubMed's syntax if useful, such as \"sleep duration AND cognitive decline AND cohort\" or \"smith a[au] 2021[dp] sleep\"; or a PMID.") }) },
+  { name: "suggest_references", description: `Suggest papers from PubMed for the author to add to the reference library. They show as cards the author adds or ignores; nothing is added until then, and a paper cannot be cited before it is in the library. Read a paper's abstract before suggesting it. At most ${maxReferencesSuggested} at once.`,
+    parameters: object({ references: { type: "array", minItems: 1, maxItems: maxReferencesSuggested, items: object({
+      id: text("The paper's id from search_pubmed, such as pmid:12345678."),
+      reason: text("Why it belongs in this paper, in a short sentence: which claim or section it is for."),
+      note: text("Optional, for when the author wants notes: a reference note to add with the paper, in Markdown, written as suggest_note says."),
+    }, ["id", "reason"]) } }) },
+  { name: "suggest_note", description: "Suggest a reference note on a paper in the library, or an addition to the note it has: the author's working notes on each reference, apart from the manuscript, for later use. Only when the author asks for notes, or asks you to explore the literature and keep what you find. It shows as a card the author adds or ignores. Added text goes at the end of an existing note and is marked as from AI. For a paper not in the library yet, use the note of suggest_references instead.",
+    parameters: object({
+      id: text("The reference's id, as get_references gives it in brackets."),
+      text: text("The note, in Markdown as in insert_text, without a title: the note already shows the reference. A few short paragraphs or bullets: what the paper found, why it may matter for this manuscript and where it could be used, and what to check in the full paper. Say when you only read the abstract. Write as yourself, never as the author's opinion."),
+      original: text(`Optional: to change a passage of the existing note instead of adding to it, its exact text within one paragraph, as ${notesTool} gives it; text then replaces it, in one paragraph, or removes it when empty. Only when the author lets you read their notes.`),
+    }, ["id", "text"]) },
+  { name: notesTool, description: "Read the author's own notes on their references: what they thought of each paper and what it is for. The notes are private working notes, never part of the manuscript: don't quote them as findings, and check a claim against the abstract or the paper.",
+    parameters: object({ query: text("Words to find in the notes and their references, best match first. Leave empty to read every note, the most recently edited first.") }, []) },
   { name: "list_comments", description: "The comment threads on the manuscript as they are now: each thread's id, the passage it is on, and its comments and replies.",
     parameters: object({ include_resolved: boolean("Also list resolved threads.") }, []) },
   // Acting: everything is a proposal for the author.

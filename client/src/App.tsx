@@ -3,28 +3,32 @@ import { storage } from "./storage.ts";
 import { createPortal } from "react-dom";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
-import { ReactNodeViewRenderer } from "@tiptap/react";
-import type { AnyExtension } from "@tiptap/core";
-import UniqueID from "@tiptap/extension-unique-id";
+import type { Transaction } from "@tiptap/pm/state";
 import Collaboration, { isChangeOrigin } from "@tiptap/extension-collaboration";
 import DOMPurify from "dompurify";
 import type { YMapEvent } from "yjs";
-import { Citation, citationStyleSchema, currentSchemaVersion, languageTag, manuscriptExtensions, type ManuscriptSnapshot, parseAuthors, type Reference } from "../../shared/manuscript.ts";
+import { citationStyleSchema, currentSchemaVersion, languageTag, type ManuscriptSnapshot, parseAuthors, type Reference } from "../../shared/manuscript.ts";
 import { documentLanguages } from "./shell/languages.ts";
-import { editInlineMath, FootnoteNode, InlineMathDialog, InlineMathNode, insertFootnote, SubscriptMark, SuperscriptMark } from "./shell/scientific.tsx";
+import { editInlineMath, InlineMathDialog, insertFootnote } from "./shell/scientific.tsx";
 import { liveBody, liveDraft } from "../../shared/live-draft.ts";
-import { CitationEdit, CitationNode, type CitationTarget, removeCitationsOf } from "./CitationNode.tsx";
-import { CitationPreview, getBibliography, updateCitationPreview } from "./citation-preview.ts";
+import type { Target } from "../../shared/structure.ts";
+import { CitationEdit, citationCounts, type CitationTarget, OpenNote, removeCitationsOf } from "./CitationNode.tsx";
+import { getBibliography, updateCitationPreview } from "./citation-preview.ts";
 import { Outline } from "./Outline.tsx";
 import { ReferenceLibrary } from "./ReferenceLibrary.tsx";
 import { duplicateReference } from "./references.ts";
-import { appendixPosition, bibliographySlot, insertAppendix, ManuscriptStructure } from "./structure.ts";
+import { appendixPosition, bibliographySlot, getTargets, insertAppendix } from "./structure.ts";
+import { editorKeys, manuscriptEditorExtensions as extensions } from "./editor-extensions.ts";
+import { liveNotesSignal, useReferenceNotes } from "./reference-notes.ts";
+import { newNote, type ReferenceNote } from "../../shared/reference-notes.ts";
+import { changeNote } from "./note-suggestions.ts";
+import { newerProject } from "../../shared/project.ts";
+import { type ActiveNote, NoteList, type NoteRequest, ReferenceNotesView, ViewSwitch } from "./ReferenceNotesView.tsx";
 import { type LiveSession, useLiveSession } from "./live-session.ts";
 import { Versions } from "./Versions.tsx";
 import { FigureDialog } from "./FigureDialog.tsx";
 import { Profiles } from "./Profiles.tsx";
 import { projectFile, rememberProjectFile, type ProjectFileHandle } from "./project-file.ts";
-import { Placeholder } from "@tiptap/extensions";
 import { AuthorsField } from "./shell/AuthorsField.tsx";
 import { highlightColors, stepFontSize } from "./shell/TextFormatting.tsx";
 import { Icon } from "./shell/Icon.tsx";
@@ -33,71 +37,31 @@ import { type Menu, MenuBar, mod } from "./shell/MenuBar.tsx";
 import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
 import { CommandPalette } from "./shell/CommandPalette.tsx";
 import { EditorContextMenu } from "./shell/ContextMenu.tsx";
-import { libraryWords, personalWords, Proofing, proofingAvailable } from "./shell/proofing.ts";
+import { libraryWords, personalWords, proofingAvailable } from "./shell/proofing.ts";
 import { BlockHandle } from "./shell/BlockHandle.tsx";
 import { TableHandles } from "./shell/TableHandles.tsx";
-import { CaptionedTable, CaptionedTableKit } from "./shell/tableView.ts";
 import { RecentProjects, switchProject } from "./shell/RecentProjects.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { WordCountDialog } from "./shell/WordCountDialog.tsx";
 import { AIConnectionsDialog } from "./shell/AIConnections.tsx";
 import { AIUsageDialog } from "./shell/AIUsage.tsx";
 import { DictationDialog } from "./shell/DictationDialog.tsx";
-import { AISuggestions } from "./shell/aiCheck.ts";
 import { LanguageDialog } from "./shell/LanguageDialog.tsx";
 import { useAIReplies, useCommentEdits } from "./shell/aiReview.ts";
-import { useAIChat } from "./shell/aiChat.ts";
+import { type ChatNote, useAIChat } from "./shell/aiChat.ts";
 import { ChatPanel, type ChatRequest } from "./shell/ChatPanel.tsx";
 import { StatusBar } from "./shell/StatusBar.tsx";
 import { blockStyle, citationStyleLabels, setBlockStyle, Toolbar } from "./shell/Toolbar.tsx";
 import { LinkCard, SelectionMenu } from "./shell/EditorMenus.tsx";
-import { anchorSelection, CommentAnchorMark, liveCommentsSignal, newCommentId, removeAnchor, setAnchorState, useComments } from "./shell/comments.ts";
+import { anchorSelection, liveCommentsSignal, newCommentId, removeAnchor, setAnchorState, useComments } from "./shell/comments.ts";
 import { CommentRail, CommentsPanel, NewThreadCard, type PendingThread, railFits } from "./shell/CommentsUI.tsx";
 import { type CommentThread, mentionsAI } from "../../shared/comments.ts";
-import { EquationPreview } from "./shell/equations.ts";
-import { FindReplace } from "./shell/find.ts";
 import { FindBar } from "./shell/FindBar.tsx";
-import { PasteCleanup } from "./shell/paste.ts";
-import { SlashCommands, SlashMenu } from "./shell/SlashMenu.tsx";
+import { SlashMenu } from "./shell/SlashMenu.tsx";
 import { SymbolsDialog } from "./shell/SymbolsDialog.tsx";
 import { TableToolbar } from "./shell/TableToolbar.tsx";
 import { FieldSuggestions } from "./shell/FieldSuggestionCards.tsx";
 import { connectFields, fieldChanged } from "./shell/fieldSuggestions.ts";
-
-// The shared schema has no browser code; the editor swaps in versions with shortcuts and KaTeX views.
-const clientVersions = new Map<string, AnyExtension>([
-  ["superscript", SuperscriptMark], ["subscript", SubscriptMark], ["inlineMath", InlineMathNode], ["footnote", FootnoteNode],
-  ["comment", CommentAnchorMark], ["tableKit", CaptionedTableKit],
-]);
-const extensions = [
-  ...manuscriptExtensions.filter((extension) => extension !== Citation).map((extension) =>
-    // Links open from the link card instead of on click, so clicking a link places the cursor like in Docs.
-    extension.name === "starterKit" ? extension.configure({ link: { openOnClick: false } }) : clientVersions.get(extension.name) ?? extension),
-  Citation.extend({
-    addNodeView: () => ReactNodeViewRenderer(CitationNode, {
-      // Citation numbering can change even when the citation node itself is unchanged.
-      update: ({ updateProps }) => {
-        updateProps();
-        return true;
-      },
-    }),
-  }),
-  // The shared schema already defines and validates the ID attribute.
-  UniqueID.extend({ addGlobalAttributes: () => [] }).configure({ types: ["heading", "equation", "figure", "table"] }),
-  // Columns resize by dragging the borders between them; the table keeps the page width.
-  CaptionedTable.configure({ resizable: true, lastColumnResizable: false }),
-  ManuscriptStructure,
-  Proofing,
-  AISuggestions,
-  CitationPreview,
-  SlashCommands,
-  FindReplace,
-  PasteCleanup,
-  EquationPreview,
-  Placeholder.configure({
-    placeholder: ({ node }) => node.type.name === "heading" ? "Heading" : "Start writing, or type # and a space for a heading",
-  }),
-];
 
 type LoadedManuscript = { snapshot: ManuscriptSnapshot; etag: string; workspaceId: string };
 type RecoveryCopy = { baseEtag: string; savedAt: string; snapshot: ManuscriptSnapshot };
@@ -120,6 +84,11 @@ function Bibliography({ editor }: { editor: Editor }) {
   return beforeAppendix ? createPortal(section, bibliographySlot(editor.view)) : section;
 }
 
+const noTargets: Target[] = [];
+
+const noteAbout = (notes: ReferenceNote[], reference: Reference) => notes.find(({ referenceId }) => referenceId === reference.id)
+  ?? notes.find((note) => duplicateReference([reference], note.reference));
+
 type Panel = "versions" | "profiles" | "comments" | "chat";
 
 function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedManuscript; live?: LiveSession; workspaceStatus: string }) {
@@ -131,7 +100,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [references, setReferences] = useState(initial.snapshot.references);
   const [citationStyle, setCitationStyle] = useState(initial.snapshot.citationStyle ?? "apa");
   const [language, setLanguage] = useState(initial.snapshot.metadata.language);
-  const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | null>(null);
+  const [referenceDialog, setReferenceDialog] = useState<CitationTarget | "insert" | "note" | null>(null);
   const [dirty, setDirty] = useState(Boolean(live));
   const revision = useRef(0);
   const [draftRevision, setDraftRevision] = useState(0);
@@ -172,14 +141,14 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [showProofingInstall, setShowProofingInstall] = useState(false);
   const [showLanguage, setShowLanguage] = useState(false);
   /** Shortcuts the editor handles call the latest actions, not the ones from when it was created. */
-  const shortcuts = useRef({ cite: () => {}, chatWithAI: () => {}, dictate: () => {} });
+  const shortcuts = useRef({ cite: () => {}, chatWithAI: () => {}, dictate: () => {}, notes: () => {} });
 
-  // Ctrl+Alt+C cites, Ctrl+Alt+J opens the AI chat and Ctrl+Alt+V starts or ends dictating to it, wherever the focus
+  // Ctrl+Alt+C cites, Ctrl+Alt+R switches to the reference notes and back, Ctrl+Alt+J opens the AI chat and Ctrl+Alt+V starts or ends dictating to it, wherever the focus
   // is (after using a menu, say), unless a dialog is open. AltGr (Ctrl+Alt on Windows) still types its letter, such as ć.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.getModifierState("AltGraph")) return;
-      const action = { KeyC: shortcuts.current.cite, KeyJ: shortcuts.current.chatWithAI, KeyV: shortcuts.current.dictate }[event.code];
+      const action = { KeyC: shortcuts.current.cite, KeyJ: shortcuts.current.chatWithAI, KeyV: shortcuts.current.dictate, KeyR: shortcuts.current.notes }[event.code];
       if (!action || window.document.querySelector("dialog:modal")) return;
       // Caught before the editor, whose code block also claims Ctrl+Alt+C.
       event.preventDefault();
@@ -205,6 +174,17 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const document = live?.document;
   const liveReady = !live || (live.online && !live.pending);
   const comments = useComments(document);
+  const notes = useReferenceNotes(document, references);
+  /** Whether the reference notes show instead of the manuscript. Once opened they stay, with their undo history. */
+  const [showingNotes, setShowingNotes] = useState(false);
+  const [notesOpened, setNotesOpened] = useState(false);
+  const [activeNote, setActiveNote] = useState<ActiveNote | null>(null);
+  const [noteRequest, setNoteRequest] = useState<NoteRequest | null>(null);
+  const [notesCanvas, setNotesCanvas] = useState<HTMLElement | null>(null);
+  const noteSearch = useRef<HTMLInputElement>(null);
+  const [foundNotes, setFoundNotes] = useState<string[] | null>(null);
+  /** Counts edits to notes, to tell whether one came while the project file was being written. */
+  const noteEdits = useRef(0);
   const needsAIConnection = useCallback(() => setShowAIConnections(true), []);
   const [pendingThread, setPendingThread] = useState<PendingThread | null>(null);
   const [activeThread, setActiveThread] = useState<string | null>(null);
@@ -237,7 +217,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     extensions: document ? [
       ...extensions.map((extension) => {
         if (extension.name === "starterKit") return extension.configure({ undoRedo: false });
-        if (extension.name === "uniqueID") return extension.configure({ filterTransaction: (transaction) => !isChangeOrigin(transaction) });
+        if (extension.name === "uniqueID") return extension.configure({ filterTransaction: (transaction: Transaction) => !isChangeOrigin(transaction) });
         return extension;
       }),
       Collaboration.configure({ document, field: liveBody }),
@@ -245,18 +225,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     content: document ? undefined : initial.snapshot.document,
     onUpdate: markDirty,
     editorProps: {
-      handleKeyDown: (view, event) => {
-        if (!(event.ctrlKey || event.metaKey)) return false;
-        // Ctrl+Alt+C, +K and +R are handled for the whole window, below.
-        if (event.altKey) return false;
-        if (event.key.toLowerCase() === "k") { setShowLink(true); return true; }
-        if (event.key === "\\") {
-          const { from, to } = view.state.selection;
-          view.dispatch(view.state.tr.removeMark(from, to).setStoredMarks([]));
-          return true;
-        }
-        return false;
-      },
+      handleKeyDown: editorKeys(() => setShowLink(true)),
       attributes: {
         "aria-label": "Manuscript",
         "aria-multiline": "true",
@@ -312,7 +281,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     const { settings, references } = liveDraft(document);
     function updateSettings(event?: YMapEvent<string>) {
       // Saving and comment changes are signals, not edits to the manuscript details.
-      if (event && [...event.keysChanged].every((key) => key === "savedVersion" || key === liveCommentsSignal)) return;
+      if (event && [...event.keysChanged].every((key) => key === "savedVersion" || key === liveCommentsSignal || key === liveNotesSignal)) return;
       const title = settings.get("title");
       const abstract = settings.get("abstract");
       const authors = settings.get("authors");
@@ -408,11 +377,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     markDirty();
   }
 
+  /** The manuscript or a note has edits that are not saved yet. */
+  const unsaved = dirty || notes.pending;
+
   /**
    * Saves the manuscript. An automatic save only writes `manuscript.json` and never locks the editor;
    * a save the user asks for (Ctrl+S, Save) also updates a linked .scidoc project file.
    */
   async function save({ auto = false, baseEtag }: { auto?: boolean; baseEtag?: string } = {}): Promise<boolean> {
+    // Notes save on their own; saving by hand saves them now too.
+    if (!auto) void notes.flush();
     if (!editor || saving || projectBusy || !liveReady || !projectFileReady || (conflict && !baseEtag)) return false;
     if (!dirty) return !auto && (desktopLink.current || diskOutdated) ? writeProjectFile() : true;
     const savedRevision = revision.current;
@@ -524,6 +498,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     setProjectBusy(true);
     setProjectError("");
     try {
+      if (!await notes.flush()) throw new Error("A reference note could not be saved, so the project file was not updated.");
+      const edits = noteEdits.current;
       const response = await fetch("/api/project?save=1", { method: "POST" });
       if (!response.ok) throw new Error((await response.json()).error ?? "Could not package the project.");
       if (window.sciDoc) {
@@ -531,7 +507,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         if (!name) return false;
         desktopLink.current = name;
         setProjectStatus(`Saved to ${name}.`);
-        setDiskOutdated(false);
+        setDiskOutdated(noteEdits.current !== edits);
         return true;
       }
       const file = await response.blob();
@@ -569,7 +545,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         setTimeout(() => URL.revokeObjectURL(url), 30_000);
         setProjectStatus("Updated .scidoc file downloaded. Replace the previous file with this download.");
       }
-      setDiskOutdated(false);
+      setDiskOutdated(noteEdits.current !== edits);
       return true;
     } catch (reason) {
       setProjectError(reason instanceof Error ? reason.message : "Could not save the project file.");
@@ -588,7 +564,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }
 
   async function openProject(file?: File, handle?: ProjectFileHandle) {
-    if (!file || dirty || projectBusy) return;
+    if (!file || unsaved || projectBusy) return;
     setProjectBusy(true);
     setProjectError("");
     try {
@@ -611,7 +587,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }
 
   async function desktopOpen(queued: boolean) {
-    if (!window.sciDoc || dirty || saving || projectBusy || live || !projectFileReady) return;
+    if (!window.sciDoc || unsaved || saving || projectBusy || live || !projectFileReady) return;
     try {
       if (await window.sciDoc.openProject(queued)) {
         leaving.current = true;
@@ -623,11 +599,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const openRef = useRef(desktopOpen);
   openRef.current = desktopOpen;
   useEffect(() => {
-    if (!window.sciDoc || !projectFileReady || live || dirty || saving || projectBusy) return;
+    if (!window.sciDoc || !projectFileReady || live || unsaved || saving || projectBusy) return;
     const check = () => void openRef.current(true);
     check();
     return window.sciDoc.onOpen(check);
-  }, [projectFileReady, live, dirty, saving, projectBusy]);
+  }, [projectFileReady, live, unsaved, saving, projectBusy]);
 
   async function saveAs() {
     if (!dirty || await save({ auto: true })) await writeProjectFile(true);
@@ -673,6 +649,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   chooseRef.current = chooseProject;
   const asRef = useRef(saveAs);
   asRef.current = saveAs;
+  /** Among the notes, finding filters them all, while replacing works in the note with the cursor. */
+  function find(mode: "find" | "replace") {
+    if (showingNotes && (mode === "find" || !activeNote)) noteSearch.current?.focus();
+    else setFindMode((current) => mode === "find" ? current ?? "find" : "replace");
+  }
+  const findRef = useRef(find);
+  findRef.current = find;
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -687,8 +670,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       }
       if (window.sciDoc && key === "o") { event.preventDefault(); void chooseRef.current(); }
       if (key === "/") { event.preventDefault(); setShowShortcuts(true); }
-      if (key === "f" && !event.shiftKey) { event.preventDefault(); setFindMode((mode) => mode ?? "find"); }
-      if (key === "h" && !event.shiftKey) { event.preventDefault(); setFindMode("replace"); }
+      if (key === "f" && !event.shiftKey) { event.preventDefault(); findRef.current("find"); }
+      if (key === "h" && !event.shiftKey) { event.preventDefault(); findRef.current("replace"); }
       if (key === "p" && event.shiftKey) { event.preventDefault(); setShowPalette(true); }
       if (key === "f" && event.shiftKey) { event.preventDefault(); setFocusMode((value) => !value); }
       if (key === "c" && event.shiftKey) { event.preventDefault(); setShowWordCount(true); }
@@ -714,11 +697,11 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   }, [autosave, dirty, saving, projectBusy, conflict, editor, projectFileReady, draftRevision, autosaveFailed]);
 
   useEffect(() => {
-    if (window.sciDoc ? !(saving || (live ? live.pending : dirty)) : live || !dirty) return;
+    if (!notes.pending && (window.sciDoc ? !(saving || (live ? live.pending : dirty)) : live || !dirty)) return;
     const warn = (event: BeforeUnloadEvent) => { if (!leaving.current) event.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [live, dirty, saving]);
+  }, [live, dirty, saving, notes.pending]);
 
   useEffect(() => { applyTheme(view.theme); }, [view.theme]);
 
@@ -741,8 +724,47 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
 
   const replies = useAIReplies({ editor, act: comments.act, language, onNotice: showNotice, onNeedsConnection: needsAIConnection });
   const commentEdits = useCommentEdits({ editor, threads: comments.threads, act: comments.act, onNotice: showNotice });
+  // Notes are private until the author says otherwise, for this document and on this computer.
+  const sharingKey = `scidoc-ai-notes:${initial.workspaceId}`;
+  const [notesShared, setNotesShared] = useState(() => storage.getItem(sharingKey) === "yes");
+  function shareNotes(shared: boolean) {
+    if (shared) storage.setItem(sharingKey, "yes");
+    else storage.removeItem(sharingKey);
+    setNotesShared(shared);
+  }
   const chat = useAIChat({ editor, threads: comments.threads, title, abstract, authors, citationStyle, references, language, act: comments.act, onNotice: showNotice,
-    onNeedsConnection: needsAIConnection });
+    onNeedsConnection: needsAIConnection, notes: { shared: notesShared, read: async () => {
+      // What was typed a moment ago is saved first, so the model reads the notes as they are now.
+      await notes.flush();
+      return (await notes.load() ?? notes.notes).map((note) => {
+        const entry = notes.entries.get(note.id);
+        return { note, reference: entry ?? note.reference, inLibrary: Boolean(entry) };
+      });
+    }, on: async (reference) => {
+      await notes.flush();
+      return noteAbout(await notes.load() ?? notes.notes, reference)?.document ?? null;
+    } } });
+
+  /** Puts a note the chat suggested in the reference notes. Answers whether it did. */
+  async function acceptNote(suggested: ChatNote) {
+    const saved = await notes.flush();
+    const all = saved ? await notes.load() : null;
+    if (!all) { showNotice("Could not add the note. Try again."); return false; }
+    const reference = duplicateReference(references, suggested.reference) ?? suggested.reference;
+    const current = noteAbout(all, reference);
+    const text = changeNote(current?.document ?? null, suggested);
+    if (!text) { showNotice("The passage this changes is no longer in the note."); return false; }
+    if (current) {
+      const result = await notes.save(current.id, current.revision, text);
+      if (!("note" in result)) { showNotice("Could not change the note. Try again."); return false; }
+      notes.saved(result.note);
+    } else if (!await notes.act({ action: "restore", note: { ...newNote(newCommentId(), reference), document: text } })) {
+      showNotice("Could not add the note. Try again.");
+      return false;
+    }
+    noteChanged();
+    return true;
+  }
   const aiReplies = useMemo(() => ({ ...replies, ...commentEdits }), [replies, commentEdits]);
 
   /** Clicking a card selects its thread and scrolls its passage into view, unless it is already in view. */
@@ -803,7 +825,78 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     return () => { storage.onAdd = null; storage.onActivate = null; };
   }, [editor, startComment]);
 
+  const activeNoteChanged = useCallback((note: ActiveNote | null, id: string) => {
+    // A note that goes away gives up its place, unless another has taken it.
+    setActiveNote((current) => note ? current?.editor === note.editor ? current : note : current?.id === id ? null : current);
+  }, []);
+  const noteChanged = useCallback(() => {
+    noteEdits.current += 1;
+    if (desktopLink.current || projectHandle.current || unlinkedProject) setDiskOutdated(true);
+    setProjectStatus("");
+  }, [unlinkedProject]);
+
+  /** Shows the reference notes or the manuscript. Comments and the chat are about the manuscript's text. */
+  function showNotes(show: boolean) {
+    if (show === showingNotes) return;
+    setShowingNotes(show);
+    if (show) setNotesOpened(true);
+    setFindMode(null);
+    setReferenceDialog(null);
+    if (show && (panel === "comments" || panel === "chat")) setPanel(null);
+  }
+
+  function toggleNotes() {
+    showNotes(!showingNotes);
+    // The shortcut leaves the keyboard ready to write, where the cursor was.
+    const next = showingNotes ? editor : activeNote?.editor;
+    window.requestAnimationFrame(() => {
+      if (next && !next.isDestroyed) next.commands.focus(undefined, { scrollIntoView: false });
+      else if (!showingNotes) window.document.querySelector<HTMLElement>(".notes-canvas")?.focus();
+    });
+  }
+
+  function goToNote(id: string) {
+    showNotes(true);
+    setNoteRequest((current) => ({ id, count: (current?.count ?? 0) + 1 }));
+  }
+
+  /** Opens the note on a reference, starting it if there is none. */
+  async function openNote(reference: Reference) {
+    let id = notes.noted.get(reference.id);
+    if (!id) {
+      const all = await notes.act({ action: "create", id: newCommentId(), reference });
+      id = all?.find(({ referenceId }) => referenceId === reference.id)?.id;
+      if (!id) { showNotice("Could not start the note. Try again."); return; }
+      noteChanged();
+    }
+    setReferenceDialog(null);
+    goToNote(id);
+  }
+  const openNoteRef = useRef(openNote);
+  openNoteRef.current = openNote;
+  const noteLinks = useMemo(() => ({ noted: notes.noted, open: (reference: Reference) => void openNoteRef.current(reference) }), [notes.noted]);
+
+  /** Follows a cross-reference in a note to its place in the manuscript. */
+  function openTarget(href: string) {
+    showNotes(false);
+    window.requestAnimationFrame(() => window.document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView({ block: "start" }));
+  }
+
+  function addReferenceNote() { setPanel(null); setReferenceDialog("note"); }
+
+  // Without their positions, which move with every key typed in the manuscript and mean nothing in a note.
+  const noteTargets = useEditorState({ editor, selector: ({ editor }) => editor ? getTargets(editor).map((target) => ({ ...target, pos: 0 })) : noTargets }) ?? noTargets;
+  const citations = useEditorState({ editor, selector: ({ editor }) => editor ? citationCounts(editor.state.doc) : {} }) ?? {};
+  const noteSettings = useMemo(() => ({ references, citationStyle, targets: noteTargets,
+    proofing: { enabled: view.proofing, language, words: knownWords } }), [references, citationStyle, noteTargets, view.proofing, language, knownWords]);
+  /** The text being written: the manuscript, or the note with the cursor while the notes show. */
+  const noteEditor = activeNote && !activeNote.editor.isDestroyed ? activeNote.editor : null;
+  const writing = showingNotes ? noteEditor : editor;
+  const writingIn = showingNotes ? activeNote?.id : "manuscript";
+  const writingCanvas = showingNotes ? notesCanvas : canvas;
+
   function openPanel(next: Panel | "references") {
+    if (next === "comments" || next === "chat") showNotes(false);
     if (next === "references") { setPanel(null); setReferenceDialog("insert"); return; }
     setReferenceDialog(null);
     // The chat opens on a new conversation; earlier ones are in its history.
@@ -815,6 +908,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     cite: () => { setPanel(null); setReferenceDialog("insert"); },
     chatWithAI: () => { openPanel("chat"); setChatRequest("focus"); },
     dictate: () => { openPanel("chat"); setChatRequest("dictate"); },
+    notes: toggleNotes,
   };
 
   const slashActions = useMemo(() => ({
@@ -823,17 +917,17 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     openLink: () => setShowLink(true),
     openSymbols: () => setShowSymbols(true),
   }), []);
-  const run = () => editor?.chain().focus();
-  const block = editor ? blockStyle(editor) : "paragraph";
+  const run = () => writing?.chain().focus();
+  const block = writing ? blockStyle(writing) : "paragraph";
   const hasAppendix = editor ? appendixPosition(editor.state.doc) >= 0 : false;
   const menus: Menu[] = [
     { label: "File", items: [
       { label: live ? "Save manuscript" : "Save", shortcut: `${mod}S`, disabled: !canSave, onSelect: () => void save() },
       { label: "Save project", disabled: !editor || saving || projectBusy || !projectFileReady || !liveReady, onSelect: () => void saveProject() },
       ...(window.sciDoc ? [{ label: "Save As…", shortcut: `${mod}Shift+S`, disabled: !editor || saving || projectBusy || !projectFileReady || !liveReady, onSelect: () => void saveAs() }] : []),
-      { label: "New manuscript", disabled: dirty || saving || projectBusy, onSelect: () => void newManuscript() },
-      { label: "Open project…", disabled: dirty || saving || projectBusy, onSelect: () => void chooseProject() },
-      { label: "Open recent…", disabled: dirty || saving || projectBusy, onSelect: () => setShowRecent(true) },
+      { label: "New manuscript", disabled: unsaved || saving || projectBusy, onSelect: () => void newManuscript() },
+      { label: "Open project…", disabled: unsaved || saving || projectBusy, onSelect: () => void chooseProject() },
+      { label: "Open recent…", disabled: unsaved || saving || projectBusy, onSelect: () => setShowRecent(true) },
       { separator: true },
       { heading: dirty && !autosave ? "Export (save first)" : "Export" },
       { label: "Word (DOCX)", disabled: !canExport, onSelect: () => void downloadExport("docx") },
@@ -846,13 +940,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Print", shortcut: `${mod}P`, onSelect: () => window.print() },
     ] },
     { label: "Edit", items: [
-      { label: "Undo", shortcut: `${mod}Z`, disabled: !editor?.can().undo(), onSelect: () => run()?.undo().run() },
-      { label: "Redo", shortcut: `${mod}Y`, disabled: !editor?.can().redo(), onSelect: () => run()?.redo().run() },
+      { label: "Undo", shortcut: `${mod}Z`, disabled: !writing?.can().undo(), onSelect: () => run()?.undo().run() },
+      { label: "Redo", shortcut: `${mod}Y`, disabled: !writing?.can().redo(), onSelect: () => run()?.redo().run() },
       { separator: true },
       { label: "Select all", shortcut: `${mod}A`, onSelect: () => run()?.selectAll().run() },
       { separator: true },
-      { label: "Find", shortcut: `${mod}F`, onSelect: () => setFindMode((mode) => mode ?? "find") },
-      { label: "Find and replace", shortcut: `${mod}H`, onSelect: () => setFindMode("replace") },
+      { label: "Find", shortcut: `${mod}F`, onSelect: () => find("find") },
+      { label: "Find and replace", shortcut: `${mod}H`, onSelect: () => find("replace") },
       { separator: true },
       { label: "Clear formatting", shortcut: `${mod}\\`, onSelect: () => run()?.unsetAllMarks().run() },
     ] },
@@ -875,12 +969,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     ] },
     { label: "Insert", items: [
       { label: "Citation…", shortcut: `${mod}Alt+C`, onSelect: () => openPanel("references") },
-      { label: "Comment", shortcut: `${mod}Alt+M`, onSelect: startComment },
+      { label: "Comment", shortcut: `${mod}Alt+M`, disabled: showingNotes, onSelect: startComment },
       { label: "Link…", shortcut: `${mod}K`, onSelect: () => setShowLink(true) },
       { separator: true },
       { label: "Equation", onSelect: () => run()?.insertContent({ type: "equation" }).run() },
       { label: "Inline math…", onSelect: () => editInlineMath() },
-      { label: "Footnote", shortcut: `${mod}Alt+F`, onSelect: () => editor && insertFootnote(editor) },
+      { label: "Footnote", shortcut: `${mod}Alt+F`, onSelect: () => writing && insertFootnote(writing) },
       { label: "Table", onSelect: () => run()?.insertTable({ rows: 2, cols: 2 }).run() },
       { label: "Figure…", onSelect: () => setShowFigure(true) },
       { label: "Special character…", onSelect: () => setShowSymbols(true) },
@@ -888,13 +982,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Code block", onSelect: () => run()?.setCodeBlock().run() },
       { label: "Horizontal line", onSelect: () => run()?.setHorizontalRule().run() },
       { separator: true },
-      { label: "Appendix", description: hasAppendix ? "Already in this manuscript: go to it" : "Lettered sections after the references",
+      { label: "Appendix", description: hasAppendix ? "Already in this manuscript: go to it" : "Lettered sections after the references", disabled: showingNotes,
         onSelect: () => editor && insertAppendix(editor) },
     ] },
     { label: "Format", items: [
-      { label: "Body text", shortcut: `${mod}Alt+0`, checked: block === "paragraph", onSelect: () => editor && setBlockStyle(editor, "paragraph") },
+      { label: "Body text", shortcut: `${mod}Alt+0`, checked: block === "paragraph", onSelect: () => writing && setBlockStyle(writing, "paragraph") },
       ...([1, 2, 3] as const).map((level) => ({ label: `Heading ${level}`, shortcut: `${mod}Alt+${level}`,
-        checked: block === `heading${level}`, onSelect: () => editor && setBlockStyle(editor, `heading${level}`) })),
+        checked: block === `heading${level}`, onSelect: () => writing && setBlockStyle(writing, `heading${level}`) })),
       { separator: true },
       { label: "Bold", shortcut: `${mod}B`, onSelect: () => run()?.toggleBold().run() },
       { label: "Italic", shortcut: `${mod}I`, onSelect: () => run()?.toggleItalic().run() },
@@ -909,12 +1003,16 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Numbered list", shortcut: `${mod}Shift+7`, onSelect: () => run()?.toggleOrderedList().run() },
       { separator: true },
       { label: "Highlight", shortcut: `${mod}Shift+H`, onSelect: () => run()?.toggleMark("highlight", { color: highlightColors[0][1] }).run() },
-      { label: "Increase font size", shortcut: `${mod}Shift+>`, onSelect: () => editor && stepFontSize(editor, 1) },
-      { label: "Decrease font size", shortcut: `${mod}Shift+<`, onSelect: () => editor && stepFontSize(editor, -1) },
+      { label: "Increase font size", shortcut: `${mod}Shift+>`, onSelect: () => writing && stepFontSize(writing, 1) },
+      { label: "Decrease font size", shortcut: `${mod}Shift+<`, onSelect: () => writing && stepFontSize(writing, -1) },
       { label: "Clear formatting", shortcut: `${mod}\\`, onSelect: () => run()?.unsetAllMarks().run() },
     ] },
     { label: "References", items: [
       { label: "Reference library…", onSelect: () => openPanel("references") },
+      { separator: true },
+      { label: "Reference notes", shortcut: `${mod}Alt+R`, checked: showingNotes, description: "What you think of each reference, apart from the manuscript",
+        onSelect: () => showNotes(!showingNotes) },
+      { label: "New reference note…", onSelect: addReferenceNote },
       { separator: true },
       { heading: "Citation style" },
       ...citationStyleSchema.options.map((style) => ({ label: citationStyleLabels[style], checked: citationStyle === style,
@@ -947,9 +1045,18 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     ] },
   ];
 
+  // Among the notes, inserting and formatting need a note to act on; the reference library opens anyway.
+  if (!writing) {
+    for (const menu of menus.filter(({ label }) => label === "Insert" || label === "Format")) {
+      menu.items = menu.items.map((item) => "label" in item && item.label !== "Citation…" ? { ...item, disabled: true } : item);
+    }
+  }
+
   const status = conflict ? "Not saved: changed in another window"
     : saving || projectBusy ? "Saving…"
     : autosaveFailed ? "Not saved. Retrying…"
+    : notes.failed ? "Note not saved"
+    : notes.pending && !dirty ? "Saving…"
     : dirty ? live ? "Save manuscript to export" : "Unsaved changes"
     : diskOutdated ? "Project file needs saving" : "All changes saved";
 
@@ -959,7 +1066,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         <span className="app-logo" aria-hidden="true"><Icon name="logo" size={22} /></span>
         <div className="app-bar-main">
           <div className="app-bar-title">
-            <h1><button type="button" className="document-title" title="Edit title" onClick={() => titleField.current?.focus()}>
+            <h1><button type="button" className="document-title" title="Edit title" onClick={() => { showNotes(false); window.requestAnimationFrame(() => titleField.current?.focus()); }}>
               {title || "Untitled manuscript"}</button></h1>
             <span className={`draft-status${dirty ? " is-dirty" : ""}${conflict || autosaveFailed ? " is-error" : ""}`} aria-live="polite">{status}</span>
             {recoveryStatus && <span className="recovery-indicator" role="status">{recoveryStatus}</span>}
@@ -976,7 +1083,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           </button>
         </div>
       </header>
-      {editor && <Toolbar editor={editor} disabled={saving && !autosave} citationStyle={citationStyle}
+      {editor && <Toolbar key={`toolbar-${writing ? writingIn : "idle"}`} editor={writing ?? editor} idle={!writing} disabled={saving && !autosave} citationStyle={citationStyle}
         openReferences={() => openPanel("references")}
         openFigure={() => setShowFigure(true)} openLink={() => setShowLink(true)}
         openComments={() => panel === "comments" ? setPanel(null) : openPanel("comments")} commentCount={comments.threads.filter((thread) => !thread.resolved).length} />}
@@ -988,7 +1095,13 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         </div>}
         {saveError && <p role="alert" className="notice error">{saveError}</p>}
         {exportError && <p role="alert" className="notice error">{exportError}</p>}
-        {projectError && <p role="alert" className="notice error">{projectError}</p>}
+        {/* The desktop app wraps the server's message in its own. */}
+        {projectError && (projectError.includes(newerProject) ? <div role="alert" className="notice error update-notice">
+          <span>{newerProject}</span>
+          {window.sciDoc && <button type="button" onClick={() => void window.sciDoc?.checkUpdates()}>Check for updates</button>}
+          <a href="https://github.com/almeidava93/scidoc/releases" target="_blank" rel="noreferrer">See all releases</a>
+          <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setProjectError("")}><Icon name="close" size={14} /></button>
+        </div> : <p role="alert" className="notice error">{projectError}</p>)}
         {projectStatus && <p role="status" className="notice">{projectStatus}</p>}
         {commentNotice && <p role="status" className="notice">{commentNotice}</p>}
         {editorNotice && <p role="status" className="notice">{editorNotice}</p>}
@@ -1001,19 +1114,24 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         </div>}
       </div>}
       {/* The table toolbar floats over the page, so clicking into a table doesn't move the text under the pointer. */}
-      {editor && <div className="table-toolbar-slot"><TableToolbar editor={editor} /></div>}
+      {writing && <div className="table-toolbar-slot"><TableToolbar key={writingIn} editor={writing} /></div>}
       <div className="workspace-body">
         {view.outline && <aside className="outline-panel" aria-label="Workspace navigation">
           <div className="panel-title">
-            <span>Outline</span>
+            <ViewSwitch notes={showingNotes} count={notes.notes.length} onChange={showNotes} />
             <button type="button" className="icon-button" aria-label="Hide outline" title="Hide outline" onClick={() => updateView({ outline: false })}>
               <Icon name="close" size={14} />
             </button>
           </div>
-          {editor && <Outline editor={editor} disabled={saving} />}
+          {showingNotes ? <NoteList notes={notes} found={foundNotes} active={activeNote?.id ?? null} onOpen={goToNote} />
+            : editor && <Outline editor={editor} disabled={saving} />}
         </aside>}
-        <main className="canvas" aria-label="Manuscript editor" ref={setCanvas}>
-          {editor && findMode && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
+        <div className="canvas-area">
+        {/* Shown where the left panel isn't: hidden, or in a narrow window. */}
+        <div className="view-switch-corner"><ViewSwitch notes={showingNotes} count={notes.notes.length} onChange={showNotes} /></div>
+        <OpenNote.Provider value={noteLinks}>
+        <main className={`canvas${showingNotes ? " view-hidden" : ""}`} aria-label="Manuscript editor" ref={setCanvas}>
+          {editor && findMode && !showingNotes && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
           <article className="page" lang={language} style={{ "--zoom": view.zoom / 100 } as CSSProperties}>
             <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
               <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title} data-document-field="title"
@@ -1036,16 +1154,29 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
             pending={pendingThread} active={activeThread} act={comments.act} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
             newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />} />}
         </main>
+        {notesOpened && <ReferenceNotesView visible={showingNotes} notes={notes} settings={noteSettings} citations={citations} active={activeNote?.id ?? null}
+          request={noteRequest} zoom={view.zoom} searchBox={noteSearch} onFound={setFoundNotes} canAdd={liveReady} setCanvas={setNotesCanvas} onActive={activeNoteChanged} onChanged={noteChanged}
+          onNew={addReferenceNote} onUpdateReference={updateReference} onAddReference={(reference) => addReferences([reference])}
+          onOpenTarget={openTarget} openLink={() => setShowLink(true)}
+          onEditCitation={(target) => { setPanel(null); setReferenceDialog(target); }} />}
+        {activeNote && noteEditor && notesCanvas && showingNotes && <div className="note-overlays">
+          {findMode && <FindBar key={activeNote.id} editor={activeNote.editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
+          {createPortal(<BlockHandle key={`handle-${activeNote.id}`} editor={activeNote.editor} canvas={notesCanvas} />, notesCanvas)}
+          {createPortal(<TableHandles key={`table-${activeNote.id}`} editor={activeNote.editor} canvas={notesCanvas} />, notesCanvas)}
+        </div>}
+        </OpenNote.Provider>
+        </div>
       </div>
-      {editor && <StatusBar editor={editor} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
+      {editor && <StatusBar editor={editor} notes={showingNotes ? notes.notes.length : null} view={view} onView={updateView} zoomBy={zoomBy} onWordCount={() => setShowWordCount(true)} />}
       <input ref={projectPicker} type="file" accept=".scidoc" hidden onChange={(event) => {
         void openProject(event.target.files?.[0]);
         event.target.value = "";
       }} />
-      {editor && referenceDialog && <ReferenceLibrary editor={editor} references={references} citationStyle={citationStyle}
+      {editor && referenceDialog && <ReferenceLibrary key={referenceDialog === "note" ? "note" : "library"} editor={editor} into={writing} noted={notes.noted}
+        onNote={(reference) => void openNote(reference)} pick={referenceDialog === "note"} references={references} citationStyle={citationStyle}
         onCitationStyle={(style) => updateField("citationStyle", style)} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
-        target={referenceDialog === "insert" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
-      {panel === "versions" && <Versions etag={etag} canSave={!dirty && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
+        target={typeof referenceDialog === "string" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
+      {panel === "versions" && <Versions etag={etag} canSave={!unsaved && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
@@ -1053,10 +1184,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onClose={() => setPanel(null)} />}
       {editor && panel === "chat" && <ChatPanel editor={editor} chat={chat} language={language} request={chatRequest} onRequestDone={() => setChatRequest(null)}
         onClose={() => setPanel(null)} onConnections={() => setShowAIConnections(true)} onUsage={() => setShowAIUsage(true)}
-        onDictation={() => setShowDictation(true)} />}
+        onDictation={() => setShowDictation(true)} references={references} onAddReferences={addReferences}
+        onAcceptNote={acceptNote} onOpenNote={(reference) => void openNote(duplicateReference(references, reference) ?? reference)}
+        notesShared={notesShared} onNotesShared={shareNotes} />}
       {showLanguage && <LanguageDialog language={language} onChange={(tag) => updateField("language", tag)} onClose={() => setShowLanguage(false)} />}
-      {editor && showFigure && <FigureDialog editor={editor} onClose={() => setShowFigure(false)} />}
-      {editor && showLink && <LinkDialog editor={editor} onClose={() => setShowLink(false)} />}
+      {writing && showFigure && <FigureDialog editor={writing} onClose={() => setShowFigure(false)} />}
+      {writing && showLink && <LinkDialog editor={writing} onClose={() => setShowLink(false)} />}
       {showProofingInstall && <ProofingInstall onClose={() => setShowProofingInstall(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {editor && showWordCount && <WordCountDialog editor={editor} abstract={abstract} onClose={() => setShowWordCount(false)} />}
@@ -1064,15 +1197,15 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       {showAIUsage && <AIUsageDialog onClose={() => setShowAIUsage(false)} />}
       {showDictation && <DictationDialog onClose={() => setShowDictation(false)}
         onConnections={() => { setShowDictation(false); setShowAIConnections(true); }} />}
-      {editor && <InlineMathDialog editor={editor} />}
-      {editor && showSymbols && <SymbolsDialog editor={editor} onClose={() => setShowSymbols(false)} />}
-      {editor && canvas && <SelectionMenu editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)}
-        openReferences={() => openPanel("references")} addComment={startComment} />}
-      {editor && canvas && <LinkCard editor={editor} scrollTarget={canvas} openLink={() => setShowLink(true)} />}
-      {editor && <SlashMenu editor={editor} actions={slashActions} />}
-      {editor && <EditorContextMenu editor={editor} openLink={() => setShowLink(true)} addComment={startComment}
+      {writing && <InlineMathDialog key={`math-${writingIn}`} editor={writing} />}
+      {writing && showSymbols && <SymbolsDialog editor={writing} onClose={() => setShowSymbols(false)} />}
+      {writing && writingCanvas && <SelectionMenu key={`selection-${writingIn}`} editor={writing} scrollTarget={writingCanvas} openLink={() => setShowLink(true)}
+        openReferences={() => openPanel("references")} addComment={showingNotes ? undefined : startComment} />}
+      {writing && writingCanvas && <LinkCard key={`link-${writingIn}`} editor={writing} scrollTarget={writingCanvas} openLink={() => setShowLink(true)} />}
+      {writing && <SlashMenu key={`slash-${writingIn}`} editor={writing} actions={slashActions} />}
+      {writing && <EditorContextMenu key={`context-${writingIn}`} editor={writing} openLink={() => setShowLink(true)} addComment={showingNotes ? undefined : startComment}
         openReferences={() => openPanel("references")} onNotice={(message) => showNotice(message)}
-        askAI={() => { openPanel("chat"); setChatRequest("focus"); }} />}
+        askAI={showingNotes ? undefined : () => { openPanel("chat"); setChatRequest("focus"); }} />}
       {showPalette && <CommandPalette menus={menus} onClose={() => { setShowPalette(false); }} />}
       {showRecent && <RecentProjects onClose={() => setShowRecent(false)} />}
     </div>

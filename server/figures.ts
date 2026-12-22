@@ -3,7 +3,9 @@ import { mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises"
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
 import { manuscriptDocument } from "../shared/manuscript.ts";
+import { noteFigures } from "../shared/reference-notes.ts";
 import { loadManuscript } from "./manuscript.ts";
+import { loadNotes } from "./reference-notes.ts";
 import { workspaceFigure } from "./workspace-files.ts";
 
 const limit = 10 * 1024 * 1024;
@@ -33,6 +35,7 @@ export async function figuresRoute(request: IncomingMessage, response: ServerRes
         manuscriptDocument(snapshot.document).descendants((node) => {
           if (node.type.name === "figure") referenced.add(node.attrs.data.asset);
         });
+        for (const asset of noteFigures((await loadNotes(workspace)).file)) referenced.add(asset);
         const missing: string[] = [];
         const root = await realpath(workspace);
         for (const asset of referenced) {

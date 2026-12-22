@@ -189,7 +189,7 @@ export function TableHandles({ editor, canvas }: { editor: Editor; canvas: HTMLE
         <Icon name="chevronDown" size={12} />
       </button>}
       {drop && <div className="table-drop" style={drop.box} />}
-      {menu && menuItems && <PopupMenu editor={editor} items={menuItems} x={menu.x} y={menu.y} label={menuName ?? "Table options"}
+      {menu && menuItems && <PopupMenu restoreFocus={() => editor.view.focus()} items={menuItems} x={menu.x} y={menu.y} label={menuName ?? "Table options"}
         className="context-menu table-menu" onClose={() => setMenu(null)} />}
     </>
   );

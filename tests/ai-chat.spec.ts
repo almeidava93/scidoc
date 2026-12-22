@@ -1,10 +1,11 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { agentTools } from "../shared/agent-tools.ts";
 import { maxAgentSteps } from "../shared/ai-chat.ts";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
+import { newNote } from "../shared/reference-notes.ts";
 
 /**
  * A fake model behind the Anthropic API for the AI chat. With tools, asked to tighten the methods, it proposes
@@ -15,7 +16,7 @@ import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts"
 const key = "sk-ant-chat-test-0001";
 let fake: Server;
 let base = "";
-type Request = { system: string; cached: boolean; tools: boolean; messages: { role: string; content: string }[] };
+type Request = { system: string; cached: boolean; tools: boolean; offered: string[]; messages: { role: string; content: string }[] };
 /** The author's words in a message, after its context (and, for a model without tools, the manuscript). */
 const words = (content: string) => content.replace(/^(?:<(manuscript|context)>[\s\S]*?<\/\1>\n\n)+/u, "");
 const requests: Request[] = [];
@@ -147,6 +148,44 @@ function step({ messages }: Request, final: boolean): { text: string; calls: Cal
       { name: "view_figure", input: { figure: "1" } },
     ] };
   }
+  if (latest.startsWith("Search the library.")) {
+    return afterTools ? { text: "Searched.", calls: [] } : { text: "", calls: ["sleep elderly", "memroy", "Zylberfeld, 2021", "10.1000/naps", "zebra"].map((query) => (
+      { name: "get_references", input: { query } })).concat({ name: "get_references", input: numbers({ from: 101 }) as { query: string } }) };
+  }
+  if (latest.startsWith("Check the citation.")) {
+    return afterTools ? { text: "The abstract supports it.", calls: [] } : { text: "", calls: [
+      { name: "get_abstracts", input: { ids: ["zylberfeld2021", "[@stored]", "bare", "nobody"] } as unknown as Record<string, string> }] };
+  }
+  if (latest.startsWith("Find evidence.")) {
+    if (!results.length) return { text: "", calls: [{ name: "search_pubmed", input: { query: "measurement drift cohort" } }] };
+    if (results.length === 1) return { text: "", calls: [{ name: "get_abstracts", input: { ids: ["pmid:111"] } as unknown as Record<string, string> }] };
+    if (results.length === 2) {
+      return { text: "", calls: [{ name: "suggest_references", input: { references: [
+        { id: "pmid:111", reason: "Supports the drift claim." }, { id: "pmid:222", reason: "A second cohort." }, { id: "pmid:333", reason: "Known." },
+        { id: "pmid:999", reason: "Made up." }, { id: "smith2020", reason: "Made up." }, { id: "pmid:111", reason: "Again." },
+      ] } as unknown as Record<string, string> }] };
+    }
+    return { text: "Two papers fit.", calls: [] };
+  }
+  if (latest.startsWith("Explore the literature.")) {
+    if (!results.length) return { text: "", calls: [{ name: "search_pubmed", input: { query: "drift" } }] };
+    if (results.length === 1) {
+      return { text: "", calls: [
+        { name: "suggest_references", input: { references: [
+          { id: "pmid:111", reason: "Same design.", note: "**Why:** compares with [@zylberfeld2021].\n\n- Check [[Section 2]]" },
+          { id: "pmid:222", reason: "Older.", note: "Cites [@nobody]." }] } as unknown as Record<string, string> },
+        { name: "suggest_note", input: { id: "zylberfeld2021", text: "Its drift estimate could anchor the discussion." } },
+        { name: "suggest_note", input: { id: "nobody", text: "Lost." } },
+        { name: "suggest_note", input: { id: "zylberfeld2021", text: "public", original: "Private" } }] };
+    }
+    return { text: "Here is what I found.", calls: [] };
+  }
+  if (latest.startsWith("Correct my note.")) {
+    return afterTools ? { text: "Corrected.", calls: [] } : { text: "", calls: [{ name: "suggest_note", input: { id: "zylberfeld2021", text: "Porto", original: "Lisbon" } }] };
+  }
+  if (latest.startsWith("Use my notes.")) {
+    return afterTools ? { text: "Used your notes.", calls: [] } : { text: "", calls: [{ name: "read_reference_notes", input: {} }, { name: "read_reference_notes", input: { query: "lisbon" } }] };
+  }
   if (latest.startsWith("Fix the inland drift.")) {
     if (!results.length) return { text: "", calls: [{ name: "search_text", input: { query: "drift was larger" } }] };
     if (results.length === 1) {
@@ -236,7 +275,7 @@ test.beforeAll(async () => {
     const messages = (body.messages as { role: string; content: string | Block[] }[]).map(({ role, content }) => ({ role,
       content: typeof content === "string" ? content : content.map(flat).join(""),
       cached: typeof content !== "string" && content.some(({ cache_control }) => cache_control) }));
-    const seen: Request = { system: blocks.map(({ text }) => text).join(""), tools: Boolean(body.tools),
+    const seen: Request = { system: blocks.map(({ text }) => text).join(""), tools: Boolean(body.tools), offered: ((body.tools ?? []) as { name: string }[]).map(({ name }) => name),
       cached: blocks.some(({ cache_control }) => cache_control) && Boolean(messages.at(-1)?.cached),
       messages: messages.map(({ role, content }) => ({ role, content })) };
     // Record arrival before delaying the response. A cancelled request can finish during a later test.
@@ -552,7 +591,8 @@ test("uses tools with OpenAI through the Responses API, sending its reasoning ba
   const [first, second] = openAIRequests;
   expect(first.store).toBe(false);
   expect(first.include).toEqual(["reasoning.encrypted_content"]);
-  expect(first.tools).toHaveLength(agentTools.length);
+  // All but the one for reading the reference notes, which the author has to allow.
+  expect(first.tools).toHaveLength(agentTools.length - 1);
   expect(first.instructions).toContain("add_comment leaves a comment");
   expect(first.input).toHaveLength(1);
   expect(second.input.map(({ type, role }) => type ?? role)).toEqual(["user", "reasoning", "function_call", "function_call_output"]);
@@ -705,6 +745,222 @@ test("finds its way with the outline, metadata, paragraphs, search, tables, refe
     expect(later).not.toContain("[image ");
   } finally {
     await rm(`${workspace}/${asset}`, { force: true });
+  }
+});
+
+test("searches the library by words, best match first", async ({ page, request }) => {
+  const panel = await open(page, request, undefined, undefined, (snapshot) => {
+    snapshot.references.push(
+      { id: "naps", type: "article-journal", title: "Napping in the elderly", DOI: "10.1000/naps", author: [{ family: "Lee" }] },
+      { id: "both", type: "article-journal", title: "Sleep of elderly people", abstract: "Memory was tested.", author: [{ family: "Costa" }] },
+      ...Array.from({ length: 100 }, (_, index) => ({ id: `other${index}`, type: "book", title: `Unrelated volume ${index}` })));
+  });
+  await say(panel, "Search the library.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Searched.");
+  const results = requests[1].messages[2].content;
+  // The words needn't be side by side, and the reference with both comes first.
+  expect(results).toMatch(/2 of the 103 references match “sleep elderly”, best match first:\n- \[both\].*\n- \[naps\]/u);
+  // A typing mistake finds the word, here in an abstract the library has.
+  expect(results).toMatch(/1 of the 103 references match “memroy”, best match first:\n- \[both\]/u);
+  expect(results).toMatch(/match “Zylberfeld, 2021”, best match first:\n- \[zylberfeld2021\]/u);
+  expect(results).toMatch(/1 of the 103 references match “10\.1000\/naps”, best match first:\n- \[naps\]/u);
+  expect(results).toContain("0 of the 103 references match “zebra”");
+  // A library longer than a list is read in parts.
+  expect(results).toMatch(/The library has 103 references; numbers 101 to 103:\n- \[other97\]/u);
+});
+
+test("reads the abstracts of references, from the library or looked up", async ({ page, request }) => {
+  const asked: string[] = [];
+  await page.route("**/api/references/abstract?**", (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: { abstract: "AIM: Drift was small.", source: "PubMed" } });
+  });
+  const panel = await open(page, request, undefined, undefined, (snapshot) => {
+    Object.assign(snapshot.references[0], { PMID: "123456", DOI: "10.1000/drift" });
+    snapshot.references.push({ id: "stored", type: "book", title: "Kept", abstract: "<p>Its own abstract.</p>" }, { id: "bare", type: "book", title: "Bare" });
+  });
+  await say(panel, "Check the citation.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" });
+  await expect(answer).toContainText("The abstract supports it.");
+  await expect(answer.getByRole("list", { name: "What it did" })).toContainText("Read 4 abstracts");
+  const results = requests[1].messages[2].content;
+  expect(results).toContain("[zylberfeld2021] Zylberfeld (2021). A secret reference title\nAbstract, from PubMed: AIM: Drift was small.");
+  expect(results).toContain("[stored] no authors (n.d.). Kept\nAbstract, from the library: Its own abstract.");
+  expect(results).toContain("No abstract: the library has none, and no PMID or DOI to look it up by.");
+  expect(results).toContain("[nobody] There is no reference with this id.");
+  // Only what the library doesn't have is looked up.
+  expect(asked).toEqual(["?pmid=123456&doi=10.1000%2Fdrift"]);
+});
+
+test("finds papers in PubMed and suggests them for the library, which only the author adds to", async ({ page, request }) => {
+  const paper = (pmid: string, title: string) => ({ id: `pmid:${pmid}`, type: "article-journal", PMID: pmid, title, URL: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+    author: [{ family: "Okafor", given: "N." }], issued: { "date-parts": [[2022]] }, "container-title": "J Drift" });
+  const searches: string[] = [];
+  await page.route("**/api/references/pubmed?**", (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+    searches.push(query);
+    return route.fulfill({ json: { references: query.startsWith("pmid:") ? [] : [paper("111", "Drift in cohorts"), paper("222", "More drift"), paper("333", "A secret reference title")] } });
+  });
+  await page.route("**/api/references/abstract?**", (route) => route.fulfill({ json: { abstract: "Drift is common.", source: "PubMed" } }));
+  const panel = await open(page, request, undefined, undefined, (snapshot) => { Object.assign(snapshot.references[0], { PMID: "333" }); });
+  await say(panel, "Find evidence.");
+  const answer = panel.getByRole("listitem", { name: "AI answer" }).first();
+  await expect(answer).toContainText("Two papers fit.");
+  await expect(answer.getByRole("list", { name: "What it did" })).toContainText("Searched PubMed for “measurement drift cohort”");
+  const results = requests.map(({ messages }) => messages.at(-1)?.content ?? "");
+  expect(results[1]).toContain("- [pmid:111] Okafor (2022). Drift in cohorts In: J Drift.");
+  expect(results[1]).toContain("Already in the library as [zylberfeld2021].");
+  expect(results[2]).toContain("[pmid:111] Okafor (2022). Drift in cohorts\nAbstract, from PubMed: Drift is common.");
+  // Only papers PubMed has, once, and not one already in the library.
+  expect(results[3]).toContain("- [pmid:333] Not suggested: it is already in the library. Cite it as [@zylberfeld2021].");
+  expect(results[3]).toContain("- [pmid:999] Not suggested: PubMed has no such paper.");
+  expect(results[3]).toContain("- [smith2020] Not suggested: give an id from search_pubmed");
+  expect(results[3]).toContain("- [pmid:111] Already suggested in this answer.");
+  expect(searches).toEqual(["measurement drift cohort", "pmid:999"]);
+
+  const cards = answer.getByRole("list", { name: "Suggested references" }).getByRole("listitem");
+  await expect(cards).toHaveCount(2);
+  const library = async () => ((await (await request.get("/api/manuscript")).json()).references as { id: string }[]).map(({ id }) => id);
+  expect(await library()).toEqual(["zylberfeld2021"]);
+  await expect(cards.first()).toContainText("Supports the drift claim.");
+  await expect(cards.first().getByRole("link", { name: "PubMed" })).toHaveAttribute("href", "https://pubmed.ncbi.nlm.nih.gov/111/");
+  await cards.first().getByRole("button", { name: "Add to library" }).click();
+  await expect(cards.first()).toContainText("In your library");
+  await cards.last().getByRole("button", { name: "Ignore" }).click();
+  await expect(cards.last()).toContainText("Ignored");
+  await expect.poll(library).toEqual(["zylberfeld2021", "pmid:111"]);
+
+  // The next message says what became of them, once.
+  await say(panel, "Thanks.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+  const told = requests.at(-1)?.messages.at(-1)?.content ?? "";
+  expect(told).toContain("- [pmid:111] “Drift in cohorts”: in the library now. Cite it as [@pmid:111].");
+  expect(told).toContain("- [pmid:222] “More drift”: ignored.");
+  await say(panel, "Thanks again.");
+  await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks again.");
+  expect(requests.at(-1)?.messages.at(-1)?.content).not.toContain("references you suggested");
+
+  // Reopened from the history, the cards still say what became of them.
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Manuscript" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Alt+j");
+  await panel.getByRole("button", { name: "History" }).click();
+  await panel.getByRole("button", { name: /^Find evidence/u }).click();
+  await expect(cards.first()).toContainText("In your library");
+  await expect(cards.last()).toContainText("Ignored");
+});
+
+test("suggests reference notes, with new papers and on the library's own, which only the author adds", async ({ page, request }) => {
+  await page.route("**/api/references/pubmed?**", (route) => route.fulfill({ json: { references: ["111", "222"].map((pmid) => (
+    { id: `pmid:${pmid}`, type: "article-journal", PMID: pmid, title: `Paper ${pmid}`, author: [{ family: "Okafor" }] })) } }));
+  const mine = { ...newNote("note-private", manuscript().references[0]), document: { type: "doc", content: [{ type: "paragraph", content: [text("Private thought on Lisbon.")] }] } };
+  await writeFile(`${workspace}/reference-notes.json`, JSON.stringify({ version: 1, notes: [mine] }));
+  const saved = async () => (await (await request.get("/api/reference-notes")).json()).notes as { referenceId: string; document: object }[];
+  try {
+    const panel = await open(page, request);
+    await say(panel, "Explore the literature.");
+    const answer = panel.getByRole("listitem", { name: "AI answer" }).first();
+    await expect(answer).toContainText("Here is what I found.");
+    const told = requests[2].messages.at(-1)?.content ?? "";
+    expect(told).toContain("- [pmid:111] Suggested with its note, for the author to add or ignore.");
+    expect(told).toMatch(/\[pmid:222\] Suggested, for the author.*Its note was left out: .*nobody/u);
+    // Without permission the model learns that there is a note, not what it says, and can't change it.
+    expect(told).toContain("They already have a note on this reference; yours would go at its end.");
+    expect(told).toContain("Not suggested: there is no reference with this id in the library.");
+    expect(told).toContain("Not suggested: The author does not share their reference notes.");
+    expect(JSON.stringify(requests)).not.toContain("Private thought");
+    expect(await saved()).toHaveLength(1);
+
+    const paper = answer.getByRole("listitem", { name: "Suggested reference: Paper 111" });
+    await expect(paper).toContainText("Why: compares with (Zylberfeld, 2021).");
+    await expect(paper).toContainText("Check Section 2");
+    await paper.getByRole("button", { name: "Add with note" }).click();
+    await expect(paper).toContainText("In your library and notes");
+    const own = answer.getByRole("listitem", { name: /^Suggested note/u });
+    await expect(own).toHaveCount(1);
+    await expect(own).toContainText("Addition to your note");
+    await own.getByRole("button", { name: "Add note" }).click();
+    await expect(own).toContainText("In your notes");
+    const notes = await saved();
+    expect(notes.map(({ referenceId }) => referenceId)).toEqual(["zylberfeld2021", "pmid:111"]);
+    expect(JSON.stringify(notes[0].document)).toMatch(/Private thought on Lisbon\..*From AI, .*Its drift estimate could anchor/u);
+    expect(JSON.stringify(notes[1].document)).toMatch(/"targetId":"sec-methods"/u);
+
+    // Allowed to read them, it can change a passage; the next message says what became of the suggestions.
+    await panel.getByRole("button", { name: "More" }).click();
+    await panel.getByRole("menuitemcheckbox").click();
+    await say(panel, "Correct my note.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("Corrected.");
+    expect(requests[3].messages.at(-1)?.content).toContain("What the author did with the notes you suggested:\n- On [pmid:111]: added to their notes.\n- On [zylberfeld2021]: added to their notes.");
+    const change = panel.getByRole("listitem", { name: "AI answer" }).last().getByRole("listitem", { name: /^Suggested note/u });
+    await expect(change.locator("del")).toHaveText("Lisbon");
+    await change.getByRole("button", { name: "Accept" }).click();
+    await expect(change).toContainText("In your notes");
+    expect(JSON.stringify((await saved())[0].document)).toContain("Private thought on Porto.");
+
+    // Permission taken back, the passage it quoted from the note is no longer sent either.
+    expect(JSON.stringify(requests[4])).toContain("Lisbon");
+    await panel.getByRole("button", { name: "More" }).click();
+    await panel.getByRole("menuitemcheckbox").click();
+    await say(panel, "Thanks.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+    expect(JSON.stringify(requests[5])).not.toContain("Lisbon");
+
+    await panel.getByRole("listitem", { name: /^Suggested note/u }).last().getByRole("button", { name: "Open note" }).click();
+    await expect(page.locator(".notes-canvas")).toContainText("Private thought on Porto.");
+    await expect(page.locator(".notes-canvas")).toContainText("compares with (Zylberfeld, 2021)");
+  } finally {
+    await page.goto("about:blank");
+    await rm(`${workspace}/reference-notes.json`, { force: true });
+  }
+});
+
+test("reads the reference notes only while the author allows it", async ({ page, request }) => {
+  const document = { type: "doc", content: [{ type: "paragraph", content: [text("Private thought on Lisbon, see "),
+    { type: "crossReference", attrs: { targetId: "sec-methods" } }, text(" and "), { type: "citation", attrs: { items: [{ referenceId: "zylberfeld2021" }] } }] }] };
+  const note = { ...newNote("note-private", manuscript().references[0]), document };
+  await writeFile(`${workspace}/reference-notes.json`, JSON.stringify({ version: 1, notes: [note] }));
+  try {
+    const panel = await open(page, request);
+    // Off to begin with: the tool isn't offered, and a model that calls it anyway gets nothing.
+    await say(panel, "Use my notes.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" })).toContainText("Used your notes.");
+    expect(requests[0].offered).not.toContain("read_reference_notes");
+    expect(requests[0].offered).toContain("get_abstracts");
+    expect(JSON.stringify(requests)).not.toContain("Private thought");
+    expect(requests[1].messages[2].content).toMatch(/The author does not share their reference notes\..*Steps left: \d+/su);
+
+    const share = async () => {
+      await panel.getByRole("button", { name: "More" }).click();
+      await panel.getByRole("menuitemcheckbox", { name: /Let AI read my reference notes/u }).click();
+    };
+    await share();
+    await expect(panel).toContainText("It can read your reference notes.");
+    await say(panel, "Use my notes.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" })).toHaveCount(2);
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("Used your notes.");
+    expect(requests[2].offered).toContain("read_reference_notes");
+    const read = requests[3].messages.at(-1)?.content ?? "";
+    expect(read).toContain("Private thought on Lisbon, see Section 2 and [@zylberfeld2021]");
+    expect(read).toContain("1 of the 1 notes match “lisbon”");
+
+    // Taken back: what was read before is no longer sent either.
+    await share();
+    await expect(panel).not.toContainText("It can read your reference notes.");
+    await say(panel, "Thanks.");
+    await expect(panel.getByRole("listitem", { name: "AI answer" }).last()).toContainText("You said: Thanks.");
+    expect(requests[4].offered).not.toContain("read_reference_notes");
+    expect(JSON.stringify(requests[4])).not.toContain("Private thought");
+
+    // The choice is kept for this document.
+    await share();
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Manuscript" })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Alt+j");
+    await expect(panel).toContainText("It can read your reference notes.");
+  } finally {
+    await rm(`${workspace}/reference-notes.json`, { force: true });
   }
 });
 

@@ -29,12 +29,12 @@ function searchable(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-function storedPmid(reference: Reference) {
+export function storedPmid(reference: Reference) {
   return pubmedId(String(reference.PMID ?? "")) || pubmedId(readString(reference.URL))
     || (reference.id.startsWith("pmid:") ? pubmedId(reference.id) : undefined);
 }
 
-function storedDoi(reference: Reference) {
+export function storedDoi(reference: Reference) {
   return readString(reference.DOI).trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, "");
 }
 

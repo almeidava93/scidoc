@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
+import { newerProject } from "../shared/project.ts";
 
 test("Save updates the linked project file after editing", async ({ page }) => {
   await page.addInitScript(() => {
@@ -32,6 +33,26 @@ test("Save updates the linked project file after editing", async ({ page }) => {
   });
   const snapshot = JSON.parse(strFromU8(unzipSync(Uint8Array.from(bytes))["workspace/manuscript.json"]));
   expect(snapshot.metadata.title).toBe(latestTitle);
+});
+
+test("a project from a newer SciDoc offers the update", async ({ page }) => {
+  const open = async () => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Open project/u }).click();
+    await (await chooser).setFiles({ name: "newer.scidoc", mimeType: "application/zip",
+      buffer: Buffer.from(zipSync({ "manifest.json": strToU8(JSON.stringify({ format: "scidoc-project", version: 99, entries: [] })) })) });
+  };
+  await page.addInitScript(() => { Object.assign(window, { showOpenFilePicker: undefined }); });
+  await page.goto("/");
+  await open();
+  const notice = page.getByRole("alert").filter({ hasText: newerProject });
+  await expect(notice.getByRole("link", { name: "See all releases" })).toHaveAttribute("href", "https://github.com/almeidava93/scidoc/releases");
+  // Only the desktop app can update itself.
+  await expect(notice.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/update-notice.png" });
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
 });
 
 test("saves and reopens a verified project without overwriting the old workspace", async ({ playwright }) => {
@@ -77,10 +98,20 @@ test("saves and reopens a verified project without overwriting the old workspace
     expect(bad.status()).toBe(422);
     const members = unzipSync(bytes);
     const corrupt = zipSync({ ...members, "workspace/manuscript.json": strToU8("broken") });
-    expect((await api.post("/api/project?open=1", { data: corrupt })).status()).toBe(422);
+    expect((await api.post("/api/project?open=1", { data: Buffer.from(corrupt) })).status()).toBe(422);
     const manifest = JSON.parse(strFromU8(members["manifest.json"]));
-    const future = zipSync({ ...members, "manifest.json": strToU8(JSON.stringify({ ...manifest, version: 2 })) });
-    expect((await api.post("/api/project?open=1", { data: future })).status()).toBe(422);
+    const future = zipSync({ ...members, "manifest.json": strToU8(JSON.stringify({ ...manifest, version: 3 })) });
+    const refused = await api.post("/api/project?open=1", { data: Buffer.from(future) });
+    expect(refused.status()).toBe(422);
+    expect((await refused.json()).error).toBe(newerProject);
+    // Without reference notes, a project still opens in builds from before them.
+    expect(manifest.version).toBe(1);
+    const newerText = strToU8(JSON.stringify({ ...snapshot, schemaVersion: currentSchemaVersion + 1 }));
+    const newerManifest = { ...manifest, entries: manifest.entries.map((entry: { path: string }) => entry.path !== "workspace/manuscript.json" ? entry
+      : { ...entry, size: newerText.length, sha256: createHash("sha256").update(newerText).digest("hex") }) };
+    const newer = await api.post("/api/project?open=1", { data: Buffer.from(zipSync({ ...members, "workspace/manuscript.json": newerText,
+      "manifest.json": strToU8(JSON.stringify(newerManifest)) })) });
+    expect((await newer.json()).error).toBe(newerProject);
     expect((await (await api.get("/api/manuscript")).json()).metadata.title).toBe("Portable paper");
 
     const changed = await api.get("/api/manuscript");
