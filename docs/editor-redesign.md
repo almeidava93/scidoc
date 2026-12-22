@@ -84,7 +84,8 @@ Priorities: **P0** is what users notice immediately if it's missing; **P1** is e
 | Figure toolbar: replace, edit caption, width presets | P1 | width: yes | |
 | Drag handle to move any block | P2 | – | Notion-style. The outline already moves sections. |
 | Highlight (for drafting, never exported) | P2 | yes | Could be a comment instead. |
-| Font, color, alignment, line spacing | **Not planned** | – | Journal profiles control these on export. Show a short explanation in the Format menu. |
+| Document-wide font, colors, line spacing, paper, margins | P1 | – | Set in the journal profile's document style, which the editor and exports share. *Implemented (#116).* |
+| Alignment | **Not planned** | – | Journal profiles control it on export. |
 
 ### Navigation, review, and productivity
 

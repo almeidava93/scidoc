@@ -28,12 +28,14 @@ import { type LiveSession, useLiveSession } from "./live-session.ts";
 import { Versions } from "./Versions.tsx";
 import { FigureDialog } from "./FigureDialog.tsx";
 import { Profiles } from "./Profiles.tsx";
+import type { ProfileSet } from "../../server/workspace-files.ts";
+import { type DocumentStyle, styleVariables } from "../../shared/document-style.ts";
 import { projectFile, rememberProjectFile, type ProjectFileHandle } from "./project-file.ts";
 import { AuthorsField } from "./shell/AuthorsField.tsx";
 import { highlightColors, stepFontSize } from "./shell/TextFormatting.tsx";
 import { Icon, Logo } from "./shell/Icon.tsx";
 import { LinkDialog } from "./shell/LinkDialog.tsx";
-import { MarginFilters, MarginRail, useMarginFits } from "./shell/MarginRail.tsx";
+import { MarginFilters, MarginRail, pageBesideMargin, useMarginFits } from "./shell/MarginRail.tsx";
 import { MainMenu, type Menu, MenuButton, type MenuItem, mod } from "./shell/MenuBar.tsx";
 import { applyTheme, useViewPreferences } from "./shell/preferences.ts";
 import { CommandPalette } from "./shell/CommandPalette.tsx";
@@ -161,6 +163,20 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
+  /** The selected profile's document style, or the one being tried in the profiles panel. */
+  const [documentStyle, setDocumentStyle] = useState<DocumentStyle>();
+  const editingProfiles = panel === "profiles";
+  // Read the saved style at the start and whenever the profiles panel closes, saved or not.
+  useEffect(() => {
+    if (editingProfiles) return;
+    const controller = new AbortController();
+    fetch("/api/profiles", { signal: controller.signal }).then(async (response) => {
+      if (!response.ok) return;
+      const set = await response.json() as ProfileSet;
+      setDocumentStyle(set.profiles.find((profile) => profile.id === set.selected)?.settings.style);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [editingProfiles]);
   const { view, update: updateView, zoomBy } = useViewPreferences();
   const titleField = useRef<HTMLTextAreaElement>(null);
   const [projectBusy, setProjectBusy] = useState(false);
@@ -783,7 +799,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     anchor.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
   }, [editor, canvas]);
 
-  const marginFits = useMarginFits(canvas, view) && !focusMode;
+  const besideMargin = pageBesideMargin(view.pageless, documentStyle);
+  const marginFits = useMarginFits(canvas, besideMargin * view.zoom / 100) && !focusMode;
   const commentsBeside = marginFits && view.margin.comments;
   const editCitation = useCallback((target: CitationTarget) => { setPanel(null); setReferenceDialog(target); }, []);
   const startComment = useCallback(() => {
@@ -1145,9 +1162,9 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         {/* Shown where the left panel isn't: hidden, or in a narrow window. */}
         <div className="view-switch-corner"><ViewSwitch notes={showingNotes} count={notes.notes.length} onChange={showNotes} /></div>
         <OpenNote.Provider value={noteLinks}>
-        <main className={`canvas${showingNotes ? " view-hidden" : ""}`} aria-label="Manuscript editor" ref={setCanvas} style={{ "--zoom": view.zoom / 100 } as CSSProperties}>
+        <main className={`canvas${showingNotes ? " view-hidden" : ""}`} aria-label="Manuscript editor" ref={setCanvas} style={{ "--zoom": view.zoom / 100, "--page-beside": `${besideMargin}px` } as CSSProperties}>
           {editor && findMode && !showingNotes && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
-          <article className="page" lang={language}>
+          <article className={`page${documentStyle ? " styled" : ""}`} lang={language} style={documentStyle && styleVariables(documentStyle) as CSSProperties}>
             <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
               <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title} data-document-field="title"
                 onChange={(event) => updateField("title", event.target.value)}
@@ -1197,7 +1214,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onCitationStyle={(style) => updateField("citationStyle", style)} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
         target={typeof referenceDialog === "string" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {panel === "versions" && <Versions etag={etag} canSave={!unsaved && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
-      {panel === "profiles" && <Profiles onClose={() => { setPanel(null); setProjectStatus(""); }} />}
+      {panel === "profiles" && <Profiles onStyle={setDocumentStyle} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}

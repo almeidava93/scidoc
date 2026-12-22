@@ -1,6 +1,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
+import { documentStyleSchema } from "../shared/document-style.ts";
 import { citationStyleSchema } from "../shared/manuscript.ts";
 
 export const profileSchema = z.strictObject({
@@ -10,7 +11,13 @@ export const profileSchema = z.strictObject({
   cslFile: z.string().min(1).optional(),
   latexCitations: z.enum(["biblatex", "natbib"]).optional(),
   latexBibliographyStyle: z.string().regex(/^[A-Za-z0-9_-]{1,60}$/u).optional(),
+  /** How the manuscript looks, in the editor and in exports without a template of their own. */
+  style: documentStyleSchema.optional(),
 });
+
+/** The profile settings that name a file, and the types each takes. */
+export const profileFileTypes = { wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] };
+export const profileFileFields = ["wordReference", "latexTemplate", "cslFile"] as const;
 
 export const profileSetSchema = z.strictObject({
   selected: z.string().min(1),

@@ -14,6 +14,11 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # onnxruntime-node comes with transformers.js, but SciDoc only uses onnxruntime-web. Skip its download of CUDA
+  # libraries from NuGet on Linux x64, which fails npm ci when NuGet cannot be reached.
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   app:
     name: App checks

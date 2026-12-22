@@ -55,8 +55,11 @@ test("the margin shows comments and each reference where it is first cited, and 
 });
 
 test("the margin gives way in a narrower window, and a side panel leaves the header clear", async ({ page }) => {
-  await open(page, 1100);
-  await expect(page.getByRole("complementary", { name: "Margin" })).toBeHidden();
+  await open(page);
+  const filter = page.getByRole("button", { name: /^Margin: Comments/u });
+  await expect(filter).toBeVisible();
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await expect(filter).toBeHidden();
   await page.getByRole("button", { name: "Comments (2 open)" }).click();
   await expect(page.getByRole("dialog", { name: "Comments" }).getByRole("region", { name: /^Comment thread/u })).toHaveCount(2);
   await page.getByRole("button", { name: "Export" }).click();

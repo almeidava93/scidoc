@@ -9,24 +9,32 @@ import { type AISuggestion, acceptAISuggestion, aiSuggestionsKey, ignoreAISugges
 import { type AIReplies, type PendingThread, ThreadCard } from "./CommentsUI.tsx";
 import { anchorPositions } from "./comments.ts";
 import { Icon } from "./Icon.tsx";
+import { type DocumentStyle, papers } from "../../../shared/document-style.ts";
 import { cardGap, stackCards } from "./margin.ts";
 import type { MarginKind, ViewPreferences } from "./preferences.ts";
 
-/** The page beside the margin, and the margin with its gaps, in pixels: as `.margin-open` in styles.css. */
-const pageWidth = { page: 704, pageless: 800 };
+/** The margin with its gaps, in pixels: as `.margin-open` in styles.css. */
 const marginSpace = 304;
 
-/** Whether the canvas has room for the margin beside the page at this zoom. */
-export function useMarginFits(canvas: HTMLElement | null, { zoom, pageless }: Pick<ViewPreferences, "zoom" | "pageless">) {
+/** The width of the page beside the margin before zoom, in pixels: its paper's when the document has a style. */
+export function pageBesideMargin(pageless: boolean, style?: DocumentStyle) {
+  if (!style) return pageless ? 800 : 704;
+  const paper = papers[style.paper].width * 96 / 25.4;
+  // Without a page, only the lines keep the paper's width, with 32px on each side.
+  return Math.round(pageless ? paper - 2 * style.margin * 96 / 2.54 + 64 : paper);
+}
+
+/** Whether the canvas has room for the margin beside a page this wide. */
+export function useMarginFits(canvas: HTMLElement | null, pageWidth: number) {
   const [fits, setFits] = useState(false);
   useLayoutEffect(() => {
     if (!canvas) return;
-    const measure = () => setFits(canvas.clientWidth >= pageWidth[pageless ? "pageless" : "page"] * zoom / 100 + marginSpace);
+    const measure = () => setFits(canvas.clientWidth >= pageWidth + marginSpace);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [canvas, zoom, pageless]);
+  }, [canvas, pageWidth]);
   return fits;
 }
 
