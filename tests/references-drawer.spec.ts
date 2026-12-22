@@ -27,20 +27,15 @@ test("every toolbar tool can be reached at any window width", async ({ page }) =
     await expect(page.getByRole("button", { name: "References", exact: true }).getByText("References", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Comments/u })).toBeInViewport();
     const more = toolbar.getByRole("button", { name: "More tools" });
-    if (width === 1280) await expect(more).toHaveCount(0);
-    else {
-      await more.click();
-      await expect(toolbar.getByRole("group", { name: "More tools" })).toBeInViewport({ ratio: 1 });
-    }
+    await more.click();
+    await expect(toolbar.getByRole("group", { name: "More tools" })).toBeInViewport({ ratio: 1 });
     for (const name of tools) {
       const tool = toolbar.getByLabel(name, { exact: true });
       await expect(tool, `${name} at ${width}px`).toBeVisible();
       await expect(tool, `${name} at ${width}px`).toBeInViewport();
     }
-    if (width !== 1280) {
-      await page.keyboard.press("Escape");
-      await expect(toolbar.getByRole("group", { name: "More tools" })).toHaveCount(0);
-    }
+    await page.keyboard.press("Escape");
+    await expect(toolbar.getByRole("group", { name: "More tools" })).toHaveCount(0);
   }
   // A tool works from the More menu: a table goes into the manuscript.
   await page.getByRole("textbox", { name: "Manuscript" }).click();

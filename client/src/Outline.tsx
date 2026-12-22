@@ -1,15 +1,55 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { targetHref } from "../../shared/structure.ts";
 import { currentSection } from "./shell/StatusBar.tsx";
 import { getTargets, moveSection, sectionMoves } from "./structure.ts";
 
-export function Outline({ editor, disabled }: { editor: Editor; disabled: boolean }) {
-  const { targets, current } = useEditorState({
-    editor,
-    selector: ({ editor }) => ({ targets: getTargets(editor), current: currentSection(editor)?.id }),
-    equalityFn: (previous, next) => previous?.targets === next?.targets && previous?.current === next?.current,
-  });
+/** The section being read: the last heading above a line near the top of the view, or none before the first. */
+function sectionOnScreen(editor: Editor, canvas: HTMLElement) {
+  const box = canvas.getBoundingClientRect();
+  const line = box.top + Math.min(160, box.height / 3);
+  // At the very end, the last sections may be too short to reach the line.
+  const atEnd = canvas.scrollTop > 0 && canvas.scrollTop + canvas.clientHeight >= canvas.scrollHeight - 2;
+  let current: string | undefined;
+  for (const { id, kind } of getTargets(editor)) {
+    if (kind !== "heading") continue;
+    const top = editor.view.dom.querySelector(`[data-target-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top;
+    if (top === undefined) continue;
+    if (top > (atEnd ? box.bottom - 120 : line)) break;
+    current = id;
+  }
+  return current;
+}
+
+/** The section to mark: where the cursor was last put, or, once the page is scrolled, what is on screen. */
+function useReadingSection(editor: Editor, canvas: HTMLElement | null) {
+  const [current, setCurrent] = useState(() => currentSection(editor)?.id);
+  useEffect(() => {
+    const byCursor = () => setCurrent(currentSection(editor)?.id);
+    editor.on("selectionUpdate", byCursor);
+    editor.on("update", byCursor);
+    let frame = 0;
+    const byScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        if (canvas && !editor.isDestroyed) setCurrent(sectionOnScreen(editor, canvas));
+      });
+    };
+    canvas?.addEventListener("scroll", byScroll, { passive: true });
+    return () => {
+      editor.off("selectionUpdate", byCursor);
+      editor.off("update", byCursor);
+      canvas?.removeEventListener("scroll", byScroll);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [editor, canvas]);
+  return current;
+}
+
+export function Outline({ editor, canvas, disabled }: { editor: Editor; canvas: HTMLElement | null; disabled: boolean }) {
+  const targets = useEditorState({ editor, selector: ({ editor }) => getTargets(editor), equalityFn: (previous, next) => previous === next });
+  const current = useReadingSection(editor, canvas);
   const sections = targets.filter(({ kind }) => kind === "heading");
   const moves = sectionMoves(editor.state.doc, targets);
 

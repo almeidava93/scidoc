@@ -5,12 +5,13 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { compareManuscripts } from "../server/compare.ts";
 import { manuscriptRoute } from "../server/manuscript.ts";
 import { versionsRoute } from "../server/versions.ts";
 import { createWriteQueue } from "../server/write-queue.ts";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
+import { openMenu } from "./shell.ts";
 
 test("captures complete Git versions, serializes writes, and compares saved sections", async ({ playwright }) => {
   const workspace = await mkdtemp(join(tmpdir(), "scidoc-versions-test-"));
@@ -217,7 +218,7 @@ test("opens a full-screen comparison of any two versions with highlights, foldin
   });
   await page.route("**/api/manuscript", (route) => route.fulfill({ json: newManuscript(), headers: { ETag: '"empty"', "X-SciDoc-Workspace-Id": "test-workspace" } }));
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await openMenu(page, "File");
   await page.getByRole("menuitem", { name: "Version history" }).click();
   const panel = page.getByRole("dialog", { name: "Version history" });
   await panel.getByRole("button", { name: "Compare Submission draft" }).click();
@@ -262,4 +263,29 @@ test("opens a full-screen comparison of any two versions with highlights, foldin
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Compare two versions…" }).click();
   await expect.poll(() => requests.at(-1)).toBe("aaaaaaa..bbbbbbb");
+});
+
+test("the version history drawer lines up its form and its actions, however long a name is", async ({ page }) => {
+  const names = ["Revision after the second round of reviewer comments", "Revision"];
+  await page.route("**/api/versions**", (route) => route.fulfill({ json: {
+    versions: names.map((name, index) => ({ id: String(index).repeat(40), name, date: "2026-12-09T00:00:00Z" })) } }));
+  await page.goto("/");
+  const menu = await openMenu(page, "File");
+  await menu.getByRole("menuitem", { name: /^Version history/u }).click();
+  const drawer = page.getByRole("dialog", { name: "Version history" });
+  const box = async (locator: Locator) => {
+    const found = await locator.boundingBox();
+    if (!found) throw new Error("Not shown.");
+    return { ...found, right: found.x + found.width, middle: found.y + found.height / 2 };
+  };
+  const [field, create] = [await box(drawer.getByLabel("Version name")), await box(drawer.getByRole("button", { name: "Create version" }))];
+  expect(Math.abs(field.middle - create.middle)).toBeLessThan(1);
+  const rows = await Promise.all(names.map(async (name) => ({
+    compare: await box(drawer.getByRole("button", { name: `Compare ${name}`, exact: true })),
+    restore: await box(drawer.getByRole("button", { name: `Restore ${name}`, exact: true })),
+  })));
+  for (const { compare, restore } of rows) {
+    expect(Math.abs(compare.y - restore.y)).toBeLessThan(1);
+    expect(Math.abs(compare.x - rows[0].compare.x)).toBeLessThan(1);
+  }
 });

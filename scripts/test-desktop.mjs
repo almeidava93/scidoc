@@ -35,7 +35,7 @@ try {
   assert.equal(await page.evaluate(() => window.sciDoc.preferences.getItem("scidoc-comment-author")), "Ada");
   const title = page.getByRole("textbox", { name: "Title", exact: true });
   await title.fill("Calibration paper");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.locator(".draft-status")).toHaveText("All changes saved", { timeout: 15000 });
   const version = await page.evaluate(async () => {
     const manuscript = await fetch("/api/manuscript");
@@ -50,7 +50,7 @@ try {
   }, path);
   await page.keyboard.press("ControlOrMeta+Shift+s");
   await page.waitForFunction(async () => (await window.sciDoc.linkedName()) === "Test manuscript.scidoc", null, { timeout: 10000 });
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled({ timeout: 15000 });
+  await expect(page.locator(".draft-status")).toHaveText("All changes saved", { timeout: 15000 });
   assert(unzipSync(await readFile(path))["history/versions.bundle"]);
   const reopened = page.waitForEvent("load", { timeout: 10000 });
   await page.keyboard.press("ControlOrMeta+o");

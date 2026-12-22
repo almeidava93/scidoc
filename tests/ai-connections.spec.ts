@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { openMenu } from "./shell.ts";
 
 /**
  * A fake provider server speaks just enough of the Anthropic, OpenAI, Gemini, and Ollama APIs to
@@ -72,7 +73,7 @@ test.afterEach(async ({ request }) => removeAll(request));
 
 async function openDialog(page: Page) {
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await openMenu(page, "AI");
   await page.getByRole("menuitem", { name: "AI connections…" }).click();
   return page.getByRole("dialog", { name: "AI connections" });
 }

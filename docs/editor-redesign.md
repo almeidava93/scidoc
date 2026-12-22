@@ -1,5 +1,7 @@
 # Editor redesign and baseline features
 
+> The layout and visual language below were the first redesign. The design review in [issue #117](https://github.com/almeidava93/scidoc/issues/117) replaced them: one header with the menus behind a button, a dock of writing tools at the foot of the page, and a margin that shows comments, references and AI suggestions beside the text. The user guide describes the current editor.
+
 SciDoc's data layer is solid, but the editor doesn't yet feel like a word processor. This plan borrows the parts of Word, Google Docs, and Notion that writers already know, and lists what any text editor is expected to do. It respects one constraint that those apps don't share: **journal profiles own the final formatting**. The editor uses semantic formatting (structure, emphasis, sub/superscript), not visual formatting (fonts, colors, alignment, spacing), because Pandoc can't carry visual formatting reliably into DOCX or LaTeX.
 
 ## What feels wrong today

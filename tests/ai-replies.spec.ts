@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { type ManuscriptSnapshot, newManuscript } from "../shared/manuscript.ts";
+import { openMenu } from "./shell.ts";
 
 /**
  * Replies in AI comment threads, such as one the AI chat started. A fake model behind the Anthropic API
@@ -91,7 +92,7 @@ async function aiThread(page: Page, request: APIRequestContext) {
     quote: "consistent across sites", author: "Claude (claude-opus-5-5)", body: "Say how consistency across sites was measured.",
     ai: { connectionId: connections[0].id, model: "claude-opus-5-5", autoReply: true, context: "section" } } })).ok()).toBe(true);
   await page.reload();
-  await page.getByRole("menuitem", { name: "View", exact: true }).click();
+  await openMenu(page, "View");
   await page.getByRole("menuitemcheckbox", { name: "Comments" }).click();
   return page.getByRole("dialog", { name: "Comments" });
 }

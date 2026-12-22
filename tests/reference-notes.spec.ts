@@ -6,6 +6,7 @@ import { indexNotes, searchNotes } from "../client/src/note-search.ts";
 import { changeNote } from "../client/src/note-suggestions.ts";
 import { mistakes } from "../client/src/ranked-search.ts";
 import { applyNoteAction, emptyNotes, newNote, type NotesFile, notesFile } from "../shared/reference-notes.ts";
+import { moreTools } from "./shell.ts";
 
 const workspace = ".scidoc/test-workspace";
 const notesPath = `${workspace}/reference-notes.json`;
@@ -135,6 +136,7 @@ test("cross-references follow the manuscript and lead back to it", async ({ page
   const text = note(page, /^Note on Smith/u);
   await text.click();
   await page.keyboard.press("End");
+  await moreTools(page);
   await page.getByLabel("Insert cross-reference").selectOption({ label: "Section 2 · Methods" });
   await expect(text).toBeFocused();
   const link = text.getByRole("link", { name: "Section 2" });
@@ -182,6 +184,7 @@ test("every kind of content works in a note, and its figures travel with the pro
   await page.keyboard.press("Control+Alt+KeyF");
   await page.keyboard.type("A footnote");
   await page.keyboard.press("Escape");
+  await moreTools(page);
   await page.getByRole("button", { name: "Inline math" }).click();
   await page.getByLabel("LaTeX").fill("x^2");
   await page.getByRole("dialog").getByRole("button", { name: "Insert" }).click();
@@ -189,6 +192,7 @@ test("every kind of content works in a note, and its figures travel with the pro
   await expect(text).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
+  await moreTools(page);
   await page.getByRole("button", { name: "Bullets" }).click();
   await expect(text).toBeFocused();
   await page.keyboard.type("A point");
@@ -270,7 +274,8 @@ test("a note's menu opens at its button, at any zoom and near the bottom of the 
   const button = page.getByRole("button", { name: /^Actions for the note on/u }).last();
   const menu = page.getByRole("menu", { name: /^Note on/u });
   const gaps = async () => {
-    await button.click();
+    // Not click(), which would first scroll the button away from the edge this is about.
+    await button.dispatchEvent("click");
     const [from, box] = [await button.boundingBox(), await menu.boundingBox()];
     if (!from || !box) throw new Error("The menu is not shown.");
     return { right: Math.abs(box.x + box.width - from.x - from.width), below: box.y - from.y - from.height, above: from.y - box.y - box.height };
@@ -288,7 +293,9 @@ test("a note's menu opens at its button, at any zoom and near the bottom of the 
   await near("below");
   await page.keyboard.press("Escape");
   const place = await button.boundingBox();
-  await page.setViewportSize({ width: 1280, height: Math.round((place?.y ?? 0) + (place?.height ?? 0) + 50) });
+  await page.setViewportSize({ width: 1280, height: Math.round((place?.y ?? 0) + (place?.height ?? 0) + 74) });
+  // The window's resize event, which closes menus, comes with the next frame.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await near("above");
 });
 

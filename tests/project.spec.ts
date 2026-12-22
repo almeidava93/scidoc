@@ -8,23 +8,24 @@ import { expect, test } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { currentSchemaVersion, newManuscript } from "../shared/manuscript.ts";
 import { newerProject } from "../shared/project.ts";
+import { openMenu, save } from "./shell.ts";
 
 test("Save updates the linked project file after editing", async ({ page }) => {
   await page.addInitScript(() => {
     Object.assign(window, { showSaveFilePicker: async () => (await navigator.storage.getDirectory()).getFileHandle("paper.scidoc", { create: true }) });
   });
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await openMenu(page, "File");
   await page.getByRole("menuitem", { name: "Save project" }).click();
   await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
   const title = `Saved to disk ${Date.now()}`;
   await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
   await page.reload();
   const latestTitle = `Saved after reload ${Date.now()}`;
   await page.getByRole("textbox", { name: "Title", exact: true }).fill(latestTitle);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save(page);
   await expect(page.getByText("Saved to paper.scidoc.")).toBeVisible();
   const bytes = await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
@@ -38,7 +39,7 @@ test("Save updates the linked project file after editing", async ({ page }) => {
 test("a project from a newer SciDoc offers the update", async ({ page }) => {
   const open = async () => {
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await openMenu(page, "File");
     await page.getByRole("menuitem", { name: /^Open project/u }).click();
     await (await chooser).setFiles({ name: "newer.scidoc", mimeType: "application/zip",
       buffer: Buffer.from(zipSync({ "manifest.json": strToU8(JSON.stringify({ format: "scidoc-project", version: 99, entries: [] })) })) });
