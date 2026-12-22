@@ -19,6 +19,19 @@ export function changeCitation(editor: Editor, target: CitationTarget, items: Ci
   });
 }
 
+/** Opens the note on a reference, for those that have one. */
+export const OpenNote = createContext<{ noted: ReadonlyMap<string, string>; open: (reference: Reference) => void } | null>(null);
+
+/** How many citations cite each reference, by its ID. */
+export function citationCounts(doc: Node) {
+  const found: Record<string, number> = {};
+  doc.descendants((node) => {
+    if (node.type.name !== "citation") return;
+    for (const { referenceId } of node.attrs.items as CitationItem[]) found[referenceId] = (found[referenceId] ?? 0) + 1;
+  });
+  return found;
+}
+
 /** How many citations in the manuscript cite a reference. */
 export function citationCount(doc: Node, referenceId: string) {
   let count = 0;
@@ -50,6 +63,7 @@ export function removeCitationsOf(editor: Editor, referenceId: string) {
 
 export function CitationNode({ node, decorations, getPos, editor }: NodeViewProps) {
   const edit = useContext(CitationEdit);
+  const openNote = useContext(OpenNote);
   const [open, setOpen] = useState(false);
   const items: CitationItem[] = node.attrs.items;
   const preview = decorations.find(({ spec }) => spec.citationReferences)?.spec;
@@ -97,6 +111,10 @@ export function CitationNode({ node, decorations, getPos, editor }: NodeViewProp
                   {typeof reference?.PMID === "string" && <div>PMID {reference.PMID}</div>}
                   {website && <div><a href={website} target="_blank" rel="noreferrer">Open webpage</a></div>}
                   {locator && <div>Cited location: {kind ?? "page"} {locator}</div>}
+                  {reference && openNote?.noted.has(reference.id) && <button type="button" className="link-button" onClick={() => {
+                    setOpen(false);
+                    openNote.open(reference);
+                  }}>Open note</button>}
                 </li>;
               })}
             </ol>

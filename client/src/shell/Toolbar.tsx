@@ -98,7 +98,7 @@ function useFitting(ids: string[], order: string[]) {
 }
 
 /** The toolbar's groups that don't fit, under a button at its end. */
-function MoreTools({ children }: { children: ReactNode }) {
+function MoreTools({ disabled, children }: { disabled: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
@@ -134,7 +134,7 @@ function MoreTools({ children }: { children: ReactNode }) {
         aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>
         <Icon name="more" />
       </button>
-      {open && <fieldset ref={panel} className="toolbar-more-panel" aria-label="More tools">{children}</fieldset>}
+      {open && <fieldset ref={panel} className="toolbar-more-panel" aria-label="More tools" disabled={disabled}>{children}</fieldset>}
     </div>
   );
 }
@@ -142,8 +142,10 @@ function MoreTools({ children }: { children: ReactNode }) {
 /** The order groups go into the More menu as the window narrows: font and colour first, undo last. */
 const overflowOrder = ["text", "links", "lists", "insert", "marks", "style", "history"];
 
-export function Toolbar({ editor, disabled, citationStyle, openReferences, openFigure, openLink, openComments, commentCount }: {
-  editor: Editor; disabled: boolean; citationStyle: CitationStyle;
+export function Toolbar({ editor, disabled, idle = false, citationStyle, openReferences, openFigure, openLink, openComments, commentCount }: {
+  editor: Editor; disabled: boolean;
+  /** Nothing to format: the notes are showing and none has the cursor. The pinned buttons still work. */
+  idle?: boolean; citationStyle: CitationStyle;
   openReferences: () => void; openFigure: () => void; openLink: () => void; openComments: () => void; commentCount: number;
 }) {
   const state = useEditorState({
@@ -218,7 +220,8 @@ export function Toolbar({ editor, disabled, citationStyle, openReferences, openF
           <ToolButton icon="table" label="Table" onClick={() => run().insertTable({ rows: 2, cols: 2 }).run()} />
           <ToolButton icon="figure" label={state.figureSelected ? "Edit figure" : "Figure"} onClick={openFigure} />
           {/* A list behind an icon: the select keeps the keyboard and the platform's own picker. */}
-          <span className="icon-select" title="Cross-reference">
+          <span className="icon-select" title={state.targets.length ? "Cross-reference"
+            : "Cross-reference: the manuscript has no headings, figures, tables or equations to refer to yet"}>
             <Icon name="crossReference" />
             <select aria-label="Insert cross-reference" className="reference-select" value=""
             disabled={!state.canReference || state.targets.length === 0}
@@ -239,8 +242,8 @@ export function Toolbar({ editor, disabled, citationStyle, openReferences, openF
 
   return (
     <fieldset ref={bar} className={`toolbar${compact ? " toolbar-compact" : ""}`} aria-label="Manuscript formatting" disabled={disabled}>
-      <div className="toolbar-groups">{groups.filter(({ id }) => !hidden.includes(id)).map(group)}</div>
-      {hidden.length > 0 && <MoreTools>{groups.filter(({ id }) => hidden.includes(id)).map(group)}</MoreTools>}
+      <fieldset className="toolbar-groups" disabled={idle}>{groups.filter(({ id }) => !hidden.includes(id)).map(group)}</fieldset>
+      {hidden.length > 0 && <MoreTools disabled={idle}>{groups.filter(({ id }) => hidden.includes(id)).map(group)}</MoreTools>}
       <div className="toolbar-group toolbar-pinned">
         <button type="button" className="text-button" aria-haspopup="dialog" aria-label="References" onClick={openReferences}
           title={`References · citation style: ${citationStyleLabels[citationStyle]}`}>

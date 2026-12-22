@@ -6,8 +6,10 @@ import { activeCell, cellItems, cellPlace, columnItems, currentTable, rowItems }
 import { addToDictionary, applySuggestion, ignoreIssue, type Issue, issueAt } from "./proofing.ts";
 
 type Actions = {
-  openLink: () => void; addComment: () => void; openReferences: () => void; onNotice: (message: string) => void;
-  /** Absent while a check runs. */
+  openLink: () => void; openReferences: () => void; onNotice: (message: string) => void;
+  /** Absent in reference notes, which have no comments. */
+  addComment?: () => void;
+  /** Absent while a check runs, and in reference notes. */
   askAI?: () => void;
 };
 type Position = { x: number; y: number; issue?: Issue; suggestion?: AISuggestion };
@@ -57,7 +59,7 @@ function itemsFor(editor: Editor, actions: Actions, issue?: Issue, suggestion?: 
     { label: "Paste", shortcut: `${mod}V`, onSelect: () => void paste(editor, actions.onNotice) },
     { separator: true },
     { label: editor.isActive("link") ? "Edit link…" : "Link…", shortcut: `${mod}K`, onSelect: actions.openLink },
-    { label: "Comment", shortcut: `${mod}Alt+M`, disabled: empty, onSelect: actions.addComment },
+    ...(actions.addComment ? [{ label: "Comment", shortcut: `${mod}Alt+M`, disabled: empty, onSelect: actions.addComment }] : []),
     { label: "Cite…", onSelect: () => { editor.commands.setTextSelection(editor.state.selection.to); actions.openReferences(); } },
   );
   if (!empty && actions.askAI) items.push({ label: "Ask AI about this", onSelect: actions.askAI });
@@ -103,7 +105,7 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
   const items = itemsFor(editor, actionsRef.current, position.issue, position.suggestion);
   return (
     // A menu about a suggestion or an issue has a fixed width, so long explanations and replacements wrap.
-    <PopupMenu editor={editor} items={items} x={position.x} y={position.y} onClose={() => setPosition(null)}
+    <PopupMenu restoreFocus={() => editor.view.focus()} items={items} x={position.x} y={position.y} onClose={() => setPosition(null)}
       className={`context-menu${position.suggestion || position.issue ? " has-note" : ""}`}
       label={position.suggestion ? `AI suggestion: ${position.suggestion.explanation}`
         : position.issue ? `${position.issue.kind === "spelling" ? "Spelling" : "Grammar"}: ${position.issue.message}` : "Editing actions"}
@@ -115,8 +117,9 @@ export function EditorContextMenu({ editor, ...actions }: { editor: Editor } & A
  * A menu of editing actions at a point on the screen, kept inside the window. It closes on a click
  * outside, on Escape, and when the reader scrolls.
  */
-export function PopupMenu({ editor, items, x, y, label, className = "", hint, onClose }: {
-  editor: Editor; items: MenuItem[]; x: number; y: number; label: string; className?: string; hint?: string; onClose: () => void;
+export function PopupMenu({ restoreFocus, items, x, y, label, className = "", hint, onClose }: {
+  /** Where the keyboard goes when the menu closes without a choice. */
+  restoreFocus: () => void; items: MenuItem[]; x: number; y: number; label: string; className?: string; hint?: string; onClose: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -151,7 +154,7 @@ export function PopupMenu({ editor, items, x, y, label, className = "", hint, on
     const index = enabled.indexOf(document.activeElement as HTMLElement);
     if (event.key === "ArrowDown") { event.preventDefault(); enabled[(index + 1) % enabled.length]?.focus(); }
     if (event.key === "ArrowUp") { event.preventDefault(); enabled[(index - 1 + enabled.length) % enabled.length]?.focus(); }
-    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); onClose(); editor.view.focus(); }
+    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); onClose(); restoreFocus(); }
   }
 
   return (

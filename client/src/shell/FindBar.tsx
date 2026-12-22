@@ -99,7 +99,7 @@ export function FindBar({ editor, replace: startWithReplace, onClose }: { editor
           aria-expanded={showReplace} onClick={() => setShowReplace(!showReplace)}>
           <Icon name={showReplace ? "chevronDown" : "chevronRight"} size={14} />
         </button>
-        <input ref={input} aria-label="Find" placeholder="Find in manuscript" value={query} onKeyDown={onKeyDown}
+        <input ref={input} aria-label="Find" placeholder={editor.schema.nodes.appendix ? "Find in manuscript" : "Find in this note"} value={query} onKeyDown={onKeyDown}
           onChange={(event) => setQuery(event.target.value)} />
         <output className="find-count" aria-live="polite">{status}</output>
         <button type="button" className="icon-button" aria-label="Previous match" disabled={!state.count} onClick={() => go(-1)}><Icon name="chevronUp" size={16} /></button>

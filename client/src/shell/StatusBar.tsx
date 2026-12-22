@@ -18,8 +18,10 @@ export function currentSection(editor: Editor, position = editor.state.selection
   return current;
 }
 
-export function StatusBar({ editor, view, onView, zoomBy, onWordCount }: {
+export function StatusBar({ editor, notes, view, onView, zoomBy, onWordCount }: {
   editor: Editor; view: ViewPreferences;
+  /** How many reference notes there are, while they show instead of the manuscript. */
+  notes: number | null;
   onView: (change: Partial<ViewPreferences>) => void; zoomBy: (step: -1 | 1) => void; onWordCount: () => void;
 }) {
   const stats = useEditorState({
@@ -45,6 +47,7 @@ export function StatusBar({ editor, view, onView, zoomBy, onWordCount }: {
 
   return (
     <footer className="status-bar">
+      {notes !== null ? <span>{plural(notes, "reference note")}</span> : <>
       <span className="status-section" title="Current section">{stats.section || "No section"}</span>
       <button type="button" className="status-words" onClick={onWordCount}
         title="Words in the main text, without the abstract, headings, tables, footnotes or appendix. Click for the full count.">
@@ -52,6 +55,7 @@ export function StatusBar({ editor, view, onView, zoomBy, onWordCount }: {
       </button>
       <span>{plural(stats.citations, "citation")}</span>
       <span className="status-optional">{plural(stats.figures, "figure")} · {plural(stats.tables, "table")}</span>
+      </>}
       <span className="status-spacer" />
       <fieldset className="segmented">
         <legend className="visually-hidden">Page layout</legend>

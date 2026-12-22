@@ -19,6 +19,7 @@ import { projectRoute } from "./project.ts";
 import { recoveryRoute } from "./recovery.ts";
 import { commentsRoute } from "./comments.ts";
 import { chatsRoute } from "./chats.ts";
+import { notesRoute } from "./reference-notes.ts";
 import { aiRoute } from "./ai/route.ts";
 import { attachLiveDictation } from "./ai/speech-live.ts";
 import { proofingRoute, stopLanguageTool } from "./languagetool.ts";
@@ -70,6 +71,7 @@ export async function startServer(options: {
     }, defaultWorkspace);
     const handleRecovery = recoveryRoute(() => workspacePath, origin, enqueue);
     const handleComments = commentsRoute(() => workspacePath, origin, enqueue);
+    const handleNotes = notesRoute(() => workspacePath, origin, enqueue);
     const handleChats = chatsRoute(() => workspacePath, origin, enqueue);
     const handleProofing = proofingRoute(origin);
     const handleAI = aiRoute(origin, () => workspacePath, enqueue);
@@ -116,6 +118,10 @@ export async function startServer(options: {
       }
       if (url && url.pathname === "/api/comments") {
         void handleComments(request, response);
+        return;
+      }
+      if (url && url.pathname === "/api/reference-notes") {
+        void handleNotes(request, response);
         return;
       }
       if (url && (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/"))) {

@@ -7,7 +7,7 @@ type Hovered = { element: HTMLElement; top: number; left: number };
 
 /** The top-level block at a height on the page, if the pointer is over the page. */
 function blockAt(editor: Editor, x: number, y: number) {
-  const page = editor.view.dom.closest(".page")?.getBoundingClientRect();
+  const page = editor.view.dom.closest(".page, .note-card")?.getBoundingClientRect();
   if (!page || x < page.left || x > page.right) return null;
   for (const child of editor.view.dom.children) {
     const box = child.getBoundingClientRect();

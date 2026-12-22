@@ -93,7 +93,8 @@ export function SlashMenu({ editor, actions }: { editor: Editor; actions: SlashA
     selector: ({ editor }) => slashMatch(editor),
     equalityFn: (a, b) => a?.from === b?.from && a?.to === b?.to && a?.query === b?.query,
   });
-  const items = match ? filterSlashCommands(match.query) : [];
+  // A reference note has no appendix.
+  const items = match ? filterSlashCommands(match.query).filter(({ title }) => title !== "Appendix" || editor.schema.nodes.appendix) : [];
   // The highlighted item resets whenever the query changes.
   const menuKey = match ? `${match.from}:${match.query}` : "";
   const [selection, setSelection] = useState({ key: "", index: 0 });
