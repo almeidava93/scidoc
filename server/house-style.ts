@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { type DocumentFont, type DocumentStyle, documentFonts, papers } from "../shared/document-style.ts";
+import { type DocumentFont, type DocumentStyle, documentFonts, headingLooks, marginsOf, papers } from "../shared/document-style.ts";
 import type { RunLook } from "./pandoc.ts";
 
 /**
@@ -9,12 +9,17 @@ import type { RunLook } from "./pandoc.ts";
 const fixedColors = { muted: "5F6763", rule: "C9D2CC", orcid: "A6CE39" };
 const hex = (value: string) => value.slice(1).toUpperCase();
 
+function latexMargins(style: DocumentStyle) {
+  const { top, bottom, sides } = marginsOf(style);
+  return top === bottom && top === sides ? [`margin=${top}cm`] : [`top=${top}cm`, `bottom=${bottom}cm`, `hmargin=${sides}cm`];
+}
+
 /** Pandoc variables for the default LaTeX template. */
 export const latexStyleVariables = (style: DocumentStyle) => ({
   documentclass: "article",
   fontsize: `${style.fontSize}pt`,
   papersize: style.paper,
-  geometry: [`margin=${style.margin}cm`],
+  geometry: latexMargins(style),
   linestretch: String(style.lineSpacing),
   colorlinks: true,
   linkcolor: "scidoclink",
@@ -36,21 +41,39 @@ function pdfLatexFonts(style: DocumentStyle) {
   ].join("\n");
 }
 
+const latinModernCaps = ", SmallCapsFont=lmromancaps10-regular, BoldFeatures={SmallCapsFont=lmromancaps10-regular, SmallCapsFeatures={FakeBold=3}}, "
+  + "ItalicFeatures={SmallCapsFont=lmromancaps10-oblique}, BoldItalicFeatures={SmallCapsFont=lmromancaps10-oblique, SmallCapsFeatures={FakeBold=3}}";
+
 const bundledMath = documentFonts.palatino.math;
 
 function openTypeFonts(style: DocumentStyle) {
-  const load = (command: string, font: DocumentFont, scale = "") => {
+  const load = (command: string, font: DocumentFont, scale = "", needs = `${documentFonts[font].tex}-regular.otf`, extra = "") => {
     const { tex } = documentFonts[font];
-    return `  \\IfFontExistsTF{${tex}-regular.otf}{%\n    \\${command}{${tex}}[Extension=.otf, ${scale && `Scale=${scale}, `}`
-      + "UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]}{}";
+    return `  \\IfFontExistsTF{${needs}}{%\n    \\${command}{${tex}}[Extension=.otf, ${scale && `Scale=${scale}, `}`
+      + "UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic" + `${extra}]}{}`;
   };
   const { math } = documentFonts[style.bodyFont];
   return [
     load("setmainfont", style.bodyFont),
     load("setsansfont", style.headingFont, headingScale(style)),
+    // Latin Modern keeps its small caps in separate fonts, without a bold; the other fonts include them.
+    ...(style.headingFont === "latin-modern" && headingLooks(style).some((look) => look.smallCaps)
+      ? [load("setsansfont", style.headingFont, "", "lmromancaps10-regular.otf", latinModernCaps)] : []),
     // Pagella's math font ships with SciDoc, so it stands in for one that can't be fetched offline.
     `  \\IfFontExistsTF{${math}}{\\setmathfont{${math}}}{${math === bundledMath ? "" : `\\IfFontExistsTF{${bundledMath}}{\\setmathfont{${bundledMath}}}{}`}}`,
   ].join("\n");
+}
+
+/** The commands titlesec puts before each heading. Without a size, main headings are a step larger than the text. */
+function latexHeadings(style: DocumentStyle) {
+  return headingLooks(style).map(({ size, bold, italic, smallCaps, align }, index) => {
+    const format = [
+      align === "center" && "\\filcenter", "\\sffamily", bold ? "\\bfseries" : "\\mdseries", italic && "\\itshape", smallCaps && "\\scshape",
+      size ? `\\fontsize{${size}}{${Math.round(size * 12) / 10}}\\selectfont` : index === 0 ? "\\large" : "\\normalsize",
+      index === 0 ? "\\color{scidocaccent}" : "\\color{scidocink}",
+    ].filter(Boolean).join("");
+    return `\\titleformat*{\\${["section", "subsection", "subsubsection"][index]}}{${format}}`;
+  }).join("\n");
 }
 
 /** Preamble additions: fonts for pdfLaTeX and XeTeX/LuaTeX, heading and caption styles, and the title block. */
@@ -68,9 +91,7 @@ ${pdfLatexFonts(style)}
 ${openTypeFonts(style)}
 \fi
 \usepackage{titlesec}
-\titleformat*{\section}{\sffamily\bfseries\large\color{scidocaccent}}
-\titleformat*{\subsection}{\sffamily\bfseries\normalsize\color{scidocink}}
-\titleformat*{\subsubsection}{\sffamily\bfseries\itshape\normalsize\color{scidocink}}
+${latexHeadings(style)}
 \titlespacing*{\section}{0pt}{1.5em plus 0.3em}{0.5em}
 \titlespacing*{\subsection}{0pt}{1.2em plus 0.2em}{0.4em}
 \titlespacing*{\subsubsection}{0pt}{1em plus 0.2em}{0.3em}
@@ -116,6 +137,14 @@ function wordParagraphStyles(style: DocumentStyle) {
   const heading = fonts(documentFonts[style.headingFont].word);
   // Sizes are written for an 11 pt body and grow or shrink with it.
   const scaled = (points: number) => size(points + style.fontSize - 11);
+  const headingStyles = headingLooks(style).map((look, index) => {
+    const level = index + 1;
+    const [before, after] = [[360, 120], [280, 100], [220, 80]][index];
+    return paragraphStyle(`Heading${level}`, `heading ${level}`, { next: "BodyText", link: `Heading${level}Char`,
+      pPr: `<w:keepNext /><w:keepLines /><w:spacing w:before="${before}" w:after="${after}" />${look.align === "center" ? '<w:jc w:val="center" />' : ""}<w:outlineLvl w:val="${index}" />`,
+      rPr: [heading, look.bold && "<w:b /><w:bCs />", look.italic && "<w:i /><w:iCs />", look.smallCaps && "<w:smallCaps />",
+        look.size ? size(look.size) : scaled(index === 0 ? 13 : 11), color(hex(index === 0 ? style.headingColor : style.subheadingColor))].filter(Boolean).join("") });
+  });
   return [
     paragraphStyle("BodyText", "Body Text", { link: "BodyTextChar", pPr: '<w:spacing w:before="0" w:after="160" />' }),
     paragraphStyle("Title", "Title", { next: "BodyText", link: "TitleChar", pPr: '<w:keepNext /><w:spacing w:before="0" w:after="240" />',
@@ -129,12 +158,7 @@ function wordParagraphStyles(style: DocumentStyle) {
       rPr: `${heading}<w:b /><w:bCs /><w:caps />${scaled(8)}${color(hex(style.headingColor))}` }),
     paragraphStyle("Abstract", "Abstract", { next: "BodyText", custom: true,
       pPr: `<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="8" w:color="${fixedColors.rule}" /></w:pBdr><w:spacing w:before="0" w:after="360" />`, rPr: scaled(10) }),
-    paragraphStyle("Heading1", "heading 1", { next: "BodyText", link: "Heading1Char", pPr: '<w:keepNext /><w:keepLines /><w:spacing w:before="360" w:after="120" /><w:outlineLvl w:val="0" />',
-      rPr: `${heading}<w:b /><w:bCs />${scaled(13)}${color(hex(style.headingColor))}` }),
-    paragraphStyle("Heading2", "heading 2", { next: "BodyText", link: "Heading2Char", pPr: '<w:keepNext /><w:keepLines /><w:spacing w:before="280" w:after="100" /><w:outlineLvl w:val="1" />',
-      rPr: `${heading}<w:b /><w:bCs />${scaled(11)}${color(hex(style.subheadingColor))}` }),
-    paragraphStyle("Heading3", "heading 3", { next: "BodyText", link: "Heading3Char", pPr: '<w:keepNext /><w:keepLines /><w:spacing w:before="220" w:after="80" /><w:outlineLvl w:val="2" />',
-      rPr: `${heading}<w:b /><w:bCs /><w:i /><w:iCs />${scaled(11)}${color(hex(style.subheadingColor))}` }),
+    ...headingStyles,
     paragraphStyle("Caption", "caption", { link: "CaptionChar", pPr: '<w:spacing w:before="80" w:after="200" />', rPr: `${scaled(9)}${color(hex(style.subheadingColor))}` }),
     // A table's caption sits above it and stays on its page; a figure's sits below the image.
     paragraphStyle("TableCaption", "Table Caption", { basedOn: "Caption", custom: true, pPr: '<w:keepNext /><w:spacing w:before="240" w:after="80" />' }),
@@ -188,10 +212,10 @@ export function wordPageSetup(docx: Uint8Array, style: DocumentStyle) {
   const members = unzipSync(docx);
   const twips = (millimetres: number) => Math.round(millimetres / 25.4 * 1440);
   const { width, height } = papers[style.paper];
-  const margin = twips(style.margin * 10);
-  const sides = ["top", "right", "bottom", "left"].map((side) => `w:${side}="${margin}"`).join(" ");
-  // The header and footer sit halfway into the margin.
-  const page = `<w:pgSz w:w="${twips(width)}" w:h="${twips(height)}" /><w:pgMar ${sides} w:header="${Math.round(margin / 2)}" w:footer="${Math.round(margin / 2)}" w:gutter="0" />`;
+  const margins = marginsOf(style);
+  const [top, bottom, sides] = [margins.top, margins.bottom, margins.sides].map((margin) => twips(margin * 10));
+  // The header and footer sit halfway into the margins.
+  const page = `<w:pgSz w:w="${twips(width)}" w:h="${twips(height)}" /><w:pgMar w:top="${top}" w:right="${sides}" w:bottom="${bottom}" w:left="${sides}" w:header="${Math.round(top / 2)}" w:footer="${Math.round(bottom / 2)}" w:gutter="0" />`;
   const xml = strFromU8(members["word/document.xml"]).replace(/<w:pg(?:Sz|Mar)\b[^>]*\/>/gu, "");
   if (!xml.includes("</w:sectPr>")) throw new Error("Pandoc's Word reference document has no page setup.");
   members["word/document.xml"] = strToU8(xml.replace("</w:sectPr>", `${page}</w:sectPr>`));

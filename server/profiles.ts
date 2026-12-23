@@ -3,7 +3,9 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { unzipSync } from "fflate";
-import { loadProfiles, profileFile, profileSetSchema } from "./workspace-files.ts";
+import { inspectStyleFiles, packStyleFiles, readStyleFiles } from "./latex-style.ts";
+import { keepsDefault, loadProfiles, profileFile, profileFileTypes as fileTypes, profileSetSchema } from "./workspace-files.ts";
+import type { LatexStyleKit } from "../shared/latex-style.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
 export function profilesRoute(workspace: string, origin: string, enqueue: ReturnType<typeof createWriteQueue>) {
@@ -19,20 +21,21 @@ export function profilesRoute(workspace: string, origin: string, enqueue: Return
         const set = await loadProfiles(workspace);
         return send(response, 200, set, etag(set));
       }
-      if (request.method !== "PUT") return send(response, 405, { error: "Use GET or PUT for journal profiles." });
-      if (request.headers.origin && request.headers.origin !== origin) return send(response, 403, { error: "Open SciDoc locally to edit profiles." });
-      if (!request.headers["if-match"]) return send(response, 428, { error: "Reload journal profiles before saving." });
+      if (request.method !== "PUT") return send(response, 405, { error: "Use GET or PUT for styles." });
+      if (request.headers.origin && request.headers.origin !== origin) return send(response, 403, { error: "Open SciDoc locally to edit styles." });
+      if (!request.headers["if-match"]) return send(response, 428, { error: "Reload the styles before saving." });
       const chunks: Buffer[] = [];
       let bytes = 0;
       for await (const chunk of request.iterator({ destroyOnReturn: false })) {
         bytes += chunk.length;
         if (bytes > 256_000) {
           request.resume();
-          return send(response, 413, { error: "Journal profiles exceed the size limit." });
+          return send(response, 413, { error: "The styles exceed the size limit." });
         }
         chunks.push(chunk);
       }
       const set = profileSetSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      if (!keepsDefault(set)) return send(response, 422, { error: "The default style can't be changed. Create a new style instead." });
       for (const profile of set.profiles) {
         for (const [field, types] of Object.entries(fileTypes)) {
           const path = profile.settings[field as keyof typeof fileTypes];
@@ -41,7 +44,7 @@ export function profilesRoute(workspace: string, origin: string, enqueue: Return
       }
       await enqueue(async () => {
         const current = await loadProfiles(workspace);
-        if (request.headers["if-match"] !== etag(current)) return send(response, 412, { error: "Journal profiles changed in another window. Reload before saving." });
+        if (request.headers["if-match"] !== etag(current)) return send(response, 412, { error: "The styles changed in another window. Close and reopen Styles, then try again." });
         const staged = `${path}.${randomUUID()}.tmp`;
         try {
           await writeFile(staged, `${JSON.stringify(set, null, 2)}\n`, { flag: "wx" });
@@ -50,16 +53,10 @@ export function profilesRoute(workspace: string, origin: string, enqueue: Return
         send(response, 200, set, etag(set));
       });
     } catch (reason) {
-      send(response, 422, { error: reason instanceof Error ? reason.message : "Could not save journal profiles." });
+      send(response, 422, { error: reason instanceof Error ? reason.message : "Could not save the style." });
     }
   };
 }
-
-const fileTypes = {
-  wordReference: [".docx"],
-  latexTemplate: [".tex", ".latex"],
-  cslFile: [".csl"],
-} as const;
 
 export async function profileFileRoute(request: IncomingMessage, response: ServerResponse, workspace: string, origin: string, url: URL) {
   function error(status: number, message: string) {
@@ -69,7 +66,7 @@ export async function profileFileRoute(request: IncomingMessage, response: Serve
   if (request.method !== "POST") return error(405, "Use POST to upload a profile file.");
   if (request.headers.origin && request.headers.origin !== origin) return error(403, "Open SciDoc locally to upload profile files.");
   const field = url.searchParams.get("field") ?? "";
-  if (!Object.hasOwn(fileTypes, field)) return error(400, "Choose a Word reference, LaTeX template, or CSL file.");
+  if (!Object.hasOwn(fileTypes, field)) return error(400, "Choose a Word reference, LaTeX template, CSL file, or LaTeX style files.");
   const extension = extname(url.searchParams.get("name") ?? "").toLowerCase();
   if (!(fileTypes[field as keyof typeof fileTypes] as readonly string[]).includes(extension)) return error(400, "Choose a supported file type for this profile setting.");
   try {
@@ -83,7 +80,8 @@ export async function profileFileRoute(request: IncomingMessage, response: Serve
       }
       chunks.push(chunk);
     }
-    const contents = Buffer.concat(chunks);
+    let contents = Buffer.concat(chunks);
+    let kit: LatexStyleKit | undefined;
     if (!contents.length) return error(422, "The profile file is empty.");
     if (field === "wordReference") {
       let entries: Record<string, Uint8Array>;
@@ -98,6 +96,10 @@ export async function profileFileRoute(request: IncomingMessage, response: Serve
         } });
       } catch { return error(422, "The Word reference is not a valid DOCX file or exceeds 50 MiB when expanded."); }
       if (!entries["[Content_Types].xml"] || !entries["word/document.xml"]) return error(422, "The Word reference is missing DOCX document files.");
+    } else if (field === "latexStyle") {
+      const files = readStyleFiles(contents);
+      kit = inspectStyleFiles(files);
+      contents = Buffer.from(packStyleFiles(files));
     } else {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(contents);
       if (field === "latexTemplate" && !text.includes("$body$")) return error(422, "The LaTeX template must contain $body$.");
@@ -109,7 +111,7 @@ export async function profileFileRoute(request: IncomingMessage, response: Serve
     await mkdir(join(workspace, "profile-assets"), { recursive: true });
     await writeFile(join(workspace, path), contents, { flag: "wx" });
     response.writeHead(201, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
-      .end(JSON.stringify({ path }));
+      .end(JSON.stringify({ path, ...(kit && { kit }) }));
   } catch (reason) {
     error(422, reason instanceof Error ? reason.message : "Could not upload the profile file.");
   }

@@ -87,7 +87,7 @@ test("saves and reopens a verified project without overwriting the old workspace
     expect(uploaded.ok()).toBe(true);
     const profile = await api.get("/api/profiles");
     const set = await profile.json();
-    set.profiles[0].settings.cslFile = (await uploaded.json()).path;
+    set.profiles.push({ id: "journal", name: "Journal", settings: { cslFile: (await uploaded.json()).path } });
     expect((await api.put("/api/profiles", { headers: { "If-Match": profile.headers().etag }, data: set })).ok()).toBe(true);
     const saved = await api.get("/api/manuscript");
     expect((await api.post("/api/versions?name=First", { headers: { "If-Match": saved.headers().etag } })).ok()).toBe(true);
@@ -123,7 +123,7 @@ test("saves and reopens a verified project without overwriting the old workspace
     expect((await (await api.get("/api/manuscript")).json()).metadata.title).toBe("Portable paper");
     expect((await (await api.get("/api/versions")).json()).versions).toHaveLength(1);
     const reopenedProfiles = await (await api.get("/api/profiles")).json();
-    expect(reopenedProfiles.profiles[0].settings.cslFile).toBe(set.profiles[0].settings.cslFile);
+    expect(reopenedProfiles.profiles[1].settings.cslFile).toBe(set.profiles[1].settings.cslFile);
     expect(JSON.parse(await readFile(join(root, "workspace", "manuscript.json"), "utf8")).metadata.title).toBe("Working copy");
     const repeat = await api.post("/api/project?save=1");
     expect(repeat.ok()).toBe(true);

@@ -108,7 +108,7 @@ async function installFolder(label: string, archive: FolderArchive, folder: stri
 
 /**
  * Tectonic fetches TeX packages the first time a document needs them. Exporting a sample manuscript
- * that uses every feature, in each built-in style, fetches them now, so PDF export also works offline.
+ * that uses every feature, in each built-in style and with small-caps headings, fetches them now, so PDF export also works offline.
  * The sample is redone when Tectonic or the styles change.
  */
 async function warmTectonic() {
@@ -130,7 +130,10 @@ async function warmTectonic() {
     await mkdir(join(workspace, "figures"));
     await copyFile(new URL("../fixtures/export/figures/calibration.png", import.meta.url), join(workspace, "figures", "calibration.png"));
     await writeFile(join(workspace, "manuscript.json"), JSON.stringify(sampleManuscript()));
-    for (const { id, style } of [{ id: "standard", style: undefined }, ...stylePresets]) {
+    // Latin Modern's small caps are fonts of their own, upright and slanted.
+    const look = { bold: true, italic: false, smallCaps: true, align: "center" };
+    const smallCaps = { ...stylePresets.find(({ id }) => id === "classic")?.style, headings: [look, { ...look, italic: true }, { ...look, bold: false }] };
+    for (const { id, style } of [{ id: "standard", style: undefined }, ...stylePresets, { id: "small-caps", style: smallCaps }]) {
       await writeFile(join(workspace, "export-profile.json"), JSON.stringify({ style }));
       const staging = join(workspace, `export-${id}`);
       await mkdir(staging);

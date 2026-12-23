@@ -9,7 +9,7 @@ import { type AISuggestion, acceptAISuggestion, aiSuggestionsKey, ignoreAISugges
 import { type AIReplies, type PendingThread, ThreadCard } from "./CommentsUI.tsx";
 import { anchorPositions } from "./comments.ts";
 import { Icon } from "./Icon.tsx";
-import { type DocumentStyle, papers } from "../../../shared/document-style.ts";
+import { type DocumentStyle, marginsOf, papers } from "../../../shared/document-style.ts";
 import { cardGap, stackCards } from "./margin.ts";
 import type { MarginKind, ViewPreferences } from "./preferences.ts";
 
@@ -21,7 +21,7 @@ export function pageBesideMargin(pageless: boolean, style?: DocumentStyle) {
   if (!style) return pageless ? 800 : 704;
   const paper = papers[style.paper].width * 96 / 25.4;
   // Without a page, only the lines keep the paper's width, with 32px on each side.
-  return Math.round(pageless ? paper - 2 * style.margin * 96 / 2.54 + 64 : paper);
+  return Math.round(pageless ? paper - 2 * marginsOf(style).sides * 96 / 2.54 + 64 : paper);
 }
 
 /** Whether the canvas has room for the margin beside a page this wide. */

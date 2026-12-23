@@ -17,7 +17,7 @@ There is no macOS download yet. Automatic updates are disabled in betas, so inst
 - **AI chat.** Connect Anthropic, OpenAI, Google Gemini, any OpenAI-compatible endpoint or a local Ollama model. The chat reads the manuscript with tools and proposes edits, additions and title or abstract changes as suggestions you accept or ignore. Ask `@ai` in a comment, dictate with a local Whisper model or a provider, and see what each request costs.
 - **Spelling and grammar.** LanguageTool for about 30 languages and Harper for English, both running locally.
 - **Versions.** Save named versions with Git and compare any two side by side, down to the word, the authors and the reference library.
-- **Export.** Word with live fields, a LaTeX ZIP with BibLaTeX or natbib, and PDF through the bundled Pandoc and Tectonic. Journal profiles hold a reference DOCX, a LaTeX template and a citation style.
+- **Export.** Word with live fields, a LaTeX ZIP with BibLaTeX or natbib, and PDF through the bundled Pandoc and Tectonic. Named styles set the look, or use a journal's own LaTeX files, a reference DOCX, a LaTeX template and a citation style.
 - **Projects.** A portable `.scidoc` file holds the manuscript, figures, references and history. A live draft lets two windows edit together.
 
 The [user guide](docs/user-guide.md) explains each feature in detail.

@@ -66,7 +66,7 @@ async function packageProject(workspace: string) {
         if (!path) continue;
         const local = await profileFile(workspace, path, profileFileTypes[field]);
         const logical = relative(root, await realpath(local)).split(sep).join("/");
-        if (!validPath(logical) || logical.startsWith("../") || logical === "..") throw new Error("Move journal profile files into the workspace before packaging.");
+        if (!validPath(logical) || logical.startsWith("../") || logical === "..") throw new Error("Move the files that styles use into the workspace before packaging.");
         const archivePath = `workspace/${logical}`;
         if (!files.has(archivePath)) await add(archivePath, await readFile(local));
       }
@@ -116,9 +116,9 @@ async function packageProject(workspace: string) {
   const entries = [...files].map(([path, data]) => ({ path, size: data.length, sha256: digest(data) }))
     .sort((a, b) => a.path.localeCompare(b.path));
   // Older builds refuse what they can't read, so a project is marked with the oldest version that holds it:
-  // 2 for reference notes, 3 for a document style.
+  // 2 for reference notes, 3 for a document style, 4 for a journal's LaTeX style.
   const { profiles } = await loadProfiles(workspace);
-  const version = profiles.some((profile) => profile.settings.style) ? 3 : hasNotes ? 2 : 1;
+  const version = profiles.some((profile) => profile.settings.latexStyle) ? 4 : profiles.some((profile) => profile.settings.style) ? 3 : hasNotes ? 2 : 1;
   const archive = Object.fromEntries([["manifest.json", strToU8(`${JSON.stringify({ format: "scidoc-project", version, entries }, null, 2)}\n`)], ...files]);
   return zipSync(archive, { level: 6 });
 }
