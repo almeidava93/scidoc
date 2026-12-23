@@ -11,7 +11,7 @@ import { preprintRoute } from "./preprints.ts";
 import { doiRoute } from "./doi.ts";
 import { webpageRoute } from "./webpage.ts";
 import { reportRoute } from "./report.ts";
-import { exportRoute } from "./export.ts";
+import { exportRoute, latexStyleRoute } from "./export.ts";
 import { attachCollaboration } from "./collaboration.ts";
 import { versionsRoute } from "./versions.ts";
 import { figuresRoute } from "./figures.ts";
@@ -56,6 +56,7 @@ export async function startServer(options: {
     await mkdir(workspacePath, { recursive: true });
     const enqueue = createWriteQueue();
     let handleExport = exportRoute(workspacePath, origin);
+    let handleLatexStyle = latexStyleRoute(workspacePath, origin);
 
     const collaboration = attachCollaboration(server, workspacePath, origin, authorized);
     let handleManuscript = manuscriptRoute(workspacePath, enqueue, collaboration.generation);
@@ -69,6 +70,7 @@ export async function startServer(options: {
       handleVersions = versionsRoute(path, origin, enqueue, collaboration.rotate);
       handleProfiles = profilesRoute(path, origin, enqueue);
       handleExport = exportRoute(path, origin);
+      handleLatexStyle = latexStyleRoute(path, origin);
     }, defaultWorkspace);
     const handleRecovery = recoveryRoute(() => workspacePath, origin, enqueue);
     const handleComments = commentsRoute(() => workspacePath, origin, enqueue);
@@ -111,6 +113,10 @@ export async function startServer(options: {
       }
       if (url && url.pathname === "/api/profiles/file") {
         void profileFileRoute(request, response, workspacePath, origin, url);
+        return;
+      }
+      if (url && url.pathname === "/api/profiles/latex-style") {
+        void handleLatexStyle(request, response, url);
         return;
       }
       if (url && url.pathname === "/api/project") {

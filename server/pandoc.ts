@@ -5,6 +5,7 @@ import { type CitationItem, manuscriptDocument, type ManuscriptSnapshot, numberA
 import { collectTargets, targetAnchor } from "../shared/structure.ts";
 import { columnShares } from "../shared/tables.ts";
 import type { DocumentStyle } from "../shared/document-style.ts";
+import type { LatexStyleSettings } from "../shared/latex-style.ts";
 import { latexStylePreamble, latexStyleVariables } from "./house-style.ts";
 
 type PandocNode = { t: string; c?: unknown };
@@ -28,6 +29,45 @@ function columnWidths(table: ManuscriptNode) {
   const shares = columnShares(table);
   const { width } = TableMap.get(table);
   return shares.length === width ? shares : Array.from({ length: width }, () => 1 / width);
+}
+
+/** Lets lines break after a slash, as in Country/Region, which TeX otherwise keeps whole. */
+function breakAtSlashes(nodes: PandocNode[]): PandocNode[] {
+  return nodes.flatMap((each) => {
+    if (each.t === "Str" && typeof each.c === "string") return each.c.split(/(?<=\/)(?=[^/])/u).flatMap((part, index) => index ? [{ t: "RawInline", c: ["latex", "\\allowbreak{}"] }, { t: "Str", c: part }] : [{ t: "Str", c: part }]);
+    return ["Strong", "Emph", "Underline"].includes(each.t) ? [{ ...each, c: breakAtSlashes(each.c as PandocNode[]) }] : [each];
+  });
+}
+
+/** The same shares, with each column at least as wide as its longest word when `characters` fit across the table. */
+function fittingWidths(table: ManuscriptNode, characters: number) {
+  const shares = columnWidths(table);
+  const map = TableMap.get(table);
+  const least = shares.map((_, column) => {
+    let longest = 0;
+    for (let row = 0; row < map.height; row++) {
+      const position = map.map[row * map.width + column];
+      const cell = map.findCell(position);
+      if (cell.right - cell.left > 1) continue;
+      for (const word of (table.nodeAt(position)?.textBetween(0, table.nodeAt(position)?.content.size ?? 0, " ") ?? "").split(/[\s/-]+/u)) longest = Math.max(longest, word.length);
+    }
+    // A longer one, such as a web address, would take the other columns' room.
+    return Math.min(longest, 20) * 1.15 / characters;
+  });
+  // Without room for all of them, each column falls short by the same part.
+  const needed = least.reduce((sum, each) => sum + each, 0);
+  if (needed >= 1) return least.map((each) => each / needed);
+  // Widen the columns that are too narrow, and take that from the others, until none is too narrow.
+  const fixed = new Set<number>();
+  let widths = shares;
+  for (;;) {
+    const narrow = widths.findIndex((width, column) => !fixed.has(column) && width < least[column]);
+    if (narrow < 0) return widths;
+    fixed.add(narrow);
+    const taken = [...fixed].reduce((sum, column) => sum + least[column], 0);
+    const others = shares.reduce((sum, share, column) => fixed.has(column) ? sum : sum + share, 0);
+    widths = shares.map((share, column) => fixed.has(column) ? least[column] : share / others * (1 - taken));
+  }
 }
 
 /** Where the LaTeX bundle prints its bibliography when the manuscript has an appendix. */
@@ -74,7 +114,9 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
   /** The document style, for LaTeX when the profile has no template of its own. */
   style?: DocumentStyle,
   /** Pandoc's citeproc renders the references; otherwise BibLaTeX or natbib print them from references.bib. */
-  citeproc = true) {
+  citeproc = true,
+  /** A journal's own LaTeX style, which numbers and sets everything itself. */
+  journal?: LatexStyleSettings) {
   const document = manuscriptDocument(snapshot.document);
   /** Word character styles used by coloured, resized, or highlighted text. */
   const runStyles = new Map<string, RunLook>();
@@ -106,6 +148,8 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     if (child.type.name === "crossReference") {
       const target = targets.get(child.attrs.targetId);
       if (!target) throw new Error(`Restore the cross-reference target "${child.attrs.targetId}" or remove the link before exporting.`);
+      // The style numbers sections, figures, tables, and equations its own way, such as Section II.
+      if (journal) return [raw(`\\hyperref[${targetAnchor(target.id)}]{${target.label.slice(0, -target.number.length - 1)}~\\ref*{${targetAnchor(target.id)}}}`)];
       return [node("Link", [attr(), text(target.label), [`#${numberCaptions ? wordAnchor(target.id) : targetAnchor(target.id)}`, ""]])];
     }
     if (child.type.name === "hardBreak") return [node("LineBreak")];
@@ -172,7 +216,8 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     if (cells.some((cell) => mapChildren(cell, (paragraph) => paragraph.type.name !== "paragraph").some(Boolean))) return null;
     tablesInLatex = true;
 
-    const widths = columnWidths(child);
+    const large = /\b1([12])pt\b/u.exec(`${journal?.options} ${journal?.classOptions}`)?.[1];
+    const widths = journal ? fittingWidths(child, journal.twoColumn ? 45 : large === "2" ? 50 : large ? 60 : 72) : columnWidths(child);
     const free = `\\linewidth - ${2 * map.width}\\tabcolsep - ${map.width + 1}\\arrayrulewidth`;
     // A column, or merged columns, as a ragged-right paragraph column of their share of the text width.
     const columnSpec = (first: number, span: number) => {
@@ -194,11 +239,12 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
         // A cell merged down from an earlier row leaves this row's place empty.
         if (cell && rect.top === index) {
           body = mapChildren(cell, (paragraph) => inlines(paragraph)).flatMap((part, at) => at ? [raw("\\newline "), ...part] : part);
+          if (journal) body = breakAtSlashes(body);
           if (cell.type.name === "tableHeader" || index < header) body = [raw("\\bfseries "), ...body];
           if (rect.bottom - rect.top > 1) body = [raw(`\\multirow{${rect.bottom - rect.top}}{=}{`), ...body, raw("}")];
         }
         if (span > 1) {
-          content.push(raw(`\\multicolumn{${span}}{${column === 0 ? "|" : ""}${columnSpec(column, span)}|}{`), ...body, raw("}"));
+          content.push(raw(journal ? `\\multicolumn{${span}}{${columnSpec(column, span)}}{` : `\\multicolumn{${span}}{${column === 0 ? "|" : ""}${columnSpec(column, span)}|}{`), ...body, raw("}"));
         } else content.push(...body);
         column += span;
       }
@@ -218,9 +264,10 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
       }
       // A document style shades header rows; a journal's template may not load what that needs.
       const shade = index < header ? [raw("\\ifdefined\\scidoctableheader\\scidoctableheader\\fi ")] : [];
-      return [...shade, ...content, raw(` \\tabularnewline ${rule}\n`)];
+      return [...shade, ...content, raw(` \\tabularnewline${journal ? "" : ` ${rule}`}\n`)];
     }
 
+    if (journal) return journalTable(child, anchor, header, widths, row);
     const headerRows = Array.from({ length: header }, (_, index) => row(index)).flat();
     const bodyRows = Array.from({ length: map.height - header }, (_, index) => row(index + header)).flat();
     const spec = `|${widths.map((_, column) => columnSpec(column, 1)).join("|")}|`;
@@ -237,6 +284,53 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     ]);
   }
 
+  /** A table as conference styles expect: a float with their caption, and rules only above, below, and under the header. */
+  function journalTable(child: ManuscriptNode, anchor: string, header: number, shares: number[], row: (index: number) => PandocNode[]) {
+    const { width, height } = TableMap.get(child);
+    const free = `\\linewidth - ${2 * width}\\tabcolsep`;
+    const spec = shares.map((share) => `>{\\raggedright\\arraybackslash}p{(${free}) * \\real{${share.toFixed(4)}}}`).join("");
+    const rows = (first: number, last: number) => Array.from({ length: last - first }, (_, index) => row(first + index)).flat();
+    const title = [...text(String(child.attrs.caption ?? "")), raw(`}${anchor ? `\\label{${anchor}}` : ""}`)];
+    // About how many lines each row takes when `characters` fit across the table, for tables that no page can hold.
+    const lines = (characters: number) => {
+      const map = TableMap.get(child);
+      return Array.from({ length: height }, (_, index) => Math.max(1, ...Array.from({ length: width }, (_, column) => {
+        const position = map.map[index * width + column];
+        const cell = map.findCell(position);
+        const found = child.nodeAt(position);
+        if (!found || cell.top !== index || cell.left !== column || cell.bottom - cell.top > 1) return 1;
+        const share = shares.slice(cell.left, cell.right).reduce((sum, each) => sum + each, 0);
+        return mapChildren(found, (part) => Math.max(1, Math.ceil(part.textContent.length * 1.15 / (characters * share)))).reduce((sum, each) => sum + each, 0);
+      })));
+    };
+    const total = (counts: number[]) => counts.reduce((sum, each) => sum + each, 0);
+    const pageLines = 38;
+    if (journal?.twoColumn && total(lines(45)) > pageLines / 2) {
+      // Too tall for a column, so it spans both. One too tall for the page continues in another float: rows never get lost.
+      const counts = lines(100);
+      const parts: number[][] = [];
+      let left = 0;
+      for (let index = header; index < height; index++) {
+        if (!parts.length || counts[index] > left) { parts.push([]); left = pageLines - total(counts.slice(0, header)); }
+        parts[parts.length - 1].push(index);
+        left -= counts[index];
+      }
+      return node("Plain", parts.flatMap((part, index) => [
+        raw(`${index ? "\n\\addtocounter{table}{-1}\n" : ""}\\begin{table*}[tp]\n\\caption{`), ...(index ? [raw("(continued)}")] : title), raw(`\n\\centering\n\\begin{tabular}{${spec}}\n\\toprule\n`),
+        ...rows(0, header), ...(header ? [raw("\\midrule\n")] : []), ...part.flatMap((each) => row(each)), raw("\\bottomrule\n\\end{tabular}\n\\end{table*}"),
+      ]));
+    }
+    // Only a longtable continues on the next page, and it needs a single column.
+    if (!journal?.twoColumn && total(lines(85)) > pageLines) return node("Plain", [
+      raw(`\\setlength{\\LTcapwidth}{\\linewidth}\n\\begin{longtable}{${spec}}\n\\caption{`), ...title, raw("\\tabularnewline\n\\toprule\n"), ...rows(0, header), raw(`${header ? "\\midrule\n" : ""}\\endfirsthead\n\\toprule\n`),
+      ...rows(0, header), raw(`${header ? "\\midrule\n" : ""}\\endhead\n\\bottomrule\n\\endlastfoot\n`), ...rows(header, height), raw("\\end{longtable}"),
+    ]);
+    return node("Plain", [
+      raw("\\begin{table}[htbp]\n\\caption{"), ...title, raw(`\n\\centering\n\\begin{tabular}{${spec}}\n\\toprule\n`),
+      ...rows(0, header), ...(header ? [raw("\\midrule\n")] : []), ...rows(header, height), raw("\\bottomrule\n\\end{tabular}\n\\end{table}"),
+    ]);
+  }
+
   function block(child: ManuscriptNode): PandocNode {
     const { id } = child.attrs;
     const target = targets.get(id);
@@ -246,7 +340,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
       case "paragraph": return node("Para", inlines(child));
       case "heading": return node("Header", [
         child.attrs.level, attr(anchor),
-        [...(target ? text(`${target.number} `) : []), ...inlines(child)],
+        [...(target && !journal ? text(`${target.number} `) : []), ...inlines(child)],
       ]);
       case "blockquote": return node("BlockQuote", mapChildren(child, block));
       case "bulletList": return node("BulletList", mapChildren(child, (item) => mapChildren(item, block)));
@@ -255,7 +349,9 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
       ]);
       case "horizontalRule": return node("HorizontalRule");
       case "codeBlock": return node("CodeBlock", [["", child.attrs.language ? [child.attrs.language] : [], []], child.textContent]);
-      case "equation": return node("Div", [attr(anchor), [
+      case "equation": if (journal && target) return appendixCounter(child, target,
+        rawBlock(`\\begin{equation}\\label{${anchor}}\n${child.textContent.trim()}\n\\end{equation}`));
+        return node("Div", [attr(anchor), [
         ...(target ? [node("Para", text(target.label))] : []),
         node("Para", [node("Math", [node("DisplayMath"), child.textContent])]),
       ]]);
@@ -294,16 +390,64 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
 
   /** The references, then the appendix on a new page under its own unnumbered heading. */
   function appendixStart(child: ManuscriptNode): PandocNode[] {
-    let cites = false;
-    document.descendants((node) => { cites ||= node.type.name === "citation"; return !cites; });
+    const cites = citesAnything();
+    // IEEE's class titles each section "Appendix A" itself, after \appendices. Its \appendix is for one without a title.
+    const ieee = journal?.frontMatter === "ieee" && mapChildren(document, (each) => each.type.name === "heading" && each.attrs.level === 1).slice(mapChildren(document, (each) => each).indexOf(child)).some(Boolean);
+    const plainTitle = /^append(?:ix|ices)$/iu.test(String(child.attrs.title).trim());
     return [
       // Citeproc fills the refs div but titles only a bibliography at the end, so this one gets its heading here.
       // The LaTeX bundle moves \printbibliography or \bibliography, which carry their own title, to the marker.
       ...(citeproc && cites ? [node("Header", [1, ["scidoc-references", ["unnumbered"], []], text(referencesTitle)])] : []),
       citeproc ? node("Div", [["refs", [], []], []]) : rawBlock(latexBibliographyMarker),
       format === "docx" ? node("RawBlock", ["openxml", '<w:p><w:r><w:br w:type="page" /></w:r></w:p>']) : rawBlock("\\clearpage"),
-      node("Header", [1, ["scidoc-appendix", ["unnumbered"], []], text(child.attrs.title)]),
+      ...(ieee && plainTitle ? [] : [node("Header", [1, ["scidoc-appendix", ["unnumbered"], []], text(child.attrs.title)])]),
+      ...(journal ? [rawBlock(ieee ? "\\appendices" : "\\appendix")] : []),
     ];
+  }
+
+  function citesAnything() {
+    let cites = false;
+    document.descendants((node) => { cites ||= node.type.name === "citation"; return !cites; });
+    return cites;
+  }
+
+  /** The title, authors, and abstract in the commands the style defines. The style decides what to show, such as hiding authors for review. */
+  function journalFrontMatter(kind: LatexStyleSettings["frontMatter"]): PandocNode[] {
+    const line = (...content: PandocNode[]) => node("Plain", content);
+    const joined = (parts: PandocNode[][], separator: string) => parts.flatMap((part, index) => index ? [raw(separator), ...part] : part);
+    const titleLine = line(raw("\\title{"), ...text(title || "Untitled"), raw("}"));
+    const abstractLines = abstractBlocks.length ? [rawBlock("\\begin{abstract}"), ...abstractBlocks, rawBlock("\\end{abstract}")] : [];
+    const places = [...affiliations];
+    const numbers = (author: (typeof authors)[number]) => affiliationMarks(author, affiliations);
+    if (kind === "elsevier") return [
+      rawBlock("\\begin{frontmatter}"), titleLine,
+      ...authors.flatMap((author) => [line(raw(`\\author${numbers(author) ? `[${numbers(author)}]` : ""}{`), ...nameOf(author), raw(`${author.corresponding ? "\\corref{cor}" : ""}}`)),
+        ...(author.email && (author.corresponding || !corresponding.length) ? [line(raw("\\ead{"), ...text(author.email), raw("}"))] : [])]),
+      ...(corresponding.length ? [rawBlock("\\cortext[cor]{Corresponding author}")] : []),
+      ...places.map(([name, number]) => line(raw(`\\address[${number}]{`), ...text(name), raw("}"))),
+      ...abstractLines, rawBlock("\\end{frontmatter}\n\\suppressfloats[t]"),
+    ];
+    let byline: PandocNode[];
+    if (kind === "springer") {
+      byline = [line(raw("\\author{"), ...joined(authors.map((author) => [...nameOf(author), ...(numbers(author) ? [raw(`\\inst{${numbers(author)}}`)] : [])]), " \\and "), raw("}")),
+        line(raw("\\institute{"), ...joined(places.map(([name]) => text(name)), " \\and "), raw("}"))];
+    } else if (kind === "ieee") {
+      const marks = (author: (typeof authors)[number]) => numbers(author).split(",").filter(Boolean).map((number) => `\\IEEEauthorrefmark{${number}}`).join("");
+      // The names and places sit in boxes as wide as the page's text, so that long lists wrap.
+      byline = [line(raw("\\author{\\IEEEauthorblockN{\\parbox{\\linewidth}{\\centering "), ...joined(authors.map((author) => [raw("\\mbox{"), ...nameOf(author), ...(places.length > 1 ? [raw(marks(author))] : []), raw("}")]), ", "), raw("}}"),
+        ...(places.length || corresponding.length ? [raw("\\IEEEauthorblockA{\\parbox{\\linewidth}{\\centering "), ...joined([...places.map(([name, number]) => [...(places.length > 1 ? [raw(`\\IEEEauthorrefmark{${number}}`)] : []), ...text(name)]),
+          ...corresponding.filter(({ email }) => email).map(({ email }) => text(email ?? ""))], "\\\\"), raw("}}")] : []), raw("}"))];
+    } else {
+      const many = places.length > 1 || corresponding.length > 0;
+      // Styles set the authors in a table, which doesn't wrap. A box as wide as the text does.
+      byline = [line(raw("\\author{\\parbox[t]{\\linewidth}{\\centering "), ...joined([
+        joined(authors.map((author) => [raw("\\mbox{"), ...nameOf(author), ...(many && marksOf(author) ? [raw(`\\textsuperscript{${marksOf(author)}}`)] : []), raw("}")]), "\\quad "),
+        ...places.map(([name, number]) => [raw(`\\normalfont${many ? `\\textsuperscript{${number}}` : " "}`), ...text(name)]),
+        ...corresponding.filter(({ email }) => email).map(({ email }) => [raw("\\normalfont\\textsuperscript{*}\\texttt{"), ...text(email ?? ""), raw("}")]),
+      ], "\\\\\n"), raw("}}"))];
+    }
+    // A figure may float to the top of a later page, but not above the title.
+    return [titleLine, ...(authors.length ? byline : []), rawBlock("\\date{}\n\\maketitle\n\\suppressfloats[t]"), ...abstractLines];
   }
 
   const blocks = mapChildren(document, (child) => child.type.name === "appendix" ? appendixStart(child) : [block(child)]).flat();
@@ -340,7 +484,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     return [...(index ? [node("Str", ","), node("Space")] : []), ...nameOf(author), ...(marks ? [node("Superscript", [node("Str", marks)])] : [])];
   });
   // A document style sets its own journal-style title block at the start of the document.
-  const latexStyle = format === "latex" ? style : undefined;
+  const latexStyle = format === "latex" && !journal ? style : undefined;
   const titleBlock = latexStyle ? [
     ...(title ? [node("Plain", [raw("\\scidoctitle{"), ...text(title), raw("}")])] : []),
     ...(authors.length ? [rawBlock("\\begin{scidocauthors}"), node("Plain", authors.flatMap((author, index) => {
@@ -359,6 +503,7 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
     ] : []),
     ...(abstractBlocks.length ? [rawBlock("\\begin{scidocabstract}"), ...abstractBlocks, rawBlock("\\end{scidocabstract}")] : []),
   ] : [];
+  const journalFront = journal ? journalFrontMatter(journal.frontMatter) : [];
   const metaString = (value: string) => node("MetaString", value);
   const styleVariables = latexStyle ? Object.fromEntries(Object.entries(latexStyleVariables(latexStyle)).map(([key, value]) => [key,
     typeof value === "boolean" ? node("MetaBool", value) : Array.isArray(value) ? node("MetaList", value.map(metaString)) : metaString(value)])) : {};
@@ -367,11 +512,11 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
   const meta = {
     ...styleVariables,
     // With the styled title block, title and authors only label the PDF.
-    ...(title && (latexStyle ? { "title-meta": metaString(title) } : { title: node("MetaInlines", text(title)) })),
+    ...(title && (latexStyle || journal ? { "title-meta": metaString(title) } : { title: node("MetaInlines", text(title)) })),
     ...(latexStyle && authors.length && { "author-meta": metaString(authors.map((author) => author.name).join(", ")) }),
-    ...(authors.length && !latexStyle && { author: format === "docx" ? node("MetaList", [node("MetaInlines", authorLine)])
+    ...(authors.length && !latexStyle && !journal && { author: format === "docx" ? node("MetaList", [node("MetaInlines", authorLine)])
       : node("MetaList", authors.map((author) => node("MetaInlines", nameOf(author)))) }),
-    ...(abstractBlocks.length && format === "latex" && !latexStyle && { abstract: node("MetaBlocks", abstractBlocks) }),
+    ...(abstractBlocks.length && format === "latex" && !latexStyle && !journal && { abstract: node("MetaBlocks", abstractBlocks) }),
     // Author details for SciDoc's LaTeX template, which sets a journal-style title block.
     ...(format === "latex" && authors.length && {
       "scidoc-authors": node("MetaList", authors.map((author) => node("MetaMap", {
@@ -390,12 +535,14 @@ export function toPandoc(snapshot: ManuscriptSnapshot, version: number[], number
       ].join("\n"))])]),
     }),
     ...(tablesInLatex ? { tables: node("MetaBool", true), multirow: node("MetaBool", true) } : {}),
-    lang: node("MetaString", snapshot.metadata.language),
+    // Styles are written in English, so only another language changes their hyphenation and labels.
+    ...(!(journal && snapshot.metadata.language.startsWith("en")) && { lang: node("MetaString", snapshot.metadata.language) }),
+    ...(journal && citesAnything() && { "scidoc-cites": node("MetaBool", true) }),
     "reference-section-title": node("MetaString", referencesTitle),
     "biblio-title": node("MetaString", referencesTitle),
     // Link each in-text citation to its bibliography entry, and DOIs and URLs to their sources.
     "link-citations": node("MetaBool", true),
     "link-bibliography": node("MetaBool", true),
   };
-  return { document: { "pandoc-api-version": version, meta, blocks: [...frontMatter, ...titleBlock, ...blocks] }, assets, runStyles };
+  return { document: { "pandoc-api-version": version, meta, blocks: [...frontMatter, ...titleBlock, ...journalFront, ...blocks] }, assets, runStyles };
 }

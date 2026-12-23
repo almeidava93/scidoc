@@ -704,6 +704,39 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .style-fields p { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
 .style-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; align-items: end; }
 .style-grid label { margin: 0; }
+.style-intro { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.875rem; line-height: 1.45; }
+.side-panel :where(h2:focus) { outline: none; }
+.style-list { margin: 0; padding: 0; border: 0; }
+.style-list legend { padding: 0; font-weight: 600; font-size: 0.875rem; }
+.style-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; padding-block: 0.4rem; border-bottom: 1px solid var(--hairline); }
+.style-row label { display: flex; flex: 1 1 9rem; align-items: baseline; gap: 0.5rem; margin: 0; padding-block: 0.2rem; color: var(--text); font-size: 0.9375rem; overflow-wrap: anywhere; cursor: pointer; }
+:is(.style-row, .style-options) input { flex: none; width: auto; margin: 0; accent-color: var(--accent); }
+:is(.style-row, .style-fields) small { display: block; color: var(--muted); font-size: 0.8125rem; line-height: 1.4; }
+.style-row-actions { display: flex; gap: 0.15rem; }
+.style-delete { flex: 1 0 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.875rem; }
+.style-delete p { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+.danger-button { border-color: var(--danger); color: var(--danger); }
+.style-create { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0.5rem; }
+.style-create button { border: 1px solid var(--border); }
+.style-status { margin: 0; font-size: 0.875rem; }
+.style-save { position: sticky; bottom: -1.5rem; flex-wrap: wrap; margin: 1rem -1.2rem -1.5rem; padding: 0.75rem 1.2rem; border-top: 1px solid var(--border); background: var(--surface); }
+.style-save .workspace-error { flex: 1 0 100%; margin: 0; }
+.style-options { margin: 0.8rem 0 0; padding: 0; border: 0; }
+.style-options legend { padding: 0; }
+.style-options label { display: flex; align-items: baseline; gap: 0.5rem; margin: 0.5rem 0 0; color: var(--text); overflow-wrap: anywhere; }
+.style-options code { color: var(--muted); font-size: 0.8125rem; }
+.latex-style-fields details { margin-top: 0.75rem; }
+.latex-style-fields summary { color: var(--text-soft); font-size: 0.875rem; cursor: pointer; }
+.style-actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; }
+.style-match strong { color: var(--accent); }
+.style-mismatch { margin-top: 0.5rem; font-size: 0.85rem; }
+.style-mismatch ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.style-headings { width: 100%; margin-top: 0.9rem; border-collapse: collapse; font-size: 0.85rem; }
+.style-headings caption { margin-bottom: 0.25rem; font-weight: 600; text-align: left; }
+.style-headings :is(th, td) { padding: 0.2rem 0.15rem; font-weight: 400; text-align: center; }
+.style-headings thead { color: var(--muted); font-size: 0.8rem; }
+.style-headings :is(th, td):first-child { padding-left: 0; text-align: left; white-space: nowrap; }
+.style-headings select { width: 100%; min-width: 4.6rem; padding-inline: 0.35rem 0; font-size: 0.85rem; }
 .style-grid input[type="color"] { height: 2.1rem; padding: 0.2rem; background: var(--surface); cursor: pointer; }
 .profiles-panel :where(input:not([type="file"]), select) { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font: inherit; }
 
@@ -1833,19 +1866,20 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 /* The page's margins, except in narrow windows, which keep their own. */
 @media screen {
   .pageless .page.styled { min-height: 0; }
-  .app-shell:not(.margin-open).pageless .page.styled { width: min(100%, calc(var(--doc-paper-width) - 2 * var(--doc-margin) + 4rem)); }
+  .app-shell:not(.margin-open).pageless .page.styled { width: min(100%, calc(var(--doc-paper-width) - 2 * var(--doc-margin-sides) + 4rem)); }
 }
 @media screen and (min-width: 821px) {
-  .app-shell:not(.pageless) .page.styled { padding: var(--doc-margin); padding-bottom: max(var(--doc-margin), 9rem); }
+  .app-shell:not(.pageless) .page.styled { padding: var(--doc-margin-top) var(--doc-margin-sides) max(var(--doc-margin-bottom), 9rem); }
 }
 .styled .title-field textarea { color: var(--doc-subheading-view); font: 700 calc(var(--doc-size) + 9pt)/1.2 var(--doc-heading-font); letter-spacing: 0; }
 .styled .abstract-field textarea { font: calc(var(--doc-size) - 1pt)/var(--doc-line) var(--doc-body-font); }
 .styled .abstract-field > span { color: var(--doc-heading-view); font-family: var(--doc-heading-font); }
 .styled .paper .tiptap { font: var(--doc-size)/var(--doc-line) var(--doc-body-font); }
+.styled .bibliography h2 { color: var(--doc-heading-view); font: var(--doc-h1-slant) var(--doc-h1-caps) var(--doc-h1-weight) var(--doc-h1-size)/1.3 var(--doc-heading-font); text-align: var(--doc-h1-align); }
 .styled .paper .tiptap :is(h1, h2, h3), .styled .paper .appendix-title { font-family: var(--doc-heading-font); letter-spacing: 0; }
-.styled .paper .tiptap h1, .styled .paper .appendix-title { color: var(--doc-heading-view); font-size: calc(var(--doc-size) + 2pt); }
-.styled .paper .tiptap :is(h2, h3) { color: var(--doc-subheading-view); font-size: var(--doc-size); }
-.styled .paper .tiptap h3 { font-style: italic; }
+.styled .paper .tiptap h1, .styled .paper .appendix-title { color: var(--doc-heading-view); font-size: var(--doc-h1-size); font-weight: var(--doc-h1-weight); font-style: var(--doc-h1-slant); font-variant-caps: var(--doc-h1-caps); text-align: var(--doc-h1-align); }
+.styled .paper .tiptap h2 { color: var(--doc-subheading-view); font-size: var(--doc-h2-size); font-weight: var(--doc-h2-weight); font-style: var(--doc-h2-slant); font-variant-caps: var(--doc-h2-caps); text-align: var(--doc-h2-align); }
+.styled .paper .tiptap h3 { color: var(--doc-subheading-view); font-size: var(--doc-h3-size); font-weight: var(--doc-h3-weight); font-style: var(--doc-h3-slant); font-variant-caps: var(--doc-h3-caps); text-align: var(--doc-h3-align); }
 .styled .paper .section-number { color: inherit; }
 .styled .paper figure figcaption, .styled .paper .target-number { font-size: calc(var(--doc-size) - 2pt); }
 .styled .paper .target-number { font-family: var(--doc-heading-font); }
@@ -1853,4 +1887,3 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .styled .paper th { background: var(--doc-table-header-view); }
 .styled :is(.paper .tiptap a, .paper [data-citation], .paper [data-cross-reference]) { color: var(--doc-link-view); }
 .styled .bibliography { font: calc(var(--doc-size) - 1pt)/var(--doc-line) var(--doc-body-font); }
-.styled .bibliography h2 { color: var(--doc-heading-view); font: 700 calc(var(--doc-size) + 2pt)/1.3 var(--doc-heading-font); }

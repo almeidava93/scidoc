@@ -200,21 +200,48 @@ Open **File** and choose **Word (DOCX)**, **LaTeX (ZIP)**, or **PDF** under **Ex
 
 Word and PDF exports render citations and the bibliography with the citation style, and each in-text citation links to its bibliography entry. Word exports use SEQ fields for section and caption numbers and REF fields for cross-references. Update all fields in Word after moving sections, figures, tables, or equations. Word citation text remains fixed at export time.
 
-The generic profile uses the manuscript's citation style and SciDoc's house style: a serif body (TeX Gyre Pagella in LaTeX and PDF, Palatino in Word) with sans-serif headings in SciDoc green, 11 pt text on A4, and a journal-style title block with authors, numbered affiliations, ORCID iDs, the corresponding author, and the abstract. Tables span the text width, with columns as wide as in the editor and a thin rule around every cell, a bold, shaded header row repeated on each page, and a bold label such as **Table 1.** before the caption, in Word, LaTeX, and PDF alike; merged cells carry over. In LaTeX a table whose cells hold lists or other blocks uses Pandoc's own table layout. A profile's own `wordReference` or `latexTemplate` replaces the house style for that format. Custom LaTeX templates can read `scidoc-authors` (each with `name`, `marks`, and `orcid`), `scidoc-affiliations` (`number`, `name`), and `scidoc-correspondence`. Optionally create `export-profile.json` in the workspace to configure a journal. Each field is optional. File paths are absolute or relative to the workspace. An explicit CSL file takes precedence over the profile style.
+The default style uses the manuscript's citation style and SciDoc's house style: a serif body (TeX Gyre Pagella in LaTeX and PDF, Palatino in Word) with sans-serif headings in SciDoc green, 11 pt text on A4, and a journal-style title block with authors, numbered affiliations, ORCID iDs, the corresponding author, and the abstract. Tables span the text width, with columns as wide as in the editor and a thin rule around every cell, a bold, shaded header row repeated on each page, and a bold label such as **Table 1.** before the caption, in Word, LaTeX, and PDF alike; merged cells carry over. In LaTeX a table whose cells hold lists or other blocks uses Pandoc's own table layout. A style's own `wordReference` or `latexTemplate` replaces the house style for that format. Custom LaTeX templates can read `scidoc-authors` (each with `name`, `marks`, and `orcid`), `scidoc-affiliations` (`number`, `name`), and `scidoc-correspondence`. File paths in a style are absolute or relative to the workspace, and an explicit CSL file takes precedence over the citation style.
 
-### Document style
+### Styles
 
-**File → Journal profiles → Document style** sets how the manuscript looks. Pick a built-in style (**Double-spaced submission**, **Classic LaTeX**, or **Modern sans**), or set the fonts, text size, line spacing, paper, margins, and colors yourself. The editor shows your choices as you make them. **Save profiles** keeps them, and Word, LaTeX, and PDF exports then use them too; **Cancel** drops them.
+A style sets how a manuscript looks in the editor and in exports. **File → Styles** lists the manuscript's styles and marks the one in use. Choose another to switch at once; the **Export** menu lists them too.
 
-**SciDoc standard** is the starting point: exports use the house style above, and the editor keeps its own look. Each profile has its own style. A profile with a Word reference or LaTeX template uses that file, not the document style, for the exports it covers.
+- **SciDoc default** is always there and can't be changed or deleted. Exports use the house style above, and the editor keeps its own look.
+- **New style** starts as a copy of the default. Give it a name, change what you like, and choose **Create style**. The manuscript then uses it.
+- **Import journal style** creates a style from the LaTeX files a journal or conference gives authors.
+- **Edit** changes a style or its name. The editor shows your changes as you make them, but only **Save changes** keeps them; **Cancel** drops them. Editing a style doesn't switch to it.
+- **Delete** asks first. If the style was in use, the manuscript goes back to the default.
+
+SciDoc stores the styles in `profiles.json`, includes them in named versions, and packs them in the project file. If you had changed the default in an earlier version of SciDoc, those settings are now a style of their own, called **My style** unless you had renamed it.
+
+### Set the look
+
+Under **Look**, start from a preset (**Double-spaced submission**, **Classic LaTeX**, or **Modern sans**), or set the fonts, text size, line spacing, paper, margins, colors, and headings yourself.
+
+Under **Headings**, each of the three levels has its own size, bold, italic, small caps, and position. An **Auto** size follows the text size. Main headings also set the look of the References and appendix headings. The title and authors are not affected.
 
 The fonts are ones that exist in every format, so names differ slightly: Times is Times New Roman in Word and TeX Gyre Termes in LaTeX and PDF. Latin Modern is Cambria in Word, and the editor uses Cambria unless Latin Modern is installed. The editor approximates the page: it does not split it into pages, and lines may break elsewhere in exports. In narrow windows it uses smaller margins. In the installed app, the first PDF export in Latin Modern fetches its math font; without a connection, equations use Pagella's.
 
-### Journal profiles
+### Import a journal or conference style
 
-Choose **File → Journal profiles** to create named export profiles, select one, and set its citation style without editing JSON. SciDoc stores these choices in `profiles.json` and includes them in named Git versions. An existing `export-profile.json` loads as the default profile until named profiles are saved.
+Choose **File → Styles → Import journal style**, then the ZIP you downloaded, or its `.sty`, `.cls`, and `.bst` files.
 
-Open **File** and use **Save project** to write a portable `.scidoc` file. SciDoc saves current edits first. When the browser grants a file handle, later saves also update that `.scidoc` file. **Open project** checks the file's manifest and assets and opens it in a fresh local workspace while leaving the previous workspace on disk. Browsers without writable file handles download a new `.scidoc` copy on each save; replace the older file with that download before reopening it. The project contains the saved manuscript, referenced figures and profile files, and named Git history. SciDoc also keeps a temporary recovery copy in the local workspace while you edit. If the window closes before you save, reopen the workspace and choose **Restore draft**. Recovery copies are separate from portable `.scidoc` files. See [the project file format](project-format.md).
+- **PDF and LaTeX** use the original files, unchanged. They set the page, fonts, headings, numbering, captions, and references.
+- **Word and the editor** can't run LaTeX, so they use the closest look. You can adjust it under **Look** without affecting PDF and LaTeX.
+
+SciDoc then exports a sample paper and compares it with the files on their own: page size, margins, columns, fonts, headings, captions, and spacing. It says either that they match or what differs. **Check exports** repeats this after you change something.
+
+**Which version of the paper?** lists the choices the journal's own files offer, such as a preprint or the final version of an accepted paper. SciDoc starts with those in the files' own example, and explains the common ones. Tick only what the journal asks for. When the files need exactly one of several options, such as a conference's tracks, SciDoc lists them together and starts with the first. Older styles, and some current ones such as ICLR's, mark the final version with a command instead of an option; SciDoc finds that too.
+
+Import the full ZIP when you can. Its example paper shows which fonts and options go with the style, and SciDoc follows it.
+
+A table too tall for one page continues on the next, with its header row repeated. In two-column styles it becomes several tables across both columns, marked "(continued)". After a PDF export, SciDoc warns you if anything still runs past the margin or off the page.
+
+The check covers the look, not the rules: page limits, required checklists, and anonymity in your text are still yours to verify. SciDoc has been tried with NeurIPS 2026, IEEE conference (IEEEtran), and Elsevier (elsarticle). Styles with their own title commands, such as ICML's, aren't fully supported, and the check says so. PDF uses XeTeX with equivalent fonts, so line breaks can differ slightly from pdfLaTeX. The first check may need a connection to download LaTeX packages.
+
+### Citations and templates
+
+A style can also set the citation style of exports, a Word reference document, a LaTeX template, and a CSL file. A Word reference or LaTeX template replaces the look for the exports it covers. Without a `profiles.json`, SciDoc reads these fields from an `export-profile.json` in the workspace, as a style of its own:
 
 ```json
 {
@@ -230,6 +257,8 @@ Open **File** and use **Save project** to write a portable `.scidoc` file. SciDo
 `latexCitations` chooses `biblatex` (the default) or `natbib` for the LaTeX archive. `latexBibliographyStyle` names the BibLaTeX style or BibTeX `.bst` file to use. Without it, SciDoc picks a style that matches the citation style, such as `vancouver`, `ieee`, `apa`, or `numeric-comp` for AMA. A custom CSL file maps to `numeric-comp` or `authoryear` (`unsrtnat` or `plainnat` with natbib).
 
 Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `apa`, `vancouver`, `american-medical-association`, `ieee`, `nature`, `american-chemical-society`, `elsevier-harvard`, `chicago-author-date`, and `modern-language-association`.
+
+Open **File** and use **Save project** to write a portable `.scidoc` file. SciDoc saves current edits first. When the browser grants a file handle, later saves also update that `.scidoc` file. **Open project** checks the file's manifest and assets and opens it in a fresh local workspace while leaving the previous workspace on disk. Browsers without writable file handles download a new `.scidoc` copy on each save; replace the older file with that download before reopening it. The project contains the saved manuscript, referenced figures and profile files, and named Git history. SciDoc also keeps a temporary recovery copy in the local workspace while you edit. If the window closes before you save, reopen the workspace and choose **Restore draft**. Recovery copies are separate from portable `.scidoc` files. See [the project file format](project-format.md).
 
 ## Save and compare named versions
 

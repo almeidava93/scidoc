@@ -50,8 +50,7 @@ test("submits a collaborative illustrated paper through versions, exports, and p
     expect(csl.status(), await csl.text()).toBe(201);
     const profiles = await request.get("/api/profiles");
     const profileSet = await profiles.json();
-    profileSet.profiles[0].settings.cslFile = (await csl.json()).path;
-    profileSet.profiles.push({ id: "submission", name: "Submission", settings: { citationStyle: "vancouver" } });
+    profileSet.profiles.push({ id: "submission", name: "Submission", settings: { citationStyle: "vancouver" } }, { id: "journal", name: "Journal", settings: { cslFile: (await csl.json()).path } });
     profileSet.selected = "submission";
     expect((await request.put("/api/profiles", { headers: { "If-Match": profiles.headers().etag }, data: profileSet })).ok()).toBe(true);
 

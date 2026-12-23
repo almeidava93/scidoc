@@ -32,14 +32,30 @@ export const papers = {
   letter: { label: "US Letter", width: 215.9, height: 279.4 },
 } as const;
 
+const centimetres = z.number().min(1).max(5);
+
+/** How one level of headings looks. Its colour comes from the style's heading colours. */
+const headingLookSchema = z.strictObject({
+  /** In points, in half-point steps, as Word stores sizes. Left out, it follows the text size. */
+  size: z.number().min(8).max(24).multipleOf(0.5).optional(),
+  bold: z.boolean(),
+  italic: z.boolean(),
+  smallCaps: z.boolean(),
+  align: z.enum(["left", "center"]),
+});
+export type HeadingLook = z.infer<typeof headingLookSchema>;
+export type HeadingLooks = [HeadingLook, HeadingLook, HeadingLook];
+
 export const documentStyleSchema = z.strictObject({
   bodyFont: font,
   headingFont: font,
   fontSize: z.union([z.literal(10), z.literal(11), z.literal(12)]),
   lineSpacing: z.number().min(1).max(3),
   paper: z.enum(["a4", "letter"]),
-  /** All four margins, in centimetres. */
-  margin: z.number().min(1).max(5),
+  /** In centimetres: one number for all four margins, or the top, bottom, and side margins. */
+  margin: z.union([centimetres, z.strictObject({ top: centimetres, bottom: centimetres, sides: centimetres })]),
+  /** Heading levels 1 to 3. Left out, they are bold, with the third also italic. */
+  headings: z.tuple([headingLookSchema, headingLookSchema, headingLookSchema]).optional(),
   /** Main headings and the abstract's label. */
   headingColor: color,
   /** The title, subheadings, and captions. */
@@ -67,15 +83,39 @@ export const stylePresets: { id: string; name: string; style: DocumentStyle }[] 
     paper: "a4", margin: 2.5, headingColor: "#1a4f8a", subheadingColor: "#1f2933", linkColor: "#1a4f8a", tableHeaderColor: "#e8eff7" } },
 ];
 
+/** The style's margins in centimetres. */
+export function marginsOf({ margin }: DocumentStyle) {
+  const { top, bottom, sides } = typeof margin === "number" ? { top: margin, bottom: margin, sides: margin } : margin;
+  return { top, bottom, sides };
+}
+
+/** The look of heading levels 1 to 3. */
+export function headingLooks({ headings }: DocumentStyle): HeadingLooks {
+  const usual: HeadingLook = { bold: true, italic: false, smallCaps: false, align: "left" };
+  return headings ?? [usual, usual, { ...usual, italic: true }];
+}
+
 /** The built-in style these settings match, if any. */
 export function presetOf(style: DocumentStyle) {
-  const keys = Object.keys(houseStyle) as (keyof DocumentStyle)[];
-  return stylePresets.find((preset) => keys.every((key) => preset.style[key] === style[key]));
+  const settings = (of: DocumentStyle) => JSON.stringify([
+    ...(Object.keys(houseStyle) as (keyof DocumentStyle)[]).filter((key) => key !== "margin").map((key) => of[key]),
+    marginsOf(of), headingLooks(of).map(({ size, bold, italic, smallCaps, align }) => [size, bold, italic, smallCaps, align]),
+  ]);
+  return stylePresets.find((preset) => settings(preset.style) === settings(style));
 }
 
 /** CSS variables that give the editor's page this style; styles.css reads them on `.page.styled`. */
 export function styleVariables(style: DocumentStyle): Record<string, string> {
+  const margins = marginsOf(style);
+  const headings = headingLooks(style).flatMap(({ size, bold, italic, smallCaps, align }, index) => Object.entries({
+    size: size ? `${size}pt` : `${style.fontSize + (index === 0 ? 2 : 0)}pt`,
+    weight: bold ? "700" : "400",
+    slant: italic ? "italic" : "normal",
+    caps: smallCaps ? "small-caps" : "normal",
+    align,
+  }).map(([name, value]) => [`--doc-h${index + 1}-${name}`, value]));
   return {
+    ...Object.fromEntries(headings),
     "--doc-body-font": documentFonts[style.bodyFont].css,
     "--doc-heading-font": documentFonts[style.headingFont].css,
     "--doc-size": `${style.fontSize}pt`,
@@ -83,7 +123,9 @@ export function styleVariables(style: DocumentStyle): Record<string, string> {
     "--doc-line": String(Math.round(style.lineSpacing * 120) / 100),
     "--doc-paper-width": `${papers[style.paper].width}mm`,
     "--doc-paper-height": `${papers[style.paper].height}mm`,
-    "--doc-margin": `${style.margin}cm`,
+    "--doc-margin-top": `${margins.top}cm`,
+    "--doc-margin-bottom": `${margins.bottom}cm`,
+    "--doc-margin-sides": `${margins.sides}cm`,
     "--doc-heading": style.headingColor,
     "--doc-subheading": style.subheadingColor,
     "--doc-link": style.linkColor,

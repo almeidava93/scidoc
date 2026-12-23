@@ -9,7 +9,7 @@ import { manuscriptDocument, type ManuscriptSnapshot, readManuscript } from "../
 import { compareManuscripts, type ManuscriptComparison } from "./compare.ts";
 import { loadManuscript, serialize } from "./manuscript.ts";
 import { commentsName, loadComments } from "./comments.ts";
-import { loadExportProfile, loadProfiles, profileFile, workspaceFigure } from "./workspace-files.ts";
+import { loadExportProfile, loadProfiles, profileFile, profileFileFields, profileFileTypes, workspaceFigure } from "./workspace-files.ts";
 import type { createWriteQueue } from "./write-queue.ts";
 
 const branch = "refs/heads/versions";
@@ -49,14 +49,13 @@ async function snapshotFiles(workspace: string, snapshot: ManuscriptSnapshot) {
     await add(`assets/${logical}`, local, size);
   }
 
-  const types = { wordReference: [".docx"], latexTemplate: [".tex", ".latex"], cslFile: [".csl"] };
   if (await stat(join(workspace, "profiles.json")).catch(() => null)) {
     const set = await loadProfiles(workspace);
     for (const profile of set.profiles) {
-      for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+      for (const field of profileFileFields) {
         const original = profile.settings[field];
         if (!original) continue;
-        const local = await profileFile(workspace, original, types[field]);
+        const local = await profileFile(workspace, original, profileFileTypes[field]);
         const path = `profile/${profile.id}/${field}${extname(local).toLowerCase()}`;
         await add(path, local, (await stat(local)).size);
         profile.settings[field] = path;
@@ -65,10 +64,10 @@ async function snapshotFiles(workspace: string, snapshot: ManuscriptSnapshot) {
     files.set("profiles.json", jsonFile(set));
   } else {
     const profile = await loadExportProfile(workspace);
-    for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+    for (const field of profileFileFields) {
       const original = profile[field];
       if (!original) continue;
-      const local = await profileFile(workspace, original, types[field]);
+      const local = await profileFile(workspace, original, profileFileTypes[field]);
       const path = `profile/${field}${extname(local).toLowerCase()}`;
       await add(path, local, (await stat(local)).size);
       profile[field] = path;
@@ -237,20 +236,20 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
             if (files.has(commentsName)) await loadComments(staging);
             const targets = new Set<string>([join(workspace, versionFile), join(workspace, "export-profile.json"), join(workspace, "profiles.json"),
               join(workspace, commentsName)]);
-            for (const field of ["wordReference", "latexTemplate", "cslFile"]) {
+            for (const field of profileFileFields) {
               if (!profile[field]) continue;
               const path = profile[field];
-              if (typeof path !== "string" || !/^profile\/[a-zA-Z]+\.(?:docx|tex|latex|csl)$/u.test(path) || !files.has(path)) {
+              if (typeof path !== "string" || !/^profile\/[a-zA-Z]+\.(?:docx|tex|latex|csl|zip)$/u.test(path) || !files.has(path)) {
                 throw new Error("This version has an invalid export profile.");
               }
               targets.add(join(workspace, path));
             }
             for (const entry of set?.profiles ?? []) {
-              for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+              for (const field of profileFileFields) {
                 const path = entry.settings[field];
                 if (!path) continue;
-                if (!new RegExp(`^profile/${entry.id}/${field}\\.(?:docx|tex|latex|csl)$`, "u").test(path) || !files.has(path)) {
-                  throw new Error("This version has an invalid journal profile.");
+                if (!new RegExp(`^profile/[a-z0-9-]{1,40}/${field}\\.(?:docx|tex|latex|csl|zip)$`, "u").test(path) || !files.has(path)) {
+                  throw new Error("This version has an invalid style.");
                 }
                 targets.add(join(workspace, path));
               }
@@ -269,7 +268,7 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
                 throw error;
               }));
             }
-            for (const field of ["wordReference", "latexTemplate", "cslFile"]) {
+            for (const field of profileFileFields) {
               if (!profile[field]) continue;
               const path = profile[field];
               const target = join(workspace, path);
@@ -278,7 +277,7 @@ export function versionsRoute(workspace: string, origin: string, enqueue: Return
               profile[field] = path;
             }
             for (const entry of set?.profiles ?? []) {
-              for (const field of ["wordReference", "latexTemplate", "cslFile"] as const) {
+              for (const field of profileFileFields) {
                 const path = entry.settings[field];
                 if (!path) continue;
                 const target = join(workspace, path);

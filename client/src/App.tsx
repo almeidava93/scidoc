@@ -165,6 +165,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   /** The selected profile's document style, or the one being tried in the profiles panel. */
   const [documentStyle, setDocumentStyle] = useState<DocumentStyle>();
+  const [profiles, setProfiles] = useState<{ set: ProfileSet; etag: string }>();
   const editingProfiles = panel === "profiles";
   // Read the saved style at the start and whenever the profiles panel closes, saved or not.
   useEffect(() => {
@@ -173,6 +174,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     fetch("/api/profiles", { signal: controller.signal }).then(async (response) => {
       if (!response.ok) return;
       const set = await response.json() as ProfileSet;
+      setProfiles({ set, etag: response.headers.get("ETag") ?? "" });
       setDocumentStyle(set.profiles.find((profile) => profile.id === set.selected)?.settings.style);
     }).catch(() => {});
     return () => controller.abort();
@@ -486,6 +488,22 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
     window.location.reload();
   }
 
+  /** Switches the style that exports and the editor follow. */
+  async function chooseProfile(id: string) {
+    if (!profiles || profiles.set.selected === id) return;
+    setExportError("");
+    try {
+      const response = await fetch("/api/profiles", { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": profiles.etag },
+        body: JSON.stringify({ ...profiles.set, selected: id }) });
+      const set = await response.json();
+      if (!response.ok) throw new Error(set.error ?? "Could not switch the style.");
+      setProfiles({ set, etag: response.headers.get("ETag") ?? "" });
+      setDocumentStyle((set as ProfileSet).profiles.find((profile) => profile.id === id)?.settings.style);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Could not switch the style.");
+    }
+  }
+
   async function downloadExport(exportFormat: "docx" | "latex" | "pdf") {
     if (dirty && !await save({ auto: true })) return;
     setExporting(true);
@@ -496,6 +514,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error ?? "Restart SciDoc to enable manuscript exports.");
       }
+      const warnings = response.headers.get("X-SciDoc-Warnings");
+      if (warnings) setExportError(`The PDF was exported, but check it. ${decodeURIComponent(warnings)}`);
       if (window.sciDoc) {
         await window.sciDoc.writeFile(exportFormat, initial.workspaceId, new Uint8Array(await response.arrayBuffer()));
         return;
@@ -964,7 +984,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       ...exports,
       { separator: true },
       { label: "Version history", onSelect: () => openPanel("versions") },
-      { label: "Journal profiles", onSelect: () => openPanel("profiles") },
+      { label: "Styles", onSelect: () => openPanel("profiles") },
       { separator: true },
       { label: "Print", shortcut: `${mod}P`, onSelect: () => window.print() },
     ] },
@@ -1056,7 +1076,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
       { label: "Word count…", shortcut: `${mod}Shift+C`, onSelect: () => setShowWordCount(true) },
       { separator: true },
       ...(live ? [] : [{ label: "Edit together", description: "A live draft several people can write in at once", onSelect: () => window.open("?live=1", "_blank", "noopener") }]),
-      { label: "Journal profiles", onSelect: () => openPanel("profiles") },
+      { label: "Styles", onSelect: () => openPanel("profiles") },
       { label: "Version history", onSelect: () => openPanel("versions") },
     ] },
     { label: "AI", items: [
@@ -1115,7 +1135,8 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
           {needsSave && <button type="button" className="secondary-button" disabled={!canSave} onClick={() => void save()}>
             {live ? "Save manuscript" : "Save"}
           </button>}
-          <MenuButton label="Export" className="save-button" items={exports} />
+          <MenuButton label="Export" className="save-button" items={[...exports, ...(profiles && profiles.set.profiles.length > 1 ? [{ separator: true as const }, { heading: "Style" },
+            ...profiles.set.profiles.map(({ id, name }) => ({ label: name, checked: id === profiles.set.selected, disabled: editingProfiles || exporting, onSelect: () => void chooseProfile(id) }))] : [])]} />
         </div>
       </header>
       {(saveError || exportError || projectError || projectStatus || commentNotice || editorNotice || (comments.error && panel !== "comments") || recovery || exporting || conflict) && <div className="notices">
@@ -1214,7 +1235,7 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         onCitationStyle={(style) => updateField("citationStyle", style)} onImport={addReferences} onRemove={removeReference} onUpdate={updateReference}
         target={typeof referenceDialog === "string" ? undefined : referenceDialog} onClose={() => setReferenceDialog(null)} />}
       {panel === "versions" && <Versions etag={etag} canSave={!unsaved && !saving} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
-      {panel === "profiles" && <Profiles onStyle={setDocumentStyle} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
+      {panel === "profiles" && <Profiles onStyle={setDocumentStyle} onSaved={setProfiles} onClose={() => { setPanel(null); setProjectStatus(""); }} />}
       {editor && panel === "comments" && <CommentsPanel editor={editor} threads={comments.threads} error={comments.error}
         pending={pendingThread} act={comments.act} active={activeThread} onActivate={activateThread} onDelete={deleteThread} ai={aiReplies}
         newThread={pendingThread && <NewThreadCard pending={pendingThread} onCreate={createComment} onCancel={cancelComment} mentions />}

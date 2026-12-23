@@ -1,0 +1,17 @@
+% A made-up conference style for SciDoc's tests, with the habits of real ones: fonts by their pdfLaTeX names,
+% anonymous submissions, its own page, headings, and captions.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{testconf2026}[2026/01/01 SciDoc test conference]
+\newif\iftestconffinal
+\DeclareOption{final}{\testconffinaltrue}
+\ProcessOptions\relax
+\RequirePackage[letterpaper,textwidth=5.5in,textheight=9in,top=1in]{geometry}
+\renewcommand{\rmdefault}{ptm}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt}
+\setlength{\abovecaptionskip}{7pt}
+\makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{0pt}{-12pt}{6pt}{\centering\large\scshape}}
+\renewcommand{\maketitle}{\begin{center}{\LARGE\bfseries\@title\par}\vskip 12pt
+  \iftestconffinal\begin{tabular}[t]{c}\bfseries\@author\end{tabular}\else Anonymous authors\fi\end{center}}
+\makeatother
