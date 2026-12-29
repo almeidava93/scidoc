@@ -1186,12 +1186,12 @@ function ManuscriptEditor({ initial, live, workspaceStatus }: { initial: LoadedM
         <main className={`canvas${showingNotes ? " view-hidden" : ""}`} aria-label="Manuscript editor" ref={setCanvas} style={{ "--zoom": view.zoom / 100, "--page-beside": `${besideMargin}px` } as CSSProperties}>
           {editor && findMode && !showingNotes && <FindBar editor={editor} replace={findMode === "replace"} onClose={() => setFindMode(null)} />}
           <article className={`page${documentStyle ? " styled" : ""}`} lang={language} style={documentStyle && styleVariables(documentStyle) as CSSProperties}>
-            <fieldset className="document-header" aria-label="Manuscript details" disabled={saving}>
+            <fieldset className="document-header" aria-label="Manuscript details" disabled={saving && !autosave}>
               <label className="title-field"><span>Title</span><textarea ref={titleField} rows={1} placeholder="Untitled manuscript" value={title} data-document-field="title"
                 onChange={(event) => updateField("title", event.target.value)}
                 onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); editor?.commands.focus("start"); } }} /></label>
               <FieldSuggestions editor={editor} field="title" name="Title" />
-              <AuthorsField value={authors} disabled={saving} onChange={(value) => updateField("authors", value)} />
+              <AuthorsField value={authors} disabled={saving && !autosave} onChange={(value) => updateField("authors", value)} />
               <label className="abstract-field"><span>Abstract</span><textarea rows={2} placeholder="Summarize the study in one paragraph…" value={abstract}
                 data-document-field="abstract" onChange={(event) => updateField("abstract", event.target.value)} /></label>
               <FieldSuggestions editor={editor} field="abstract" name="Abstract" />
