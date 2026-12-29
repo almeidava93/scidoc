@@ -39,6 +39,8 @@ jobs:
           SCIDOC_SKIP_TOOLS: '1'
       - run: npm run lint
       - run: npm run build
+      # Fails when a link in the documentation leads nowhere, or a section is on no page.
+      - run: npm run site
       - run: npx playwright install --with-deps chromium
       - run: npm test
 

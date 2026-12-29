@@ -1,31 +1,43 @@
 # SciDoc user guide
 
-How to write, cite, review and export a manuscript in SciDoc. For installation see the [desktop guide](desktop.md); to run from source see the [README](../README.md#develop).
+How to write, cite, review and export a manuscript in SciDoc. The same guide is easier to browse and search on [SciDoc's site](https://almeidava93.github.io/scidoc/). For installation see the [desktop guide](desktop.md); to run from source see the [README](../README.md#develop).
 
 ## Contents
 
 - [Write and save](#write-and-save)
 - [Check spelling and grammar](#check-spelling-and-grammar)
-- [Work with AI](#connect-an-ai-model)
+- Work with AI: [connect a model](#connect-an-ai-model), [chat](#chat-with-ai), [dictate](#dictation), and [see what it costs](#what-ai-costs)
 - [Edit in two windows](#edit-in-two-windows)
 - [Export a manuscript](#export-a-manuscript)
 - [Save and compare named versions](#save-and-compare-named-versions)
 
 ## Write and save
 
+![The SciDoc editor: the outline on the left, the page in the middle, comments and references in the margin, and the dock of writing tools at the foot](images/editor.png)
+
 ### Saving
 
-Type `Methods` in the editor and select **Heading 1** from the text style menu in the dock, the bar of writing tools at the foot of the page (or press Ctrl+Alt+1). Press Enter and try **Bold**, and **Bullets** under **More tools** (⋯), on the next line. Give the manuscript a title. SciDoc saves on its own about a second and a half after you stop typing, and when you switch to another window; the header shows **Saving…** and then **All changes saved**. Ctrl+S or **File → Save** saves at once and also updates a linked `.scidoc` project file, which autosave leaves alone (the header shows **Project file needs saving** and a **Save** button until you do). The menus (**File**, **Edit**, **View** and the rest) are behind the button at the top left, or F10. **Help → Keyboard shortcuts** (Ctrl+/) lists every shortcut. Reload the page to confirm the saved edits return. The snapshot lives in `manuscript.json` in your workspace.
+Type `Methods` in the editor and select **Heading 1** from the text style menu in the dock, the bar of writing tools at the foot of the page (or press Ctrl+Alt+1). Press Enter and try **Bold**, and **Bullets** under **More tools** (⋯), on the next line. Give the manuscript a title.
+
+SciDoc saves on its own about a second and a half after you stop typing, and when you switch to another window; the header shows **Saving…** and then **All changes saved**. Ctrl+S or **File → Save** saves at once and also updates a linked `.scidoc` project file, which autosave leaves alone (the header shows **Project file needs saving** and a **Save** button until you do).
+
+The menus (**File**, **Edit**, **View** and the rest) are behind the button at the top left, or F10. **Help → Keyboard shortcuts** (Ctrl+/) lists every shortcut. The saved manuscript lives in `manuscript.json` in your workspace.
 
 SciDoc never overwrites a newer version saved from another window. If that happens, autosave stops and a notice offers **Discard my edits and reload** or **Replace it with my version**. If a save fails, for example because the workspace is unavailable, the header shows **Not saved. Retrying…** and SciDoc retries every few seconds; a recovery copy of unsaved edits is offered with **Restore draft** the next time you open SciDoc. Live drafts are shared with other editors, so they keep an explicit **Save manuscript**.
 
 ### Formatting
 
-Ctrl+. and Ctrl+, toggle superscript and subscript (m², CO₂). Type a formula between dollar signs, such as `$x^2$`, to insert inline math rendered with KaTeX; click it to edit the LaTeX, or use **Insert → Inline math**. Ctrl+Alt+F inserts a footnote where the cursor is; type its text, then press the right arrow or Escape to continue the sentence. **Tools → Document language…** sets the language used for spellcheck and for exported documents. In the figure dialog, **Width** sets a figure to 25, 50, or 75 % of the text width. Word, LaTeX, and PDF exports keep all of these as native superscripts, math, footnotes, figure widths, and document language.
+Ctrl+. and Ctrl+, toggle superscript and subscript (m², CO₂). Type a formula between dollar signs, such as `$x^2$`, to insert inline math rendered with KaTeX; click it to edit the LaTeX, or use **Insert → Inline math**.
+
+Ctrl+Alt+F inserts a footnote where the cursor is; type its text, then press the right arrow or Escape to continue the sentence.
+
+**Tools → Document language…** sets the language used for spellcheck and for exported documents. In the figure dialog, **Width** sets a figure to 25, 50, or 75 % of the text width. Word, LaTeX, and PDF exports keep all of these as native superscripts, math, footnotes, figure widths, and document language.
 
 Select text to format it from the floating menu, or to cite or link it. Type `/` at the start of a line or word to insert a heading, list, citation, equation, table, figure, or special character, using the arrow keys and Enter. Click a link to open, edit, or remove it. Ctrl+F finds text and Ctrl+H replaces it, with case and whole-word options; matches never include citations or cross-references, and **Replace all** is a single undo step.
 
-The dock holds the tools a manuscript needs most, and **More tools** (⋯) at its end has the rest. In a narrow window the tools that don't fit move there too, so every tool stays a click away; **References**, **Comments** and **Ask** always stay on the dock. Equations show rendered with KaTeX; click one to edit its LaTeX. **More tools** sets font size, text colour, and highlight colour; Ctrl+Shift+H highlights in yellow, and Ctrl+Shift+> and Ctrl+Shift+< step the font size. They export to Word, LaTeX, and PDF. Pasting from Word, Google Docs, or the web keeps headings, lists, links, and bold, italic, underline, and strikethrough, and drops fonts, colours, and sizes; Ctrl+Shift+V pastes plain text.
+The dock holds the tools a manuscript needs most, and **More tools** (⋯) at its end has the rest. In a narrow window the tools that don't fit move there too, so every tool stays a click away; **References**, **Comments** and **Ask** always stay on the dock. Equations show rendered with KaTeX; click one to edit its LaTeX. **More tools** sets font size, text colour, and highlight colour; Ctrl+Shift+H highlights in yellow, and Ctrl+Shift+> and Ctrl+Shift+< step the font size. They export to Word, LaTeX, and PDF.
+
+Pasting from Word, Google Docs, or the web keeps headings, lists, links, and bold, italic, underline, and strikethrough, and drops fonts, colours, and sizes; Ctrl+Shift+V pastes plain text.
 
 ### Comments
 
@@ -37,9 +49,19 @@ When there is room beside the page, the margin shows three things next to the te
 
 ### Navigate the manuscript
 
-The outline on the left marks the section you are reading and, under it, shows the word count, the page layout and the zoom. Press Ctrl+Shift+P, or click **Search commands** at the top, to search every menu command, and Ctrl+Shift+F for focus mode, which hides everything but the page. The count under the outline covers the words of the main text, which journals limit: the body's paragraphs, lists, and quotes. It leaves out the title, abstract, section headings, tables, figure and table captions, footnotes, equations and code, citations, the reference list, and the appendix. Click the count, choose **Tools → Word count…**, or press Ctrl+Shift+C to see the main text's characters and the words in each part it leaves out. Right-click the text for cut, copy, paste, link, comment, cite, and table actions (Shift+right-click opens the browser's menu with spelling suggestions). Hover over a paragraph to show its handle, then drag it to move the block. **View → Theme** switches between light, dark, and the system setting. **File → New manuscript** starts a blank manuscript, and **File → Open recent** switches back to any manuscript opened or created on this computer.
+The outline on the left marks the section you are reading and, under it, shows the word count, the page layout and the zoom.
+
+Press Ctrl+Shift+P, or click **Search commands** at the top, to search every menu command, and Ctrl+Shift+F for focus mode, which hides everything but the page.
+
+The count under the outline covers the words of the main text, which journals limit: the body's paragraphs, lists, and quotes. It leaves out the title, abstract, section headings, tables, figure and table captions, footnotes, equations and code, citations, the reference list, and the appendix. Click the count, choose **Tools → Word count…**, or press Ctrl+Shift+C to see the main text's characters and the words in each part it leaves out.
+
+Right-click the text for cut, copy, paste, link, comment, cite, and table actions (Shift+right-click opens the browser's menu with spelling suggestions). Hover over a paragraph to show its handle, then drag it to move the block.
+
+**View → Theme** switches between light, dark, and the system setting. **File → New manuscript** starts a blank manuscript, and **File → Open recent** switches back to any manuscript opened or created on this computer.
 
 ### Tables
+
+![A table with its row and column handles, the bars that add a row or column, and the floating table toolbar](images/table.png)
 
 Tables work as in Google Docs:
 
@@ -73,9 +95,17 @@ Select a figure in the manuscript and choose **Edit figure** to change its capti
 
 Open **References**. The drawer has two tabs: **Library**, with the references the manuscript already has, where you cite them, and **Add references**, with every way to bring new ones in. An empty library opens on **Add references**.
 
+![The reference library with two references ticked and gathered into a new citation](images/references.png)
+
+#### Search and import
+
 On **Add references**, use **Search PubMed** to find a title, author, or keyword, or paste a PMID or PubMed article link. Choose **Add to library** on a result; it is ticked in the library, ready to cite, and you can keep adding others. You can also choose or drop a file on **Import bibliography** for BibTeX and BibLaTeX (`.bib`), RIS (`.ris`), CSL JSON (`.json`), PubMed/MEDLINE (`.nbib`), and EndNote XML (`.xml`) exports, or paste BibTeX, RIS, or CSL JSON into **Paste**: it lists what it would add and what is already in your library before **Add N references**. BibTeX pasted into **Filter library** goes to the paste box. Existing entries keep their citation keys when a duplicate is found. New references show first in the library, marked **New**.
 
+#### Preprints
+
 To cite a preprint, choose **Preprints** from the **Source** menu, and narrow it to arXiv, bioRxiv, or medRxiv if you like; SciDoc remembers the source you last used. Search by title, author, or keyword, or paste an arXiv id (`arXiv:1706.03762`) or link, or a bioRxiv or medRxiv link or DOI; a pasted preprint link works from the PubMed search too. arXiv is searched directly; bioRxiv and medRxiv through Europe PMC. Preprints are saved as such, so citation styles format them as preprints. When a preprint has been published in a journal, the result says where, and **Add published version** adds the journal article instead.
+
+#### Reports, DOIs and webpages
 
 For institutional reports, choose **Report or PDF** in the **Source** menu. Paste a publication page or direct PDF URL, retrieve available metadata, and review the title, institution, place, year, report number, and license before adding it. WHO IRIS PDF links resolve to the repository's report record; a plain PDF without metadata can still be entered manually as a report. Leave **Author or organization** blank when the publication recommends a title-first citation. The license is stored separately from the bibliographic title and citation locator.
 
@@ -83,11 +113,23 @@ For a DOI lookup, choose **DOI** from the **Source** menu, paste the identifier 
 
 Choose **Webpage** from the **Source** menu in **References** and enter a public page URL. When you leave the URL field, SciDoc fills in the details the page publishes. **Retrieve details** retries the lookup. Review the title, website name, author, publication date, and access date before adding the webpage. You can fill in missing details manually.
 
-Press Ctrl+Alt+C (⌘⌥C on a Mac), or choose **Insert → Citation…**, to open the library with the filter ready for typing. The library lists the most recently added entries first, so a reference you have just added is at the top, ready to cite. Each entry says how often the manuscript cites it. Use **Filter library** to find a saved entry by title, author, year, journal, DOI, PMID, or citation key; punctuation and "et al." are ignored, so `Silva et al. (2023)` works. The pencil button edits an entry's type, title, authors, date, journal, volume, issue, pages, publisher, DOI, PMID, or URL. **Edit as CSL JSON** opens every field, for anything the form doesn't show. The citation key never changes, so citations of the entry stay linked and update at once. The bin button removes an entry from the library; if it is cited, SciDoc says how often and removes it from those citations too. Each entry shows as its title, then its authors, year, and journal, such as "Chen · 2021 · Example Journal"; hover it for the full author list and citation key. Tick one or more entries: they gather in the citation bar at the bottom of the drawer, by authors and year ("Chen, 2021"), where you can add a page, chapter, or section to each or take one out, and choose **Insert citation (2)**. **Edit citation** on a citation in the text opens the drawer with that citation's references in the bar; tick others to add them, and choose **Update citation**. The **Citation style** menu under the drawer's title, or **References → Citation style**, formats citations and the bibliography; the **References** button shows the current style when there is room. Click **Save** to keep the library, citation groups, and style with the manuscript.
+#### Find and cite
+
+Press Ctrl+Alt+C (⌘⌥C on a Mac), or choose **Insert → Citation…**, to open the library with the filter ready for typing. The library lists the most recently added entries first, so a reference you have just added is at the top, ready to cite. Each entry says how often the manuscript cites it. Use **Filter library** to find a saved entry by title, author, year, journal, DOI, PMID, or citation key; punctuation and "et al." are ignored, so `Silva et al. (2023)` works.
+
+The pencil button edits an entry's type, title, authors, date, journal, volume, issue, pages, publisher, DOI, PMID, or URL. **Edit as CSL JSON** opens every field, for anything the form doesn't show. The citation key never changes, so citations of the entry stay linked and update at once. The bin button removes an entry from the library; if it is cited, SciDoc says how often and removes it from those citations too.
+
+Each entry shows as its title, then its authors, year, and journal, such as "Chen · 2021 · Example Journal"; hover it for the full author list and citation key.
+
+Tick one or more entries: they gather in the citation bar at the bottom of the drawer, by authors and year ("Chen, 2021"), where you can add a page, chapter, or section to each or take one out, and choose **Insert citation (2)**. **Edit citation** on a citation in the text opens the drawer with that citation's references in the bar; tick others to add them, and choose **Update citation**.
+
+The **Citation style** menu under the drawer's title, or **References → Citation style**, formats citations and the bibliography; the **References** button shows the current style when there is room. The library, citations, and style are saved with the manuscript.
 
 ### Reference notes
 
 Keep notes on the references you find, before you know where they fit in the paper. Choose **Notes** at the top of the left panel, press Ctrl+Alt+R, or use **References → Reference notes**; **Manuscript** or Ctrl+Alt+R goes back. When the left panel is hidden or the window is narrow, the switch sits above the page.
+
+![The reference notes, with a note on one of the library's references](images/notes.png)
 
 - **Start a note** with **New note**, then choose a reference or add a new one. In the reference library, the note button beside each reference starts its note or opens the one it has, and **Add note** appears after you add a reference. A citation in the text offers **Open note** when there is one. A reference has one note.
 - **Write** with the same formatting as the main text, including tables, figures, equations, footnotes, and citations. Headings, figures, tables, and equations have no numbers in a note, and notes have no appendix, comments, or AI suggestions. Notes save on their own.
@@ -103,8 +145,8 @@ Notes are not part of the manuscript: they are never exported or counted, and th
 
 SciDoc checks spelling and grammar as you type, on this computer only: the text never leaves it, and checking works offline. Spelling mistakes get a red wavy underline and grammar issues a blue one; right-click one for suggestions, **Ignore**, or **Add to dictionary**.
 
-- [LanguageTool](https://languagetool.org) 6.6 (LGPL-2.1) does the checking. `npm ci` installs it with a Java runtime ([Eclipse Temurin](https://adoptium.net) 21), and SciDoc's server starts it on the first check, which takes a few seconds. It checks about 30 languages, including English, Portuguese, Spanish, French, German, Italian, and Dutch.
-- [Harper](https://writewithharper.com) (Apache-2.0) runs in the browser and checks English while LanguageTool starts, or when it is not installed. Set `SCIDOC_SKIP_LANGUAGETOOL=1` before `npm ci` to skip LanguageTool and use Harper alone.
+- [LanguageTool](https://languagetool.org) 6.6 (LGPL-2.1) does the checking. In the desktop app, **Tools → Multilingual proofreading** downloads it with a Java runtime ([Eclipse Temurin](https://adoptium.net) 21); from source, `npm ci` does. It starts on the first check, which takes a few seconds. It checks about 30 languages, including English, Portuguese, Spanish, French, German, Italian, and Dutch.
+- [Harper](https://writewithharper.com) (Apache-2.0) comes with SciDoc and checks English while LanguageTool starts, or when it is not installed. From source, set `SCIDOC_SKIP_LANGUAGETOOL=1` before `npm ci` to skip LanguageTool and use Harper alone.
 - `SCIDOC_LANGUAGETOOL_URL` points SciDoc at a LanguageTool server you already run, such as `http://localhost:8081`, instead of the bundled one.
 - The checker follows **Tools → Document language…**, a searchable list that also says which languages have spelling and grammar checks. For a language neither checker covers, the browser's own spellcheck stays on.
 - Citations, cross-references, maths, code, and figure files are not checked. Acronyms, codes with digits (HbA1c, SGLT2), initials, and names and words from the reference library and author details are accepted.
@@ -124,7 +166,11 @@ API keys and header values are kept in the operating system's credential store (
 
 ## Chat with AI
 
-**AI → Chat with AI** (Ctrl+Alt+J) opens a conversation about the manuscript beside the editor, with the cursor in the message box; with the chat already open, the shortcut brings the cursor back to it. It is the one place to work with AI: proofreading, clearer wording, a peer review, drafting new sections, or questions about the text. Ask questions, such as "Does the discussion answer the questions raised in the introduction?", or ask for changes, such as "Tighten the selected paragraph". Press Enter to send, or Shift+Enter for a new line. With text selected, **Ask AI about this** in the right-click menu opens the chat, and the box shows how many words of the selection go with your message.
+**AI → Chat with AI** (Ctrl+Alt+J) opens a conversation about the manuscript beside the editor, with the cursor in the message box; with the chat already open, the shortcut brings the cursor back to it. It is the one place to work with AI: proofreading, clearer wording, a peer review, drafting new sections, or questions about the text.
+
+![The AI chat beside the manuscript: the steps it took, its answer, and a suggested edit to accept or ignore](images/chat.png)
+
+Ask questions, such as "Does the discussion answer the questions raised in the introduction?", or ask for changes, such as "Tighten the selected paragraph". Press Enter to send, or Shift+Enter for a new line. With text selected, **Ask AI about this** in the right-click menu opens the chat, and the box shows how many words of the selection go with your message.
 
 - **Starting a chat.** Opening the panel starts a new chat; earlier ones are in **History**. Suggestions from the last chat stay in the text, and if an answer is still being written, the panel opens on that chat instead. A new chat offers ready-made requests: **Proofread**, **Improve clarity**, **Review as a peer reviewer**, **Check consistency**, **Check citations** and **Summarize**, and, with text selected, **Improve the selection** and **Explain the selection**. A click sends the request as written. In an empty manuscript the chat offers to outline a manuscript, write an abstract, choose a reporting guideline, or draft from your notes; that one puts the request in the box for you to paste your notes under.
 - **The panel.** Your messages show in tinted bubbles and the answers as plain text, with the steps the model took above each answer (long lists fold into one line; click to open it), and **Copy** and **Add as comment** under it. Suggested edits and additions show as plum cards. The header has **History**, **New chat**, and a **⋯** menu with **AI connections…** and **AI usage in this document…**. Under the box are the model's name and an estimate of what the next message costs.
@@ -192,7 +238,7 @@ SciDoc starts the live draft from the saved manuscript and persists collaborativ
 
 ## Export a manuscript
 
-SciDoc brings its own export tools. `npm ci` (or `npm install`) downloads [Pandoc](https://pandoc.org/) 3.9.0.2 and [Tectonic](https://tectonic-typesetting.github.io/) 0.17.0 for Windows (x64), macOS (Apple silicon and Intel), or Linux (x64 and arm64) from their official GitHub releases. It checks each one against a pinned SHA-256 and keeps them in `.tools/`, without changing anything else on the computer. It then exports a sample manuscript once, so Tectonic fetches the TeX packages PDF export uses; after that, exports work offline. It also installs LanguageTool and a Java runtime for spelling and grammar checking (see [Check spelling and grammar](#check-spelling-and-grammar)). The first install downloads about 360 MB, uses about 860 MB of disk, and takes a few minutes; later runs of `npm ci` reuse what is installed.
+SciDoc brings its own export tools: [Pandoc](https://pandoc.org/) and [Tectonic](https://tectonic-typesetting.github.io/). The desktop app includes them, ready to use offline. From source, `npm ci` (or `npm install`) downloads Pandoc 3.9.0.2 and Tectonic 0.17.0 for Windows (x64), macOS (Apple silicon and Intel), or Linux (x64 and arm64) from their official GitHub releases. It checks each one against a pinned SHA-256 and keeps them in `.tools/`, without changing anything else on the computer. It then exports a sample manuscript once, so Tectonic fetches the TeX packages PDF export uses; after that, exports work offline. It also installs LanguageTool and a Java runtime for spelling and grammar checking (see [Check spelling and grammar](#check-spelling-and-grammar)). The first install downloads about 360 MB, uses about 860 MB of disk, and takes a few minutes; later runs of `npm ci` reuse what is installed.
 
 If the download fails, the editor still works; run `npm run tools` to try again. Set `SCIDOC_SKIP_TOOLS=1` before `npm ci` to skip the download and use Pandoc and Tectonic from PATH instead; SciDoc also falls back to PATH when `.tools/` has no copy, as on other platforms. A manuscript in a language other than English may need a few more TeX packages on its first PDF export, which Tectonic downloads then.
 
@@ -204,9 +250,11 @@ The default style uses the manuscript's citation style and SciDoc's house style:
 
 ### Styles
 
+![Creating a style: its name, a journal's LaTeX files, and the look of fonts, spacing, paper and margins](images/styles.png)
+
 A style sets how a manuscript looks in the editor and in exports. **File → Styles** lists the manuscript's styles and marks the one in use. Choose another to switch at once; the **Export** menu lists them too.
 
-- **SciDoc default** is always there and can't be changed or deleted. Exports use the house style above, and the editor keeps its own look.
+- **SciDoc default** is always there and can't be changed or deleted. Exports use the [house style](#export-a-manuscript), and the editor keeps its own look.
 - **New style** starts as a copy of the default. Give it a name, change what you like, and choose **Create style**. The manuscript then uses it.
 - **Import journal style** creates a style from the LaTeX files a journal or conference gives authors.
 - **Edit** changes a style or its name. The editor shows your changes as you make them, but only **Save changes** keeps them; **Cancel** drops them. Editing a style doesn't switch to it.
@@ -258,13 +306,21 @@ A style can also set the citation style of exports, a Word reference document, a
 
 Use a Pandoc-compatible template for LaTeX and PDF. The built-in style IDs are `apa`, `vancouver`, `american-medical-association`, `ieee`, `nature`, `american-chemical-society`, `elsevier-harvard`, `chicago-author-date`, and `modern-language-association`.
 
-Open **File** and use **Save project** to write a portable `.scidoc` file. SciDoc saves current edits first. When the browser grants a file handle, later saves also update that `.scidoc` file. **Open project** checks the file's manifest and assets and opens it in a fresh local workspace while leaving the previous workspace on disk. Browsers without writable file handles download a new `.scidoc` copy on each save; replace the older file with that download before reopening it. The project contains the saved manuscript, referenced figures and profile files, and named Git history. SciDoc also keeps a temporary recovery copy in the local workspace while you edit. If the window closes before you save, reopen the workspace and choose **Restore draft**. Recovery copies are separate from portable `.scidoc` files. See [the project file format](project-format.md).
+### Project files
+
+Open **File** and use **Save project** to write a portable `.scidoc` file. SciDoc saves current edits first. When the browser grants a file handle, later saves also update that `.scidoc` file.
+
+**Open project** checks the file's manifest and assets and opens it in a fresh local workspace while leaving the previous workspace on disk. Browsers without writable file handles download a new `.scidoc` copy on each save; replace the older file with that download before reopening it.
+
+The project contains the saved manuscript, referenced figures and profile files, and named Git history. SciDoc also keeps a temporary recovery copy in the local workspace while you edit. If the window closes before you save, reopen the workspace and choose **Restore draft**. Recovery copies are separate from portable `.scidoc` files. See [the project file format](project-format.md).
 
 ## Save and compare named versions
 
-Install Git and start SciDoc with it on PATH. Save the manuscript, choose **File → Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
+The desktop app includes Git; from source, SciDoc uses the Git on your PATH. Choose **File → Version history**, enter a name, and choose **Create version**. SciDoc stores versions in `versions.git` inside the workspace. Each version captures the saved manuscript, references, citation style, referenced figures, and export profile files.
 
 Choose **Compare** next to a version to compare it with the saved manuscript, or **Compare two versions…** to start from the two newest versions. The comparison opens full screen, like a code review:
+
+![Two versions side by side, with removed words struck through in red and added words underlined in green](images/compare.png)
 
 - Pick any two versions, or the current manuscript, in **From** and **To**, and swap them with the arrows between the lists.
 - Read the changes **Side by side** or in **One column**. Changed paragraphs mark removed words with a strikethrough and added words with an underline, and every changed line carries a − or + marker, so the highlights don't rely on colour alone.
