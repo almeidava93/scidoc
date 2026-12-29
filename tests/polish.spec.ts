@@ -27,6 +27,29 @@ test.describe("on the shared test workspace", () => {
     expect(reset.ok()).toBe(true);
   });
 
+  test("keeps the cursor in the manuscript details while an automatic save runs", async ({ page }) => {
+    await page.route("**/api/manuscript", async (route) => {
+      if (route.request().method() === "PUT") await new Promise((done) => setTimeout(done, 700));
+      await route.continue();
+    });
+    await page.goto("/");
+    for (const [name, before] of [["Title", "Polished paper"], ["Abstract", ""]]) {
+      const field = page.getByRole("textbox", { name, exact: true });
+      await expect(field).toHaveValue(before);
+      await field.press("End");
+      const saving = page.waitForRequest((request) => request.method() === "PUT" && request.url().endsWith("/api/manuscript"));
+      await page.keyboard.type(" first");
+      await saving;
+      await expect(page.locator(".draft-status")).toHaveText("Saving…");
+      await page.keyboard.type(" second");
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(`${before} first second`);
+      // What was typed during the save is saved next.
+      await expect(page.locator(".draft-status")).toHaveText("All changes saved", { timeout: 10_000 });
+      await expect.poll(async () => JSON.stringify((await (await page.request.get("/api/manuscript")).json()).metadata)).toContain(" first second");
+    }
+  });
+
   test("switches between light, dark, and system themes and remembers the choice", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/");

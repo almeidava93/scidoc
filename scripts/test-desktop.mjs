@@ -29,6 +29,8 @@ try {
   page.on("pageerror", console.error);
   page.on("console", message => { if (message.type() === "error") console.error(message.text()); });
   await page.locator(".tiptap").first().waitFor({ timeout: 15000 });
+  // The first launch on a cold machine shows its window seconds after the page is ready, and keys typed before then are lost.
+  await expect.poll(async () => (await desktop.browserWindow(page)).evaluate((win) => win.isVisible()), { timeout: 30000 }).toBe(true);
   assert.equal(await page.evaluate(() => typeof window.require), "undefined");
   assert.equal((await fetch(new URL("/api/manuscript", page.url()))).status, 403);
   await page.evaluate(() => window.sciDoc.preferences.setItem("scidoc-comment-author", "Ada"));
