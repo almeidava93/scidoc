@@ -1,6 +1,6 @@
 {
   "name": "scidoc",
-  "version": "0.3.0-beta.2",
+  "version": "0.3.0-beta.3",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -12,9 +12,11 @@
     "postinstall": "tsx scripts/install-tools.ts",
     "tools": "tsx scripts/install-tools.ts",
     "prices": "tsx scripts/update-prices.ts",
-    "lint": "biome lint --error-on-warnings client desktop server shared scripts tests vite.config.ts playwright.config.ts",
+    "lint": "biome lint --error-on-warnings client desktop server shared scripts site tests vite.config.ts playwright.config.ts",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",
+    "site": "tsx site/build.ts",
+    "site:screenshots": "tsx site/screenshots.ts",
     "build": "npm run typecheck && vite build",
     "build:desktop": "npm run build && tsc -p tsconfig.desktop.json && node scripts/runtime.mjs",
     "test:runtime": "node scripts/test-runtime.mjs",
@@ -74,6 +76,7 @@
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
     "js-yaml": "4.3.3",
+    "marked": "18.4.5",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.2"

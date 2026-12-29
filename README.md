@@ -2,18 +2,18 @@
 
 SciDoc is a desktop editor for scientific manuscripts. Write with numbered sections, equations, tables, figures, citations and cross-references, work with an AI model of your choice, save named versions, and export Word, LaTeX or PDF. It runs on your computer, needs no SciDoc account, and works offline except for reference lookups, AI providers and first-time downloads.
 
-[User guide](docs/user-guide.md) · [Desktop guide](docs/desktop.md) · [Privacy policy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Third-party software](docs/distribution.md)
+[Website and documentation](https://almeidava93.github.io/scidoc/) · [User guide](docs/user-guide.md) · [Desktop guide](docs/desktop.md) · [Privacy policy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Third-party software](docs/distribution.md)
 
 ## Download
 
-The current release is **0.3.0-beta.2**, an unsigned beta for Windows x64 and Linux x64 and arm64. Its [release notes](docs/releases/v0.3.0-beta.2.md) list the files, explain how to verify them, and summarise what's new. Get it from [GitHub Releases](https://github.com/almeidava93/scidoc/releases). Use a copy of your manuscript and keep a separate backup.
+The current release is **0.3.0-beta.3**, an unsigned beta for Windows x64 and Linux x64 and arm64. Its [release notes](docs/releases/v0.3.0-beta.3.md) list the files, explain how to verify them, and summarise what's new. Get it from [GitHub Releases](https://github.com/almeidava93/scidoc/releases). Use a copy of your manuscript and keep a separate backup.
 
 There is no macOS download yet. Automatic updates are disabled in betas, so install new versions by hand.
 
 ## Features
 
 - **Writing.** Numbered headings, rich text, footnotes, KaTeX equations, tables with merged cells, figures with captions, an appendix with its own numbering, and cross-references that renumber as you move sections. Autosave, comments, find and replace, focus mode and a journal-style word count.
-- **References.** Search PubMed, arXiv, bioRxiv and medRxiv; look up a DOI, webpage or report; import or paste BibTeX, RIS, CSL JSON, MEDLINE or EndNote XML. Cite from the library and switch among nine built-in citation styles or your own CSL.
+- **References.** Search PubMed, arXiv, bioRxiv and medRxiv; look up a DOI, webpage or report; import or paste BibTeX, RIS, CSL JSON, MEDLINE or EndNote XML. Cite from the library and switch among nine built-in citation styles or your own CSL. Keep searchable notes on what you read.
 - **AI chat.** Connect Anthropic, OpenAI, Google Gemini, any OpenAI-compatible endpoint or a local Ollama model. The chat reads the manuscript with tools and proposes edits, additions and title or abstract changes as suggestions you accept or ignore. Ask `@ai` in a comment, dictate with a local Whisper model or a provider, and see what each request costs.
 - **Spelling and grammar.** LanguageTool for about 30 languages and Harper for English, both running locally.
 - **Versions.** Save named versions with Git and compare any two side by side, down to the word, the authors and the reference library.
@@ -47,6 +47,8 @@ Open [http://127.0.0.1:4317](http://127.0.0.1:4317). The workspace defaults to `
 | Browser tests (install Chromium once with `npx playwright install chromium`) | `npm test` |
 | LaTeX fixture checks | `python -B -m unittest discover -s fixtures/export` |
 | Refresh the bundled AI price list | `npm run prices` |
+| Build the website into `dist-site` | `npm run site` |
+| Retake the website's screenshots | `npm run site:screenshots` |
 
 The browser tests start their own server on port 4318 and, with Pandoc and Tectonic available, export DOCX, LaTeX and PDF. See the [export fixture notes](fixtures/export/README.md). The [desktop guide](docs/desktop.md) covers packaging, signing and the release checklist.
 

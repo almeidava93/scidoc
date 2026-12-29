@@ -4,13 +4,13 @@
 
 ## Install
 
-Use the [published releases](https://github.com/almeidava93/scidoc/releases) when a desktop build is available. PR artifacts are **unsigned test builds**. An unsigned beta offers Windows and Linux downloads only. Check its release notes for limitations. Keep separate backups of real manuscripts. Do not disable OS security protections to run an untrusted build.
+Download SciDoc from its [published releases](https://github.com/almeidava93/scidoc/releases). The current ones are **unsigned betas** for Windows and Linux; there is no macOS download yet. Check the release notes for limitations, and keep separate backups of real manuscripts. Do not disable OS security protections to run an untrusted build.
 
 | Computer | Download | Installation |
 | --- | --- | --- |
 | Windows x64 | `win-x64.exe` | Run the installer and choose the destination. |
-| Apple silicon Mac | `mac-arm64.dmg` | Open the disk image and drag SciDoc into Applications. |
-| Intel Mac | `mac-x64.dmg` | Open the disk image and drag SciDoc into Applications. |
+| Apple silicon Mac (not yet available) | `mac-arm64.dmg` | Open the disk image and drag SciDoc into Applications. |
+| Intel Mac (not yet available) | `mac-x64.dmg` | Open the disk image and drag SciDoc into Applications. |
 | Linux x64 or ARM64 | Matching `.AppImage` or `.deb` | Make the AppImage executable and run it, or install the local Debian package with your package manager. |
 
 These are filename suffixes. Choose the CPU shown by About This Mac or `uname -m` on Linux (x86_64 means x64, aarch64 means arm64). AppImage may need FUSE and desktop integration for file associations. Use the Debian package on supported Debian-based systems if those are unavailable. Compare the download's SHA-256 digest to SHA256SUMS from the same release. ZIPs, blockmaps and YAML files support updates.
@@ -29,6 +29,8 @@ Quit the app before uninstalling. On Windows, go to **Settings → Apps → Inst
 - **Help → Check for updates** reports updates in official release builds. Defer a restart until manuscripts are saved. For Debian installations, use the release link and the system package manager. If an update fails, keep the current app and retry later or reinstall a verified installer. Retain the user data directory. Back up before downgrading.
 
 ## Develop and test
+
+The desktop builds attached to pull requests are unsigned test builds. Never offer them as releases.
 
 Use a supported Node release from package.json, with npm and tar. On a clean checkout use `npm ci`. Set `SCIDOC_SKIP_TOOLS=1` to skip the development tool download. Packaging stages the required tools regardless. The default `npm run dev` workflow is still available.
 
@@ -51,6 +53,7 @@ The backend uses a private loopback port assigned at launch. The host adds a ran
 2. Choose the release type below. Update the root version in both package files together, for example with `npm version 0.3.0-beta.1 --no-git-tag-version`. Commit those changes for review. The example version does not reserve a release number.
 3. Run the PR or manual desktop workflow. These builds are unsigned, even when manually run on a tag. Review all five targets and the app and export checks. After merge, push a matching version tag on the reviewed commit. Only a tag push can create a release draft.
 4. Inspect the draft and verify the installed packages using the checklist below. Verify SciDoc-third-party-sources.zip and its checksum against the matching workflow run. Complete the release notes with the supported systems, sizes and known limitations. Publish manually only after review. If a published release needs correction, use a higher version.
+5. Publishing the release also publishes the [website](https://almeidava93.github.io/scidoc/) with links to it (see [pages.yml](../.github/workflows/pages.yml)). If the interface changed, run `npm run site:screenshots` before the release, and look at the images.
 
 ### Unsigned beta
 

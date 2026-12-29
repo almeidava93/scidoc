@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { mod } from "./MenuBar.tsx";
 
-const groups: [string, [string, string][]][] = [
+/** Also listed on the website (site/build.ts). */
+export const groups: [string, [string, string][]][] = [
   ["Document", [["Save", `${mod}S`], ["Print", `${mod}P`], ["Main menu", "F10"], ["Command palette", `${mod}Shift+P`], ["Focus mode", `${mod}Shift+F`], ["Word count", `${mod}Shift+C`], ["Reference notes", `${mod}Alt+R`],
     ["Keyboard shortcuts", `${mod}/`]]],
   ["Editing", [["Undo", `${mod}Z`], ["Redo", `${mod}Y or ${mod}Shift+Z`], ["Insert link", `${mod}K`], ["Insert citation", `${mod}Alt+C`], ["Clear formatting", `${mod}\\`],
